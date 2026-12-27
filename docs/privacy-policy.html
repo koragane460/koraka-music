@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kebijakan Privasi — Koraka</title>
+  <style>
+    :root {
+      --bg: #f6f5f0;
+      --card: #ffffff;
+      --text: #16181a;
+      --muted: #5a626a;
+      --accent: #4d7c63;
+      --border: #e3e1d9;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111214;
+        --card: #181a1d;
+        --text: #f3f2ed;
+        --muted: #a1a8b0;
+        --accent: #8fb8a0;
+        --border: #2a2d32;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      padding: 40px 20px 64px;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 36px 28px;
+    }
+    .eyebrow {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 28px;
+      letter-spacing: -0.02em;
+    }
+    .updated {
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 28px;
+    }
+    h2 {
+      font-size: 17px;
+      margin: 26px 0 8px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+    }
+    p, li {
+      color: var(--muted);
+      font-size: 15px;
+    }
+    ul { padding-left: 20px; margin: 8px 0; }
+    a { color: var(--accent); }
+    footer {
+      max-width: 720px;
+      margin: 18px auto 0;
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">KORAKA · LEGAL</div>
+    <h1>Kebijakan Privasi</h1>
+    <p class="updated">Terakhir diperbarui: Desember 2026</p>
+
+    <p>
+      Kebijakan Privasi ini menjelaskan bagaimana aplikasi <strong>Koraka</strong> mengumpulkan,
+      menggunakan, dan melindungi informasi Anda saat menggunakan aplikasi pemutar musik ini.
+    </p>
+
+    <h2>1. Informasi yang Kami Gunakan</h2>
+    <p>
+      Saat Anda masuk menggunakan <strong>Google Sign-In</strong>, Koraka menerima informasi akun dasar
+      (nama tampilan, alamat email, dan foto profil) melalui Firebase Authentication. Data ini hanya
+      digunakan untuk mengidentifikasi akun Anda dan menyinkronkan lagu favorit, playlist, artis yang
+      diikuti, serta preferensi aplikasi ke Firebase Firestore.
+    </p>
+
+    <h2>2. Izin Perangkat</h2>
+    <p>Koraka hanya menggunakan izin minimal:</p>
+    <ul>
+      <li><strong>INTERNET</strong> — untuk streaming audio/video, pencarian katalog, lirik, AI Kurasi, sinkronisasi akun, dan pengecekan pembaruan GitHub.</li>
+      <li><strong>ACCESS_NETWORK_STATE</strong> — untuk memeriksa status koneksi internet.</li>
+    </ul>
+    <p>
+      Untuk memilih foto di fitur <strong>Poster Studio</strong> atau file musik lokal, Koraka
+      menggunakan pemilih sistem bawaan Android (Photo Picker / SAF), sehingga aplikasi tidak meminta
+      akses penuh ke seluruh penyimpanan galeri Anda.
+    </p>
+
+    <h2>3. Layanan Pihak Ketiga</h2>
+    <ul>
+      <li><strong>Firebase Authentication, Cloud Firestore &amp; App Check</strong> (Google) untuk autentikasi, penyimpanan cloud, dan keamanan aplikasi.</li>
+      <li><strong>Gemini melalui Firebase AI Logic</strong> (Google) untuk menghasilkan rekomendasi musik di fitur AI Kurasi.</li>
+      <li><strong>Audius, Deezer &amp; YouTube</strong> untuk pencarian katalog musik dan pemutaran media.</li>
+      <li><strong>LRCLIB &amp; lyrics.ovh</strong> untuk menampilkan lirik tersinkron.</li>
+      <li><strong>GitHub Releases API</strong> hanya jika Anda mengisi repositori di menu Setelan → Pembaruan GitHub.</li>
+    </ul>
+
+    <h2>4. Penyimpanan Lokal &amp; Kontrol Data</h2>
+    <p>
+      Riwayat putar dan preferensi audio/tampilan disimpan secara lokal di perangkat menggunakan Room
+      dan DataStore. Anda dapat menghapus riwayat, mengosongkan daftar file lokal, mereset preferensi,
+      atau keluar dari akun kapan saja melalui menu <strong>Setelan</strong>.
+    </p>
+
+    <h2>5. Keamanan &amp; Penjualan Data</h2>
+    <p>
+      Koraka <strong>tidak menjual</strong>, menyewakan, atau memperdagangkan data pribadi Anda kepada
+      pihak ketiga atau pengiklan. Seluruh komunikasi jaringan menggunakan HTTPS terenkripsi.
+    </p>
+
+    <h2>6. Penghapusan Data &amp; Kontak</h2>
+    <p>
+      Jika Anda ingin meminta penghapusan data cloud akun Anda atau memiliki pertanyaan terkait privasi,
+      silakan hubungi pengelola melalui email berikut:
+      <br />
+      <!-- Ganti alamat di bawah dengan email kontak Anda sebelum mempublikasikan -->
+      <strong>Email Kontak:</strong> <code>GANTI_DENGAN_EMAIL_ANDA@contoh.com</code>
+    </p>
+  </main>
+  <footer>Koraka Music · Dokumen Kebijakan Privasi</footer>
+</body>
+</html>

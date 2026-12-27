@@ -1,0 +1,788 @@
+package com.example.data.repository
+
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.OpenableColumns
+import com.example.data.local.LikedTrackEntity
+import com.example.data.local.ListeningHistoryEntity
+import com.example.data.local.MusicDao
+import com.example.data.local.PlaylistEntity
+import com.example.data.local.PlaylistTrackEntity
+import com.example.data.model.LyricLine
+import com.example.data.model.LyricSearchHit
+import com.example.data.model.MusicAlbum
+import com.example.data.model.MusicArtist
+import com.example.data.model.MusicPlaylist
+import com.example.data.model.MusicTrack
+import com.example.data.model.TrackLyrics
+import com.example.BuildConfig
+import com.example.data.remote.AudiusApiService
+import com.example.data.remote.AudiusTrackDto
+import com.example.data.remote.DeezerApiService
+import com.example.data.remote.DeezerTrackDto
+import com.example.data.remote.LrcLibApiService
+import com.example.data.remote.LrcLibTrackDto
+import com.example.data.remote.LyricsOvhApiService
+import com.example.data.remote.LyricsTranslator
+import com.example.data.remote.YouTubeDataApiService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+
+class MusicRepository(
+    private val deezerApi: DeezerApiService,
+    private val audiusApi: AudiusApiService,
+    private val lrcLibApi: LrcLibApiService,
+    private val lyricsOvhApi: LyricsOvhApiService,
+    private val youTubeApi: YouTubeDataApiService,
+    private val lyricsTranslator: LyricsTranslator,
+    private val dao: MusicDao
+) {
+    val likedTracksFlow: Flow<List<MusicTrack>> = dao.observeLikedTracks().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val historyFlow: Flow<List<MusicTrack>> = dao.observeHistory().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val playlistsFlow: Flow<List<MusicPlaylist>> = combine(
+        dao.observePlaylists(),
+        dao.observeAllPlaylistTracks()
+    ) { playlists, allTracks ->
+        val grouped = allTracks.groupBy { it.playlistId }
+        playlists.map { p ->
+            val tracks = grouped[p.id].orEmpty()
+            MusicPlaylist(
+                id = p.id,
+                name = p.name,
+                description = p.description,
+                coverUrl = p.coverUrl.ifBlank { tracks.firstOrNull()?.artworkUrl.orEmpty() },
+                trackCount = tracks.size,
+                createdAt = p.createdAt
+            )
+        }
+    }
+
+    fun observePlaylistTracks(playlistId: Long): Flow<List<MusicTrack>> =
+        dao.observePlaylistTracks(playlistId).map { list -> list.map { it.toDomain() } }
+
+    suspend fun toggleLike(track: MusicTrack, currentlyLiked: Boolean) {
+        if (currentlyLiked) {
+            dao.deleteLiked(track.id)
+        } else {
+            dao.insertLiked(track.toLikedEntity())
+        }
+    }
+
+    suspend fun upsertLikedFromCloud(tracks: List<MusicTrack>) {
+        tracks.forEach { track ->
+            dao.insertLiked(track.toLikedEntity())
+        }
+    }
+
+    suspend fun mergePlaylistsFromCloud(remotePlaylists: List<MusicPlaylist>) {
+        val existingNames = dao.observePlaylists().first().map { it.name.lowercase().trim() }.toSet()
+        remotePlaylists.forEach { remote ->
+            if (remote.name.lowercase().trim() !in existingNames) {
+                dao.insertPlaylist(
+                    PlaylistEntity(
+                        name = remote.name.trim(),
+                        description = remote.description.trim(),
+                        coverUrl = remote.coverUrl,
+                        createdAt = remote.createdAt
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun recordPlay(track: MusicTrack) {
+        dao.upsertHistory(track.toHistoryEntity())
+    }
+
+    suspend fun clearHistory() = dao.clearHistory()
+
+    suspend fun createPlaylist(name: String, description: String = ""): Long {
+        return dao.insertPlaylist(
+            PlaylistEntity(name = name.trim(), description = description.trim())
+        )
+    }
+
+    suspend fun deletePlaylist(playlistId: Long) {
+        dao.deleteAllTracksFromPlaylist(playlistId)
+        dao.deletePlaylist(playlistId)
+    }
+
+    suspend fun addTrackToPlaylist(playlistId: Long, track: MusicTrack) {
+        dao.insertTrackIntoPlaylist(
+            PlaylistTrackEntity(
+                playlistId = playlistId,
+                trackId = track.id,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                artworkUrl = track.artworkUrl,
+                previewUrl = track.previewUrl,
+                durationMs = track.durationMs,
+                genre = track.genre,
+                releaseDate = track.releaseDate,
+                appleMusicUrl = null,
+                ytMusicSearchUrl = track.ytMusicSearchUrl.ifBlank { buildYtMusicSearchUrl(track.title, track.artist) },
+                sourceLabel = track.sourceLabel
+            )
+        )
+        if (track.artworkUrl.isNotBlank()) {
+            dao.setPlaylistCoverIfEmpty(playlistId, track.artworkUrl)
+        }
+    }
+
+    suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
+        dao.removeTrackFromPlaylist(playlistId, trackId)
+    }
+
+    /**
+     * Fetches REAL full-duration tracks from Audius (free, legal, no API key required).
+     */
+    suspend fun fetchAudiusTrending(genre: String? = null): Result<List<MusicTrack>> = runCatching {
+        audiusApi.getTrendingTracks(genre = genre, limit = 20).data
+            .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 35 }
+            .map { it.toDomain() }
+    }
+
+    suspend fun searchAudiusTracks(query: String): Result<List<MusicTrack>> = runCatching {
+        audiusApi.searchTracks(query = query, limit = 25).data
+            .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 30 }
+            .map { it.toDomain() }
+    }
+
+    /**
+     * Reads user-selected local audio files (MP3/M4A/FLAC/WAV) via zero-permission Document Picker.
+     */
+    suspend fun resolveLocalAudioTracks(context: Context, uris: List<Uri>): List<MusicTrack> =
+        withContext(Dispatchers.IO) {
+            uris.mapNotNull { uri ->
+                runCatching {
+                    val retriever = MediaMetadataRetriever()
+                    var title: String? = null
+                    var artist: String? = null
+                    var album: String? = null
+                    var durationMs = 0L
+                    try {
+                        retriever.setDataSource(context, uri)
+                        title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                        artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                        album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                        durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                            ?.toLongOrNull() ?: 0L
+                    } catch (_: Exception) {
+                        // Fall back to display name
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
+
+                    val fallbackName = queryDisplayName(context, uri)
+                        .substringBeforeLast(".")
+                        .replace("_", " ")
+                        .ifBlank { "Audio Lokal" }
+
+                    val finalTitle = title?.takeIf { it.isNotBlank() } ?: fallbackName
+                    val finalArtist = artist?.takeIf { it.isNotBlank() } ?: "File Perangkat"
+
+                    MusicTrack(
+                        id = "local_${uri.toString().hashCode()}",
+                        title = finalTitle,
+                        artist = finalArtist,
+                        album = album.orEmpty(),
+                        artworkUrl = "",
+                        previewUrl = uri.toString(),
+                        durationMs = durationMs,
+                        genre = "Lokal",
+                        appleMusicUrl = null,
+                        ytMusicSearchUrl = buildYtMusicSearchUrl(finalTitle, finalArtist),
+                        sourceLabel = "File HP",
+                        isFullTrack = true
+                    )
+                }.getOrNull()
+            }
+        }
+
+    private fun queryDisplayName(context: Context, uri: Uri): String {
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (c.moveToFirst() && idx >= 0) c.getString(idx) else ""
+            }.orEmpty()
+        }.getOrDefault("")
+    }
+
+    suspend fun fetchRegionalTrendingTracks(query: String = "lagu indonesia hits"): Result<List<MusicTrack>> = runCatching {
+        deezerApi.searchTracks(query = query, limit = 18).data.map { it.toDomain() }
+    }
+
+    suspend fun fetchDeezerGlobalChart(): Result<List<MusicTrack>> = runCatching {
+        val resp = deezerApi.getGlobalChart(limit = 20)
+        resp.tracks?.data.orEmpty().map { it.toDomain() }
+    }
+
+    suspend fun fetchDeezerTopArtists(): Result<List<MusicArtist>> = runCatching {
+        val resp = deezerApi.getGlobalChart(limit = 15)
+        resp.artists?.data.orEmpty().map {
+            MusicArtist(
+                id = it.id.toString(),
+                name = it.name,
+                pictureUrl = it.pictureBig ?: it.pictureMedium.orEmpty(),
+                fanCount = it.nbFan,
+                albumCount = it.nbAlbum,
+                sourceLabel = "Deezer"
+            )
+        }
+    }
+
+    suspend fun fetchGenreTracks(term: String): Result<List<MusicTrack>> = runCatching {
+        val audiusMatches = runCatching {
+            audiusApi.searchTracks(query = term, limit = 16).data
+                .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 35 }
+                .map { it.toDomain() }
+        }.getOrDefault(emptyList())
+        val deezerMatches = runCatching {
+            deezerApi.searchTracks(query = term, limit = 14).data.map { it.toDomain() }
+        }.getOrDefault(emptyList())
+        (audiusMatches + deezerMatches).distinctBy { "${it.title.lowercase()}_${it.artist.lowercase()}" }
+    }
+
+    suspend fun searchSongs(query: String): Result<List<MusicTrack>> = runCatching {
+        val audiusMatches = runCatching {
+            audiusApi.searchTracks(query = query, limit = 18).data
+                .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 30 }
+                .map { it.toDomain() }
+        }.getOrDefault(emptyList())
+        val deezerMatches = runCatching {
+            deezerApi.searchTracks(query = query, limit = 18).data.map { it.toDomain() }
+        }.getOrDefault(emptyList())
+        val combined = (audiusMatches + deezerMatches)
+            .distinctBy { "${it.title.lowercase().trim()}_${it.artist.lowercase().trim()}" }
+        if (combined.isEmpty() && deezerMatches.isEmpty() && audiusMatches.isEmpty()) {
+            emptyList()
+        } else combined
+    }
+
+    suspend fun searchAlbums(query: String): Result<List<MusicAlbum>> = runCatching {
+        deezerApi.searchAlbums(query = query, limit = 20).data.map { dto ->
+            MusicAlbum(
+                id = dto.id.toString(),
+                title = dto.title,
+                artist = dto.artist?.name.orEmpty(),
+                artworkUrl = dto.coverXl ?: dto.coverBig ?: dto.coverMedium.orEmpty(),
+                trackCount = dto.nbTracks,
+                releaseDate = "",
+                genre = "",
+                sourceLabel = "Deezer"
+            )
+        }
+    }
+
+    suspend fun searchArtists(query: String): Result<List<MusicArtist>> = runCatching {
+        deezerApi.searchArtists(query = query, limit = 18).data.map {
+            MusicArtist(
+                id = it.id.toString(),
+                name = it.name,
+                pictureUrl = it.pictureBig ?: it.pictureMedium.orEmpty(),
+                fanCount = it.nbFan,
+                albumCount = it.nbAlbum,
+                sourceLabel = "Deezer"
+            )
+        }
+    }
+
+    suspend fun fetchAlbumTracks(albumId: String): Result<List<MusicTrack>> = runCatching {
+        deezerApi.getAlbumTracks(albumId = albumId, limit = 50).data.map { it.toDomain() }
+    }
+
+    suspend fun fetchArtistTopTracks(artistId: String): Result<List<MusicTrack>> = runCatching {
+        deezerApi.getArtistTopTracks(artistId = artistId, limit = 20).data.map { it.toDomain() }
+    }
+
+    suspend fun fetchArtistDetail(artistId: String): Result<MusicArtist> = runCatching {
+        val dto = deezerApi.getArtistDetail(artistId)
+        MusicArtist(
+            id = dto.id.toString(),
+            name = dto.name,
+            pictureUrl = dto.pictureBig ?: dto.pictureMedium.orEmpty(),
+            fanCount = dto.nbFan,
+            albumCount = dto.nbAlbum,
+            sourceLabel = "Deezer"
+        )
+    }
+
+    suspend fun fetchArtistAlbums(artistId: String): Result<List<MusicAlbum>> = runCatching {
+        deezerApi.getArtistAlbums(artistId = artistId, limit = 15).data.map { dto ->
+            MusicAlbum(
+                id = dto.id.toString(),
+                title = dto.title,
+                artist = dto.artist?.name.orEmpty(),
+                artworkUrl = dto.coverXl ?: dto.coverBig ?: dto.coverMedium.orEmpty(),
+                trackCount = dto.nbTracks,
+                releaseDate = "",
+                genre = "",
+                sourceLabel = "Deezer"
+            )
+        }
+    }
+
+    private val ytVideoCandidatesCache = mutableMapOf<String, List<String>>()
+
+    fun isYouTubeApiConfigured(): Boolean {
+        val key = BuildConfig.YOUTUBE_API_KEY.trim()
+        return key.isNotEmpty() && !key.startsWith("YOUR_") && key != "MY_YOUTUBE_API_KEY"
+    }
+
+    suspend fun resolveYouTubeVideoId(track: MusicTrack): String? {
+        return resolveYouTubeVideoCandidates(track).firstOrNull()
+    }
+
+    suspend fun resolveYouTubeVideoCandidates(track: MusicTrack): List<String> {
+        val preset = listOfNotNull(track.youtubeVideoId?.takeIf { it.isNotBlank() }) + track.youtubeFallbackIds
+        if (preset.isNotEmpty()) return preset.distinct()
+        if (!isYouTubeApiConfigured()) return emptyList()
+        val cacheKey = "${track.title.lowercase().trim()}|${track.artist.lowercase().trim()}"
+        ytVideoCandidatesCache[cacheKey]?.let { return it }
+
+        val cleanTitle = cleanSongTitle(track.title)
+        val cleanArtist = cleanArtistName(track.artist)
+        val apiKey = BuildConfig.YOUTUBE_API_KEY.trim()
+
+        val scored = mutableMapOf<String, Int>()
+
+        suspend fun searchAndScore(query: String, bonus: Int) {
+            runCatching {
+                val items = youTubeApi.searchVideos(
+                    query = query,
+                    apiKey = apiKey,
+                    videoEmbeddable = "true",
+                    videoSyndicated = "true",
+                    maxResults = 10
+                ).items
+                items.forEachIndexed { idx, item ->
+                    val vid = item.id?.videoId?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
+                    val title = item.snippet?.title.orEmpty().lowercase()
+                    val channel = item.snippet?.channelTitle.orEmpty().lowercase()
+                    var score = bonus + (10 - idx).coerceAtLeast(0)
+                    // Strongly prefer Auto-Generated Topic & Lyric/Audio uploads (rarely block embedding!)
+                    if (channel.contains("topic")) score += 45
+                    if (title.contains("official audio") || title.contains("audio")) score += 28
+                    if (title.contains("lyric") || title.contains("lirik")) score += 24
+                    if (title.contains(cleanTitle.lowercase())) score += 12
+                    if (title.contains(cleanArtist.lowercase()) || channel.contains(cleanArtist.lowercase())) score += 10
+                    // Penalize VEVO / MV / Shorts / Covers that frequently block embed (Error 101/150)
+                    if (channel.contains("vevo")) score -= 18
+                    if (title.contains("official music video") || title.contains("official video") || title.contains(" mv")) score -= 12
+                    if (title.contains("cover") || title.contains("karaoke") || title.contains("shorts") || title.contains("reaction") || title.contains("live")) score -= 35
+                    if (title.contains("1 hour") || title.contains("slowed") || title.contains("sped up")) score -= 30
+                    val existing = scored[vid]
+                    if (existing == null || score > existing) {
+                        scored[vid] = score
+                    }
+                }
+            }
+        }
+
+        // Primary query targets clean Topic/Audio version (most likely to embed cleanly inside WebView)
+        searchAndScore("$cleanTitle $cleanArtist official audio", bonus = 10)
+        // Secondary fallback query if we got fewer than 3 good candidates
+        if (scored.size < 3) {
+            searchAndScore("$cleanTitle $cleanArtist lyrics", bonus = 0)
+        }
+
+        val ranked = scored.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(6)
+
+        if (ranked.isNotEmpty()) {
+            ytVideoCandidatesCache[cacheKey] = ranked
+        }
+        return ranked
+    }
+
+    suspend fun translateLyricsLines(
+        cacheKey: String,
+        lines: List<String>,
+        targetLangLabel: String
+    ): List<String> = lyricsTranslator.translateLines(cacheKey, lines, targetLangLabel)
+
+    suspend fun resolvePlayableTrack(track: MusicTrack): MusicTrack {
+        if (!track.previewUrl.isNullOrBlank()) return track
+
+        val deezerMatch = runCatching {
+            deezerApi.searchTracks(query = "${track.title} ${track.artist}", limit = 5)
+                .data.firstOrNull { !it.preview.isNullOrBlank() }
+        }.getOrNull()
+
+        if (deezerMatch != null) {
+            return track.copy(
+                previewUrl = deezerMatch.preview,
+                album = track.album.ifBlank { deezerMatch.album?.title.orEmpty() },
+                durationMs = if (track.durationMs > 0L) track.durationMs else (deezerMatch.duration * 1000L),
+                ytMusicSearchUrl = track.ytMusicSearchUrl.ifBlank { buildYtMusicSearchUrl(track.title, track.artist) }
+            )
+        }
+
+        return track.copy(
+            ytMusicSearchUrl = track.ytMusicSearchUrl.ifBlank { buildYtMusicSearchUrl(track.title, track.artist) }
+        )
+    }
+
+    suspend fun searchLyricsCatalog(query: String): Result<List<LyricSearchHit>> = runCatching {
+        lrcLibApi.searchLyricsByQuery(query = query.trim())
+            .filter { !it.syncedLyrics.isNullOrBlank() || !it.plainLyrics.isNullOrBlank() }
+            .distinctBy { it.id ?: it.hashCode().toLong() }
+            .take(15)
+            .map { dto ->
+                val title = dto.trackName.orEmpty().ifBlank { query }
+                val artist = dto.artistName.orEmpty().ifBlank { "Artis" }
+                val built = buildTrackLyrics(dto, ((dto.duration ?: 0.0) * 1000.0).toLong())
+                LyricSearchHit(
+                    id = dto.id ?: dto.hashCode().toLong(),
+                    title = title,
+                    artist = artist,
+                    album = dto.albumName.orEmpty(),
+                    durationMs = built.durationMs,
+                    hasSynced = !dto.syncedLyrics.isNullOrBlank(),
+                    lyrics = built,
+                    ytMusicSearchUrl = buildYtMusicSearchUrl(title, artist)
+                )
+            }
+            .sortedByDescending { it.hasSynced }
+    }
+
+    suspend fun fetchLyrics(track: MusicTrack): TrackLyrics? {
+        val cleanTitle = cleanSongTitle(track.title)
+        val primaryArtist = cleanArtistName(track.artist)
+        val rawTitleNoParens = track.title.replace(Regex("\\(.*?\\)"), "").replace(Regex("\\[.*?]"), "").trim()
+        val durationSec = (track.durationMs / 1000L).toInt().takeIf { it > 30 }
+
+        val candidates = mutableListOf<LrcLibTrackDto>()
+
+        // Stage 1: exact LRCLIB lookup
+        runCatching {
+            lrcLibApi.getExactLyrics(
+                trackName = cleanTitle,
+                artistName = primaryArtist,
+                albumName = track.album.takeIf { it.isNotBlank() },
+                durationSec = durationSec
+            )
+        }.getOrNull()?.let { candidates.add(it) }
+
+        val exactSynced = candidates.firstOrNull { !it.syncedLyrics.isNullOrBlank() }
+        if (exactSynced != null) {
+            return buildTrackLyrics(exactSynced, track.durationMs)
+        }
+
+        // Stage 2: exact LRCLIB without album/duration constraints
+        runCatching {
+            lrcLibApi.getExactLyrics(
+                trackName = cleanTitle,
+                artistName = primaryArtist,
+                albumName = null,
+                durationSec = null
+            )
+        }.getOrNull()?.let { candidates.add(it) }
+
+        // Stage 3: search by track + artist
+        runCatching {
+            lrcLibApi.searchLyrics(trackName = cleanTitle, artistName = primaryArtist)
+        }.getOrDefault(emptyList()).let { candidates.addAll(it) }
+
+        // Stage 4: fuzzy combined query
+        if (candidates.none { !it.syncedLyrics.isNullOrBlank() }) {
+            runCatching {
+                lrcLibApi.searchLyricsByQuery(query = "$cleanTitle $primaryArtist")
+            }.getOrDefault(emptyList()).let { candidates.addAll(it) }
+        }
+
+        // Stage 5: stripped title without artist (helps for remix/Indo/K-Pop/J-Pop entries)
+        if (candidates.none { !it.syncedLyrics.isNullOrBlank() && !it.plainLyrics.isNullOrBlank() }) {
+            val titleQuery = rawTitleNoParens.ifBlank { cleanTitle }
+            runCatching {
+                lrcLibApi.searchLyricsByQuery(query = titleQuery)
+            }.getOrDefault(emptyList()).let { candidates.addAll(it) }
+        }
+
+        val bestLrc = candidates
+            .filter { !it.syncedLyrics.isNullOrBlank() || !it.plainLyrics.isNullOrBlank() || it.instrumental }
+            .distinctBy { it.id ?: it.hashCode().toLong() }
+            .maxByOrNull { dto ->
+                scoreLyricCandidate(dto, cleanTitle, primaryArtist, durationSec)
+            }
+
+        if (bestLrc != null) {
+            return buildTrackLyrics(bestLrc, track.durationMs)
+        }
+
+        // Stage 6: Secondary free fallback via Lyrics.ovh
+        val ovhRaw = runCatching {
+            lyricsOvhApi.getLyrics(artist = primaryArtist, title = cleanTitle).lyrics
+        }.getOrNull() ?: runCatching {
+            if (rawTitleNoParens.isNotBlank() && rawTitleNoParens != cleanTitle) {
+                lyricsOvhApi.getLyrics(artist = primaryArtist, title = rawTitleNoParens).lyrics
+            } else null
+        }.getOrNull()
+
+        if (!ovhRaw.isNullOrBlank()) {
+            val cleanedPlain = ovhRaw.replace("\r\n", "\n").replace(Regex("\n{3,}"), "\n\n").trim()
+            val plainLines = cleanedPlain.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            if (plainLines.isNotEmpty()) {
+                val effectiveDur = if (track.durationMs > 35_000L) track.durationMs else 210_000L
+                val usable = (effectiveDur - 12_000L).coerceAtLeast(30_000L)
+                val stepMs = (usable / plainLines.size).coerceAtLeast(1_600L)
+                val estLines = plainLines.mapIndexed { idx, line ->
+                    LyricLine(timestampMs = 5_000L + idx * stepMs, text = line)
+                }
+                return TrackLyrics(
+                    plainLyrics = cleanedPlain,
+                    syncedLines = estLines,
+                    instrumental = false,
+                    isEstimatedTiming = true,
+                    durationMs = maxOf(effectiveDur, estLines.last().timestampMs + 6_000L),
+                    suggestedChorusOffsetMs = detectChorusOffsetMs(estLines, effectiveDur),
+                    sourceLabel = "Lyrics.ovh"
+                )
+            }
+        }
+
+        return null
+    }
+
+    private fun buildTrackLyrics(dto: LrcLibTrackDto, fallbackDurationMs: Long): TrackLyrics {
+        val dtoDurationMs = ((dto.duration ?: 0.0) * 1000.0).toLong()
+        val effectiveDurationMs = when {
+            fallbackDurationMs > 35_000L -> fallbackDurationMs
+            dtoDurationMs > 35_000L -> dtoDurationMs
+            else -> 210_000L
+        }
+
+        val parsedSynced = parseLrcLyrics(dto.syncedLyrics.orEmpty())
+        val isEstimated: Boolean
+        val finalLines: List<LyricLine>
+
+        if (parsedSynced.isNotEmpty()) {
+            finalLines = parsedSynced
+            isEstimated = false
+        } else {
+            val plainLines = dto.plainLyrics
+                .orEmpty()
+                .lines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            finalLines = if (plainLines.isNotEmpty()) {
+                val usableDuration = (effectiveDurationMs - 10_000L).coerceAtLeast(30_000L)
+                val stepMs = (usableDuration / plainLines.size).coerceAtLeast(1_500L)
+                plainLines.mapIndexed { idx, line ->
+                    LyricLine(timestampMs = 5_000L + idx * stepMs, text = line)
+                }
+            } else emptyList()
+            isEstimated = plainLines.isNotEmpty()
+        }
+
+        val lastTimestamp = finalLines.lastOrNull()?.timestampMs ?: 0L
+        val finalDuration = maxOf(effectiveDurationMs, lastTimestamp + 6_000L)
+
+        return TrackLyrics(
+            plainLyrics = dto.plainLyrics.orEmpty(),
+            syncedLines = finalLines,
+            instrumental = dto.instrumental,
+            isEstimatedTiming = isEstimated,
+            durationMs = finalDuration,
+            suggestedChorusOffsetMs = detectChorusOffsetMs(finalLines, finalDuration),
+            sourceLabel = "LRCLIB"
+        )
+    }
+
+    private fun detectChorusOffsetMs(lines: List<LyricLine>, totalDurationMs: Long): Long {
+        if (lines.size < 6) return (totalDurationMs * 0.25f).toLong().coerceAtLeast(0L)
+        val counts = lines.groupingBy { it.text.lowercase().trim() }.eachCount()
+        val repeatedCandidate = lines.firstOrNull { line ->
+            val key = line.text.lowercase().trim()
+            key.length >= 10 && (counts[key] ?: 0) >= 2 && line.timestampMs >= 25_000L
+        }
+        return repeatedCandidate?.timestampMs
+            ?: lines.getOrNull((lines.size * 0.3f).toInt())?.timestampMs
+            ?: 30_000L
+    }
+
+    private fun scoreLyricCandidate(
+        dto: LrcLibTrackDto,
+        cleanTitle: String,
+        cleanArtist: String,
+        durationSec: Int?
+    ): Int {
+        var score = 0
+        if (!dto.syncedLyrics.isNullOrBlank()) score += 120
+        else if (!dto.plainLyrics.isNullOrBlank()) score += 30
+        if (dto.instrumental) score += 5
+
+        val t = dto.trackName.orEmpty().lowercase()
+        val a = dto.artistName.orEmpty().lowercase()
+        val qt = cleanTitle.lowercase()
+        val qa = cleanArtist.lowercase()
+
+        if (t == qt) score += 50
+        else if (t.contains(qt) || qt.contains(t)) score += 25
+
+        if (a == qa) score += 40
+        else if (a.contains(qa) || qa.contains(a)) score += 22
+
+        if (durationSec != null && dto.duration != null && dto.duration > 0) {
+            val diff = abs(dto.duration - durationSec)
+            when {
+                diff <= 3.0 -> score += 30
+                diff <= 8.0 -> score += 15
+                diff > 30.0 -> score -= 20
+            }
+        }
+        return score
+    }
+
+    private fun cleanSongTitle(raw: String): String {
+        return raw
+            .replace(Regex("\\((?:feat\\.|ft\\.|with|prod\\.|remix|live|acoustic|remaster|radio edit|official.*|lyrics?|audio|mv).*?\\)", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\[.*?]"), "")
+            .replace(Regex("\\s+-\\s+(?:single|remaster.*|live.*|acoustic.*|radio edit.*|from .*|ver\\.?.*|version.*)", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .ifBlank { raw.trim() }
+    }
+
+    private fun cleanArtistName(raw: String): String {
+        return raw
+            .split(",", "&", "feat.", "ft.", " x ", " X ")
+            .firstOrNull()
+            ?.trim()
+            .orEmpty()
+            .ifBlank { raw.trim() }
+    }
+
+    private fun parseLrcLyrics(lrc: String): List<LyricLine> {
+        if (lrc.isBlank()) return emptyList()
+        val tagRegex = Regex("\\[(\\d{1,2}):(\\d{2})(?:[.:](\\d{1,3}))?]")
+        val result = mutableListOf<LyricLine>()
+
+        lrc.lineSequence().forEach { rawLine ->
+            val tags = tagRegex.findAll(rawLine).toList()
+            if (tags.isEmpty()) return@forEach
+            val text = rawLine.replace(tagRegex, "").trim()
+            if (text.isEmpty() || text.startsWith("[")) return@forEach
+
+            tags.forEach { match ->
+                val min = match.groupValues[1].toLongOrNull() ?: 0L
+                val sec = match.groupValues[2].toLongOrNull() ?: 0L
+                val frac = match.groupValues[3]
+                val ms = when (frac.length) {
+                    1 -> (frac.toLongOrNull() ?: 0L) * 100L
+                    2 -> (frac.toLongOrNull() ?: 0L) * 10L
+                    3 -> frac.toLongOrNull() ?: 0L
+                    else -> 0L
+                }
+                result.add(LyricLine(min * 60_000L + sec * 1000L + ms, text))
+            }
+        }
+        return result.sortedBy { it.timestampMs }
+    }
+
+    private fun AudiusTrackDto.toDomain(): MusicTrack {
+        val safeId = id.orEmpty()
+        val safeTitle = title.orEmpty().ifBlank { "Untitled" }
+        val artistName = user?.name ?: user?.handle ?: "Audius Artist"
+        val art = artwork?.large ?: artwork?.medium ?: artwork?.small.orEmpty()
+        return MusicTrack(
+            id = "audius_$safeId",
+            title = safeTitle,
+            artist = artistName,
+            album = genre.orEmpty(),
+            artworkUrl = art,
+            previewUrl = "https://api.audius.co/v1/tracks/$safeId/stream?app_name=KorakaMusic",
+            durationMs = duration * 1000L,
+            genre = genre.orEmpty(),
+            releaseDate = releaseDate?.take(10).orEmpty(),
+            appleMusicUrl = null,
+            ytMusicSearchUrl = buildYtMusicSearchUrl(safeTitle, artistName),
+            sourceLabel = "Audius",
+            artistId = user?.id,
+            isFullTrack = true
+        )
+    }
+
+    private fun DeezerTrackDto.toDomain(): MusicTrack {
+        val artistName = artist?.name.orEmpty()
+        return MusicTrack(
+            id = "deezer_$id",
+            title = title,
+            artist = artistName,
+            album = album?.title.orEmpty(),
+            artworkUrl = album?.coverXl ?: album?.coverBig ?: album?.coverMedium.orEmpty(),
+            previewUrl = preview,
+            durationMs = duration * 1000L,
+            appleMusicUrl = null,
+            ytMusicSearchUrl = buildYtMusicSearchUrl(title, artistName),
+            sourceLabel = "Deezer",
+            artistId = artist?.id?.toString(),
+            albumId = album?.id?.toString(),
+            isFullTrack = false
+        )
+    }
+
+    private fun buildYtMusicSearchUrl(title: String, artist: String): String {
+        val encoded = Uri.encode("$title $artist".trim())
+        return "https://music.youtube.com/search?q=$encoded"
+    }
+
+    private fun MusicTrack.toLikedEntity() = LikedTrackEntity(
+        id, title, artist, album, artworkUrl, previewUrl, durationMs,
+        genre, releaseDate, null, ytMusicSearchUrl.ifBlank { buildYtMusicSearchUrl(title, artist) },
+        if (sourceLabel == "Apple Music") "Deezer" else sourceLabel,
+        System.currentTimeMillis()
+    )
+
+    private fun MusicTrack.toHistoryEntity() = ListeningHistoryEntity(
+        id, title, artist, album, artworkUrl, previewUrl, durationMs,
+        genre, releaseDate, null, ytMusicSearchUrl.ifBlank { buildYtMusicSearchUrl(title, artist) },
+        if (sourceLabel == "Apple Music") "Deezer" else sourceLabel,
+        System.currentTimeMillis()
+    )
+
+    private fun LikedTrackEntity.toDomain(): MusicTrack {
+        val cleanSource = if (sourceLabel == "Apple Music") "Deezer" else sourceLabel
+        return MusicTrack(
+            id, title, artist, album, artworkUrl, previewUrl, durationMs,
+            genre, releaseDate, null, ytMusicSearchUrl.ifBlank { buildYtMusicSearchUrl(title, artist) },
+            cleanSource,
+            isFullTrack = cleanSource == "Audius" || cleanSource == "File HP"
+        )
+    }
+
+    private fun ListeningHistoryEntity.toDomain(): MusicTrack {
+        val cleanSource = if (sourceLabel == "Apple Music") "Deezer" else sourceLabel
+        return MusicTrack(
+            id, title, artist, album, artworkUrl, previewUrl, durationMs,
+            genre, releaseDate, null, ytMusicSearchUrl.ifBlank { buildYtMusicSearchUrl(title, artist) },
+            cleanSource,
+            isFullTrack = cleanSource == "Audius" || cleanSource == "File HP"
+        )
+    }
+
+    private fun PlaylistTrackEntity.toDomain(): MusicTrack {
+        val cleanSource = if (sourceLabel == "Apple Music") "Deezer" else sourceLabel
+        return MusicTrack(
+            trackId, title, artist, album, artworkUrl, previewUrl, durationMs,
+            genre, releaseDate, null, ytMusicSearchUrl.ifBlank { buildYtMusicSearchUrl(title, artist) },
+            cleanSource,
+            isFullTrack = cleanSource == "Audius" || cleanSource == "File HP"
+        )
+    }
+}

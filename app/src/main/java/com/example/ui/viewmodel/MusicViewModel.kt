@@ -1,0 +1,1613 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import android.content.Context
+import android.media.audiofx.BassBoost
+import android.media.audiofx.Equalizer
+import android.media.audiofx.Virtualizer
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import com.example.data.local.AudioSettings
+import com.example.data.local.AudioSettingsRepository
+import com.example.data.model.LyricSearchHit
+import com.example.data.model.LyricSyncMode
+import com.example.data.model.MusicAlbum
+import com.example.data.model.MusicArtist
+import com.example.data.model.MusicPlaylist
+import com.example.data.model.MusicTrack
+import com.example.data.model.PlayerState
+import com.example.data.model.RepeatMode
+import com.example.data.model.SearchFilter
+import com.example.data.model.TrackLyrics
+import com.example.data.model.UiState
+import com.example.data.remote.AiMusicRecommendationService
+import com.example.data.remote.AiRecommendationResult
+import com.example.data.remote.AiTrackSuggestion
+import com.example.data.remote.GitHubReleaseInfo
+import com.example.data.remote.GitHubUpdateChecker
+import com.example.data.repository.CloudSyncRepository
+import com.example.data.repository.MusicRepository
+import com.example.ui.auth.attemptAutoSignIn
+import com.example.ui.auth.signInWithGoogleInteractive
+import com.example.ui.auth.signOutGoogle
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class MusicHomeUiState(
+    val isLoading: Boolean = true,
+    val isMoodLoading: Boolean = false,
+    val errorMessage: String? = null,
+    val selectedMood: String = "Pop Indonesia",
+    val fullAudioTracks: List<MusicTrack> = emptyList(),
+    val regionalChart: List<MusicTrack> = emptyList(),
+    val globalChart: List<MusicTrack> = emptyList(),
+    val topArtists: List<MusicArtist> = emptyList(),
+    val moodTracks: List<MusicTrack> = emptyList()
+)
+
+data class CollectionDetailState(
+    val title: String = "",
+    val subtitle: String = "",
+    val imageUrl: String = "",
+    val isLoading: Boolean = false,
+    val tracks: List<MusicTrack> = emptyList(),
+    val playlistId: Long? = null,
+    val metaLine: String = "",
+    val isArtist: Boolean = false,
+    val artist: MusicArtist? = null,
+    val albums: List<MusicAlbum> = emptyList(),
+    val fanCount: Int = 0,
+    val albumCount: Int = 0
+)
+
+data class AccountUiState(
+    val user: FirebaseUser? = null,
+    val isAuthLoading: Boolean = false,
+    val isSyncing: Boolean = false,
+    val lastSyncLabel: String = "Belum pernah disinkronkan",
+    val syncMessage: String? = null,
+    val isError: Boolean = false
+)
+
+sealed interface AiCuratorUiState {
+    data object Idle : AiCuratorUiState
+    data object Loading : AiCuratorUiState
+    data class Success(val result: AiRecommendationResult) : AiCuratorUiState
+    data class Error(val message: String) : AiCuratorUiState
+}
+
+data class GenreDetailState(
+    val isOpen: Boolean = false,
+    val title: String = "",
+    val subtitle: String = "",
+    val query: String = "",
+    val isLoading: Boolean = false,
+    val tracks: List<MusicTrack> = emptyList(),
+    val artists: List<MusicArtist> = emptyList(),
+    val errorMessage: String? = null
+)
+
+data class GitHubUpdateUiState(
+    val isChecking: Boolean = false,
+    val release: GitHubReleaseInfo? = null,
+    val statusMessage: String? = null,
+    val isError: Boolean = false,
+    val showDialog: Boolean = false
+)
+
+class MusicViewModel(
+    application: Application,
+    private val repository: MusicRepository,
+    private val audioSettingsRepository: AudioSettingsRepository,
+    private val cloudSyncRepository: CloudSyncRepository,
+    private val aiMusicService: AiMusicRecommendationService,
+    private val gitHubUpdateChecker: GitHubUpdateChecker
+) : AndroidViewModel(application) {
+
+    private val exoPlayer: ExoPlayer = ExoPlayer.Builder(application).build()
+    private var bassBoost: BassBoost? = null
+    private var equalizer: Equalizer? = null
+    private var virtualizer: Virtualizer? = null
+    private var attachedAudioSessionId: Int = 0
+
+    private val _homeState = MutableStateFlow(MusicHomeUiState())
+    val homeState: StateFlow<MusicHomeUiState> = _homeState.asStateFlow()
+
+    private val _playerState = MutableStateFlow(PlayerState())
+    val playerState: StateFlow<PlayerState> = _playerState.asStateFlow()
+
+    private val _lyricsState = MutableStateFlow<TrackLyrics?>(null)
+    val lyricsState: StateFlow<TrackLyrics?> = _lyricsState.asStateFlow()
+
+    private val _isLyricsLoading = MutableStateFlow(false)
+    val isLyricsLoading: StateFlow<Boolean> = _isLyricsLoading.asStateFlow()
+
+    // Audio Settings (DataStore)
+    val audioSettings: StateFlow<AudioSettings> = audioSettingsRepository.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AudioSettings())
+
+    // Account & Cloud Sync (Firebase)
+    private val _accountState = MutableStateFlow(AccountUiState(user = Firebase.auth.currentUser))
+    val accountState: StateFlow<AccountUiState> = _accountState.asStateFlow()
+
+    // Library (Room)
+    val likedTracks: StateFlow<List<MusicTrack>> = repository.likedTracksFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val historyTracks: StateFlow<List<MusicTrack>> = repository.historyFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val playlists: StateFlow<List<MusicPlaylist>> = repository.playlistsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val followedArtists: StateFlow<List<MusicArtist>> = audioSettingsRepository.followedArtistsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _isTranslatingLyrics = MutableStateFlow(false)
+    val isTranslatingLyrics: StateFlow<Boolean> = _isTranslatingLyrics.asStateFlow()
+
+    private val _localTracks = MutableStateFlow<List<MusicTrack>>(emptyList())
+    val localTracks: StateFlow<List<MusicTrack>> = _localTracks.asStateFlow()
+
+    val isYouTubeApiConfigured: Boolean
+        get() = repository.isYouTubeApiConfigured()
+
+    // Search
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _searchFilter = MutableStateFlow(SearchFilter.SONGS)
+    val searchFilter: StateFlow<SearchFilter> = _searchFilter.asStateFlow()
+
+    private val _recentSearches = MutableStateFlow(
+        listOf("Lo-Fi", "Electronic", "Pop", "Tulus", "Bernadya", "Chill")
+    )
+    val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
+
+    private val _songResults = MutableStateFlow<UiState<List<MusicTrack>>>(UiState.Success(emptyList()))
+    val songResults: StateFlow<UiState<List<MusicTrack>>> = _songResults.asStateFlow()
+
+    private val _albumResults = MutableStateFlow<UiState<List<MusicAlbum>>>(UiState.Success(emptyList()))
+    val albumResults: StateFlow<UiState<List<MusicAlbum>>> = _albumResults.asStateFlow()
+
+    private val _artistResults = MutableStateFlow<UiState<List<MusicArtist>>>(UiState.Success(emptyList()))
+    val artistResults: StateFlow<UiState<List<MusicArtist>>> = _artistResults.asStateFlow()
+
+    // Lyrics Hub (Tab 3)
+    private val _lyricsHubQuery = MutableStateFlow("")
+    val lyricsHubQuery: StateFlow<String> = _lyricsHubQuery.asStateFlow()
+
+    private val _lyricsHubResults = MutableStateFlow<UiState<List<LyricSearchHit>>>(UiState.Success(emptyList()))
+    val lyricsHubResults: StateFlow<UiState<List<LyricSearchHit>>> = _lyricsHubResults.asStateFlow()
+
+    private val _selectedLyricsHit = MutableStateFlow<LyricSearchHit?>(null)
+    val selectedLyricsHit: StateFlow<LyricSearchHit?> = _selectedLyricsHit.asStateFlow()
+
+    // Detail (Album / Artist / Playlist)
+    private val _collectionDetail = MutableStateFlow(CollectionDetailState())
+    val collectionDetail: StateFlow<CollectionDetailState> = _collectionDetail.asStateFlow()
+
+    // AI Curator (Firebase AI Logic Gemini)
+    private val _aiCuratorState = MutableStateFlow<AiCuratorUiState>(AiCuratorUiState.Idle)
+    val aiCuratorState: StateFlow<AiCuratorUiState> = _aiCuratorState.asStateFlow()
+
+    private val _aiResolvingTrackTitle = MutableStateFlow<String?>(null)
+    val aiResolvingTrackTitle: StateFlow<String?> = _aiResolvingTrackTitle.asStateFlow()
+
+    // Interactive Genre Detail
+    private val _genreDetailState = MutableStateFlow(GenreDetailState())
+    val genreDetailState: StateFlow<GenreDetailState> = _genreDetailState.asStateFlow()
+
+    // GitHub Release Update Checker
+    private val _updateState = MutableStateFlow(GitHubUpdateUiState())
+    val updateState: StateFlow<GitHubUpdateUiState> = _updateState.asStateFlow()
+
+    private var searchJob: Job? = null
+    private var lyricsHubJob: Job? = null
+    private var sleepTimerJob: Job? = null
+    private var playlistTracksJob: Job? = null
+    private var lyricsJob: Job? = null
+    private var translateJob: Job? = null
+    private var aiJob: Job? = null
+    private var genreJob: Job? = null
+    private var lastLyricTickMs: Long = 0L
+
+    init {
+        setupPlayerListener()
+        observeAudioSettings()
+        startProgressTicker()
+        loadHomeFeed()
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun observeAudioSettings() {
+        viewModelScope.launch {
+            audioSettings.collect { settings ->
+                runCatching {
+                    exoPlayer.setPlaybackParameters(PlaybackParameters(settings.playbackSpeed, settings.playbackPitch))
+                    exoPlayer.volume = settings.playerVolume.coerceIn(0.1f, 1.0f)
+                    exoPlayer.skipSilenceEnabled = settings.skipSilence
+                }
+                applyAudioEffects(settings)
+                if (settings.lastSyncTimeMs > 0L) {
+                    val fmt = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
+                    _accountState.update {
+                        it.copy(lastSyncLabel = fmt.format(Date(settings.lastSyncTimeMs)))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun ensureAudioEffectsAttached() {
+        val sessionId = exoPlayer.audioSessionId
+        if (sessionId == 0 || sessionId == attachedAudioSessionId) return
+        releaseAudioEffects()
+        attachedAudioSessionId = sessionId
+        runCatching {
+            bassBoost = BassBoost(0, sessionId).apply { enabled = true }
+        }
+        runCatching {
+            equalizer = Equalizer(0, sessionId).apply { enabled = true }
+        }
+        runCatching {
+            virtualizer = Virtualizer(0, sessionId).apply { enabled = true }
+        }
+        applyAudioEffects(audioSettings.value)
+    }
+
+    private fun applyAudioEffects(settings: AudioSettings) {
+        runCatching {
+            bassBoost?.let { bb ->
+                if (bb.strengthSupported) {
+                    bb.setStrength(settings.bassBoostStrength.coerceIn(0, 1000).toShort())
+                }
+                bb.enabled = settings.bassBoostStrength > 0
+            }
+        }
+        runCatching {
+            virtualizer?.let { vz ->
+                if (vz.strengthSupported) {
+                    vz.setStrength(settings.virtualizerStrength.coerceIn(0, 1000).toShort())
+                }
+                vz.enabled = settings.virtualizerStrength > 0
+            }
+        }
+        runCatching {
+            equalizer?.let { eq ->
+                val bands = eq.numberOfBands.toInt()
+                val range = eq.bandLevelRange
+                val min = range.getOrNull(0)?.toInt() ?: -1500
+                val max = range.getOrNull(1)?.toInt() ?: 1500
+                for (i in 0 until bands) {
+                    val freqHz = eq.getCenterFreq(i.toShort()) / 1000
+                    val level = when (settings.equalizerPreset) {
+                        "Bass" -> when {
+                            freqHz <= 150 -> (max * 0.65f).toInt()
+                            freqHz <= 400 -> (max * 0.35f).toInt()
+                            else -> 0
+                        }
+                        "Vocal" -> when {
+                            freqHz in 500..3000 -> (max * 0.5f).toInt()
+                            freqHz <= 150 -> (min * 0.15f).toInt()
+                            else -> 0
+                        }
+                        "Night" -> when {
+                            freqHz <= 200 -> (min * 0.25f).toInt()
+                            freqHz >= 4000 -> (min * 0.3f).toInt()
+                            else -> (max * 0.15f).toInt()
+                        }
+                        "Pop" -> when {
+                            freqHz <= 150 -> (max * 0.25f).toInt()
+                            freqHz in 800..2500 -> (max * 0.35f).toInt()
+                            freqHz >= 6000 -> (max * 0.3f).toInt()
+                            else -> 0
+                        }
+                        "Rock" -> when {
+                            freqHz <= 200 -> (max * 0.45f).toInt()
+                            freqHz in 500..1500 -> (min * 0.15f).toInt()
+                            freqHz >= 4000 -> (max * 0.4f).toInt()
+                            else -> 0
+                        }
+                        else -> 0
+                    }
+                    eq.setBandLevel(i.toShort(), level.coerceIn(min, max).toShort())
+                }
+            }
+        }
+    }
+
+    private fun releaseAudioEffects() {
+        runCatching { bassBoost?.release() }
+        runCatching { equalizer?.release() }
+        runCatching { virtualizer?.release() }
+        bassBoost = null
+        equalizer = null
+        virtualizer = null
+        attachedAudioSessionId = 0
+    }
+
+    private fun setupPlayerListener() {
+        exoPlayer.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    ensureAudioEffectsAttached()
+                }
+                _playerState.update {
+                    it.copy(
+                        isBuffering = playbackState == Player.STATE_BUFFERING,
+                        durationMs = if (playbackState == Player.STATE_READY) {
+                            exoPlayer.duration.coerceAtLeast(0L)
+                        } else it.durationMs
+                    )
+                }
+                if (playbackState == Player.STATE_ENDED) {
+                    onTrackEnded()
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                _playerState.update { it.copy(isPlaying = isPlaying) }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                _playerState.update {
+                    it.copy(
+                        isBuffering = false,
+                        isPlaying = false,
+                        errorMessage = "Audio gagal diputar. Periksa koneksi atau coba lagu lain."
+                    )
+                }
+            }
+        })
+    }
+
+    private fun startProgressTicker() {
+        viewModelScope.launch {
+            lastLyricTickMs = System.currentTimeMillis()
+            while (true) {
+                val now = System.currentTimeMillis()
+                val delta = (now - lastLyricTickMs).coerceIn(0L, 1000L)
+                lastLyricTickMs = now
+
+                if (isYouTubeActive) {
+                    delay(120)
+                    continue
+                }
+
+                val current = _playerState.value
+                val audioPos = if (exoPlayer.isPlaying || current.isBuffering) {
+                    exoPlayer.currentPosition.coerceAtLeast(0L)
+                } else current.positionMs
+                val audioDur = exoPlayer.duration.coerceAtLeast(current.durationMs)
+                val fullDur = current.fullDurationMs.coerceAtLeast(audioDur)
+
+                val nextLyricPos = when (current.lyricSyncMode) {
+                    LyricSyncMode.FOLLOW_AUDIO -> {
+                        (audioPos + current.lyricOffsetMs).coerceIn(0L, fullDur.coerceAtLeast(1L))
+                    }
+                    LyricSyncMode.FULL_KARAOKE -> {
+                        if (current.isLyricClockRunning && fullDur > 0L) {
+                            (current.lyricPositionMs + delta).coerceAtMost(fullDur)
+                        } else current.lyricPositionMs
+                    }
+                }
+
+                val stillRunning = if (
+                    current.lyricSyncMode == LyricSyncMode.FULL_KARAOKE &&
+                    current.isLyricClockRunning &&
+                    fullDur > 0L &&
+                    nextLyricPos >= fullDur
+                ) false else current.isLyricClockRunning
+
+                if (exoPlayer.isPlaying ||
+                    current.isBuffering ||
+                    current.isLyricClockRunning ||
+                    current.lyricSyncMode == LyricSyncMode.FOLLOW_AUDIO && nextLyricPos != current.lyricPositionMs
+                ) {
+                    _playerState.update {
+                        it.copy(
+                            positionMs = audioPos,
+                            durationMs = audioDur,
+                            lyricPositionMs = nextLyricPos,
+                            isLyricClockRunning = stillRunning
+                        )
+                    }
+                }
+                delay(80)
+            }
+        }
+    }
+
+    @Volatile
+    private var isYouTubeActive: Boolean = false
+    private var loadedExoTrackId: String? = null
+
+    fun setYouTubePlaybackActive(active: Boolean) {
+        isYouTubeActive = active
+        if (active) {
+            exoPlayer.playWhenReady = false
+            exoPlayer.pause()
+            _playerState.update { it.copy(isBuffering = false, errorMessage = null) }
+        }
+    }
+
+    fun fallbackToAudioPreview(autoPlay: Boolean = true) {
+        val current = _playerState.value.currentTrack ?: return
+        isYouTubeActive = false
+        if (loadedExoTrackId == current.id && exoPlayer.mediaItemCount > 0) {
+            if (autoPlay) {
+                exoPlayer.playWhenReady = true
+                exoPlayer.play()
+            }
+            _playerState.update { it.copy(errorMessage = null) }
+            return
+        }
+        viewModelScope.launch {
+            _playerState.update { it.copy(isBuffering = true, errorMessage = null, positionMs = 0L) }
+            val resolved = if (!current.previewUrl.isNullOrBlank()) current else repository.resolvePlayableTrack(current)
+            val streamUrl = resolved.previewUrl
+            if (streamUrl.isNullOrBlank()) {
+                _playerState.update {
+                    it.copy(
+                        isBuffering = false,
+                        isPlaying = false,
+                        errorMessage = "Audio preview tidak tersedia. Lirik tetap ditampilkan."
+                    )
+                }
+                return@launch
+            }
+            loadedExoTrackId = resolved.id
+            exoPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
+            exoPlayer.setPlaybackParameters(
+                PlaybackParameters(
+                    audioSettings.value.playbackSpeed,
+                    audioSettings.value.playbackPitch
+                )
+            )
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = autoPlay
+            _playerState.update {
+                it.copy(
+                    currentTrack = resolved,
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    fun onYouTubeProgress(positionMs: Long, durationMs: Long, isPlaying: Boolean) {
+        if (!isYouTubeActive) return
+        _playerState.update { current ->
+            val effectiveDur = if (durationMs > 0L) durationMs else current.fullDurationMs
+            current.copy(
+                positionMs = positionMs,
+                durationMs = effectiveDur,
+                fullDurationMs = maxOf(effectiveDur, current.fullDurationMs),
+                lyricPositionMs = (positionMs + current.lyricOffsetMs).coerceIn(0L, effectiveDur.coerceAtLeast(1L)),
+                isPlaying = isPlaying,
+                isBuffering = false,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun onYouTubeEnded() {
+        if (!isYouTubeActive) return
+        onTrackEnded()
+    }
+
+    fun loadHomeFeed() {
+        viewModelScope.launch {
+            _homeState.update { it.copy(isLoading = true, errorMessage = null) }
+            val regionQuery = when (audioSettings.value.catalogRegion) {
+                "Jepang" -> "jpop anime hits"
+                "Korea" -> "kpop hits"
+                "Barat" -> "pop hits billboard"
+                "Global" -> "top global hits"
+                else -> "pop indonesia hits"
+            }
+            val fullAudioDef = async { repository.fetchAudiusTrending() }
+            val regionalDef = async { repository.fetchRegionalTrendingTracks(regionQuery) }
+            val globalDef = async { repository.fetchDeezerGlobalChart() }
+            val artistsDef = async { repository.fetchDeezerTopArtists() }
+            val moodDef = async { repository.fetchGenreTracks(_homeState.value.selectedMood) }
+
+            val fullAudio = fullAudioDef.await().getOrDefault(emptyList())
+            val regional = regionalDef.await().getOrDefault(emptyList())
+            val global = globalDef.await().getOrDefault(emptyList())
+            val artists = artistsDef.await().getOrDefault(emptyList())
+            val mood = moodDef.await().getOrDefault(emptyList())
+
+            val err = if (fullAudio.isEmpty() && regional.isEmpty() && global.isEmpty() && mood.isEmpty()) {
+                "Katalog musik belum dapat dimuat. Periksa koneksi internet."
+            } else null
+
+            val saver = audioSettings.value.dataSaverMode
+            _homeState.update {
+                it.copy(
+                    isLoading = false,
+                    errorMessage = err,
+                    fullAudioTracks = if (saver) fullAudio.take(6) else fullAudio,
+                    regionalChart = if (saver) regional.take(6) else regional,
+                    globalChart = if (saver) global.take(5) else global,
+                    topArtists = if (saver) artists.take(6) else artists,
+                    moodTracks = if (saver) mood.take(5) else mood
+                )
+            }
+        }
+    }
+
+    // Account & Cloud Sync Actions
+    fun runSilentSignIn(context: Context) {
+        if (_accountState.value.user != null) return
+        viewModelScope.launch {
+            val user = attemptAutoSignIn(context)
+            if (user != null) {
+                _accountState.update { it.copy(user = user) }
+                syncWithCloud()
+            }
+        }
+    }
+
+    fun signInWithGoogle(context: Context) {
+        viewModelScope.launch {
+            _accountState.update { it.copy(isAuthLoading = true, syncMessage = null, isError = false) }
+            signInWithGoogleInteractive(context).fold(
+                onSuccess = { user ->
+                    _accountState.update {
+                        it.copy(
+                            user = user,
+                            isAuthLoading = false,
+                            syncMessage = "Masuk sebagai ${user.displayName ?: user.email}",
+                            isError = false
+                        )
+                    }
+                    syncWithCloud()
+                },
+                onFailure = { err ->
+                    _accountState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            syncMessage = err.message ?: "Gagal masuk dengan Google.",
+                            isError = true
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun signOut(context: Context) {
+        viewModelScope.launch {
+            signOutGoogle(context)
+            _accountState.update {
+                AccountUiState(
+                    user = null,
+                    syncMessage = "Berhasil keluar dari akun Google."
+                )
+            }
+        }
+    }
+
+    fun syncWithCloud() {
+        val currentUser = Firebase.auth.currentUser
+        if (currentUser == null) {
+            _accountState.update {
+                it.copy(syncMessage = "Masuk dengan Google terlebih dahulu untuk sinkronisasi.", isError = true)
+            }
+            return
+        }
+        viewModelScope.launch {
+            _accountState.update { it.copy(isSyncing = true, syncMessage = null, isError = false) }
+            cloudSyncRepository.syncAll(
+                localLikedTracks = likedTracks.value,
+                localPlaylists = playlists.value,
+                localAudioSettings = audioSettings.value
+            ).fold(
+                onSuccess = { snap ->
+                    repository.upsertLikedFromCloud(snap.remoteLikedTracks)
+                    repository.mergePlaylistsFromCloud(snap.remotePlaylists)
+                    snap.remoteAudioSettings?.let { remote ->
+                        audioSettingsRepository.applyRemoteSettings(
+                            playbackSpeed = remote.playbackSpeed,
+                            autoPlayNext = remote.autoPlayNext,
+                            bassBoostStrength = remote.bassBoostStrength,
+                            equalizerPreset = remote.equalizerPreset
+                        )
+                    }
+                    val now = System.currentTimeMillis()
+                    audioSettingsRepository.setLastSyncTime(now)
+                    _accountState.update {
+                        it.copy(
+                            isSyncing = false,
+                            syncMessage = "Tersinkron: ${snap.remoteLikedTracks.size} suka, ${snap.remotePlaylists.size} playlist",
+                            isError = false
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _accountState.update {
+                        it.copy(
+                            isSyncing = false,
+                            syncMessage = err.message ?: "Sinkronisasi cloud gagal.",
+                            isError = true
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    // Audio Settings Actions
+    fun setPlaybackSpeed(speed: Float) {
+        viewModelScope.launch { audioSettingsRepository.setPlaybackSpeed(speed) }
+    }
+
+    fun setAutoPlayNext(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setAutoPlayNext(enabled) }
+    }
+
+    fun setBassBoostStrength(strength: Int) {
+        viewModelScope.launch { audioSettingsRepository.setBassBoostStrength(strength) }
+    }
+
+    fun setEqualizerPreset(preset: String) {
+        viewModelScope.launch { audioSettingsRepository.setEqualizerPreset(preset) }
+    }
+
+    fun setStreamQuality(quality: String) {
+        viewModelScope.launch { audioSettingsRepository.setStreamQuality(quality) }
+    }
+
+    fun setAutoSyncCloud(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setAutoSyncCloud(enabled) }
+    }
+
+    fun setCustomGreetingName(name: String) {
+        viewModelScope.launch { audioSettingsRepository.setCustomGreetingName(name) }
+    }
+
+    fun setShowHomeGreeting(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setShowHomeGreeting(enabled) }
+    }
+
+    fun setShowSourceBadges(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setShowSourceBadges(enabled) }
+    }
+
+    fun setLyricsFontScale(scale: String) {
+        viewModelScope.launch { audioSettingsRepository.setLyricsFontScale(scale) }
+    }
+
+    fun setAutoScrollLyrics(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setAutoScrollLyrics(enabled) }
+    }
+
+    fun setPlaybackPitch(pitch: Float) {
+        viewModelScope.launch { audioSettingsRepository.setPlaybackPitch(pitch) }
+    }
+
+    fun setPlayerVolume(vol: Float) {
+        viewModelScope.launch { audioSettingsRepository.setPlayerVolume(vol) }
+    }
+
+    fun setSkipSilence(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setSkipSilence(enabled) }
+    }
+
+    fun setVirtualizerStrength(strength: Int) {
+        viewModelScope.launch { audioSettingsRepository.setVirtualizerStrength(strength) }
+    }
+
+    fun setPrioritizeFullDuration(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setPrioritizeFullDuration(enabled) }
+    }
+
+    fun setShowHomeAvatar(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setShowHomeAvatar(enabled) }
+    }
+
+    fun setShowChartRanks(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setShowChartRanks(enabled) }
+    }
+
+    fun setAutoOpenPlayer(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setAutoOpenPlayer(enabled) }
+    }
+
+    fun setShowLyricTimestamps(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setShowLyricTimestamps(enabled) }
+    }
+
+    fun setDefaultLyricOffsetMs(offsetMs: Long) {
+        viewModelScope.launch { audioSettingsRepository.setDefaultLyricOffsetMs(offsetMs) }
+    }
+
+    fun setCatalogRegion(region: String) {
+        viewModelScope.launch {
+            audioSettingsRepository.setCatalogRegion(region)
+            loadHomeFeed()
+        }
+    }
+
+    fun setDataSaverMode(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setDataSaverMode(enabled) }
+    }
+
+    fun setHapticFeedbackEnabled(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setHapticFeedbackEnabled(enabled) }
+    }
+
+    fun setShowLyricTranslation(enabled: Boolean) {
+        viewModelScope.launch {
+            audioSettingsRepository.setShowLyricTranslation(enabled)
+            if (enabled) {
+                maybeTranslateCurrentLyrics(audioSettings.value.lyricTranslationLang)
+            }
+        }
+    }
+
+    fun setLyricTranslationLang(lang: String) {
+        viewModelScope.launch {
+            audioSettingsRepository.setLyricTranslationLang(lang)
+            if (audioSettings.value.showLyricTranslation) {
+                maybeTranslateCurrentLyrics(lang)
+            }
+        }
+    }
+
+    fun setLyricSweepEffect(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setLyricSweepEffect(enabled) }
+    }
+
+    fun setLyricAlignment(align: String) {
+        viewModelScope.launch { audioSettingsRepository.setLyricAlignment(align) }
+    }
+
+    fun setCollapseNavOnScroll(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setCollapseNavOnScroll(enabled) }
+    }
+
+    fun setPosterGlassEffect(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setPosterGlassEffect(enabled) }
+    }
+
+    fun setAudioFadeTransition(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setAudioFadeTransition(enabled) }
+    }
+
+    fun setRepeatDefaultMode(mode: String) {
+        viewModelScope.launch {
+            audioSettingsRepository.setRepeatDefaultMode(mode)
+            val mapped = when (mode) {
+                "Semua" -> RepeatMode.ALL
+                "Satu" -> RepeatMode.ONE
+                else -> RepeatMode.OFF
+            }
+            _playerState.update { it.copy(repeatMode = mapped) }
+        }
+    }
+
+    fun setInAppYoutubePlayer(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setInAppYoutubePlayer(enabled) }
+    }
+
+    fun setShowArtistStories(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setShowArtistStories(enabled) }
+    }
+
+    fun setStopAfterCurrentTrack(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setStopAfterCurrentTrack(enabled) }
+    }
+
+    fun toggleFollowArtist(artist: MusicArtist) {
+        viewModelScope.launch { audioSettingsRepository.toggleFollowArtist(artist) }
+    }
+
+    fun setOnboardingCompleted(done: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setOnboardingCompleted(done) }
+    }
+
+    fun setAppLanguageCode(code: String) {
+        viewModelScope.launch { audioSettingsRepository.setAppLanguageCode(code) }
+    }
+
+    fun setThemeMode(mode: String) {
+        viewModelScope.launch { audioSettingsRepository.setThemeMode(mode) }
+    }
+
+    fun setUiSurfaceStyle(style: String) {
+        viewModelScope.launch { audioSettingsRepository.setUiSurfaceStyle(style) }
+    }
+
+    fun setAccentPalette(palette: String) {
+        viewModelScope.launch { audioSettingsRepository.setAccentPalette(palette) }
+    }
+
+    fun setCompactTrackDensity(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setCompactTrackDensity(enabled) }
+    }
+
+    fun setGithubRepoSlug(slug: String) {
+        viewModelScope.launch { audioSettingsRepository.setGithubRepoSlug(slug) }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setAutoCheckUpdates(enabled) }
+    }
+
+    // AI Music Curator (Real Gemini via Firebase AI Logic)
+    fun requestAiRecommendations(
+        userPrompt: String,
+        moodPreset: String,
+        energyPreference: String,
+        eraPreference: String
+    ) {
+        aiJob?.cancel()
+        aiJob = viewModelScope.launch {
+            _aiCuratorState.value = AiCuratorUiState.Loading
+            val langCode = audioSettings.value.appLanguageCode
+            val langName = com.example.ui.theme.findKorakaLanguage(langCode).name
+            val likedArtists = likedTracks.value.map { it.artist }.distinct().take(6) +
+                followedArtists.value.map { it.name }.take(4)
+            val recentTitles = historyTracks.value.map { "${it.title} - ${it.artist}" }.take(8)
+            val result = aiMusicService.recommendTracks(
+                userPrompt = userPrompt,
+                moodPreset = moodPreset,
+                energyPreference = energyPreference,
+                eraPreference = eraPreference,
+                regionHint = audioSettings.value.catalogRegion,
+                likedArtists = likedArtists,
+                recentTitles = recentTitles,
+                responseLanguageName = langName
+            )
+            _aiCuratorState.value = result.fold(
+                onSuccess = { AiCuratorUiState.Success(it) },
+                onFailure = { e ->
+                    AiCuratorUiState.Error(
+                        e.message?.takeIf { msg -> msg.isNotBlank() }
+                            ?: "Gagal memuat rekomendasi AI. Periksa koneksi dan coba lagi."
+                    )
+                }
+            )
+        }
+    }
+
+    fun playAiSuggestion(suggestion: AiTrackSuggestion) {
+        viewModelScope.launch {
+            _aiResolvingTrackTitle.value = suggestion.title
+            val query = suggestion.searchQuery.ifBlank { "${suggestion.title} ${suggestion.artist}" }
+            val hits = repository.searchSongs(query).getOrDefault(emptyList())
+            _aiResolvingTrackTitle.value = null
+            val match = hits.firstOrNull()
+            if (match != null) {
+                playTrack(match, hits.take(12))
+            } else {
+                quickSearch(query)
+            }
+        }
+    }
+
+    fun resetAiCurator() {
+        aiJob?.cancel()
+        _aiCuratorState.value = AiCuratorUiState.Idle
+    }
+
+    // Interactive Genre Detail Loader
+    fun openGenreDetail(title: String, subtitle: String, query: String) {
+        genreJob?.cancel()
+        _genreDetailState.value = GenreDetailState(
+            isOpen = true,
+            title = title,
+            subtitle = subtitle,
+            query = query,
+            isLoading = true
+        )
+        genreJob = viewModelScope.launch {
+            val tracksDef = async { repository.fetchGenreTracks(query) }
+            val artistsDef = async { repository.searchArtists(query) }
+            val tracks = tracksDef.await().getOrDefault(emptyList())
+            val artists = artistsDef.await().getOrDefault(emptyList()).take(10)
+            _genreDetailState.update {
+                it.copy(
+                    isLoading = false,
+                    tracks = tracks,
+                    artists = artists,
+                    errorMessage = if (tracks.isEmpty()) "Belum ada lagu untuk genre ini." else null
+                )
+            }
+        }
+    }
+
+    fun closeGenreDetail() {
+        genreJob?.cancel()
+        _genreDetailState.update { it.copy(isOpen = false) }
+    }
+
+    // GitHub Release Update Checker
+    fun checkGitHubUpdate(repoSlug: String = audioSettings.value.githubRepoSlug, silent: Boolean = false) {
+        val cleaned = repoSlug.trim()
+        if (cleaned.isBlank()) {
+            if (!silent) {
+                _updateState.value = GitHubUpdateUiState(
+                    statusMessage = "Isi repositori GitHub dulu (contoh: username/koraka).",
+                    isError = true
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _updateState.update { it.copy(isChecking = true, statusMessage = null, isError = false) }
+            val res = gitHubUpdateChecker.checkLatestRelease(cleaned)
+            res.fold(
+                onSuccess = { info ->
+                    if (info.hasUpdate) {
+                        _updateState.value = GitHubUpdateUiState(
+                            isChecking = false,
+                            release = info,
+                            statusMessage = "Versi baru ${info.tagName} tersedia.",
+                            showDialog = true
+                        )
+                    } else {
+                        _updateState.value = GitHubUpdateUiState(
+                            isChecking = false,
+                            release = info,
+                            statusMessage = if (silent) null else "Sudah versi terbaru (${info.currentVersion}).",
+                            showDialog = false
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _updateState.value = GitHubUpdateUiState(
+                        isChecking = false,
+                        statusMessage = if (silent) null else (e.message ?: "Gagal memeriksa pembaruan."),
+                        isError = !silent
+                    )
+                }
+            )
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _updateState.update { it.copy(showDialog = false) }
+    }
+
+    fun resetAudioPreferences() {
+        viewModelScope.launch { audioSettingsRepository.resetAudioPreferences() }
+    }
+
+    fun resetAllPreferences() {
+        viewModelScope.launch { audioSettingsRepository.resetAllPreferences() }
+    }
+
+    fun clearLocalTracks() {
+        _localTracks.value = emptyList()
+    }
+
+    // Local Audio Import
+    fun importLocalAudioFiles(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val imported = repository.resolveLocalAudioTracks(getApplication(), uris)
+            if (imported.isNotEmpty()) {
+                _localTracks.update { existing ->
+                    (imported + existing).distinctBy { it.id }
+                }
+                playTrack(imported.first(), imported + _localTracks.value.filterNot { t -> imported.any { it.id == t.id } })
+            }
+        }
+    }
+
+    fun selectMood(mood: String) {
+        _homeState.update { it.copy(selectedMood = mood, isMoodLoading = true) }
+        viewModelScope.launch {
+            val tracks = repository.fetchGenreTracks(mood).getOrDefault(emptyList())
+            _homeState.update { it.copy(moodTracks = tracks, isMoodLoading = false) }
+        }
+    }
+
+    fun playMoodMix(mood: String) {
+        selectMood(mood)
+        viewModelScope.launch {
+            val tracks = repository.fetchGenreTracks(mood).getOrDefault(emptyList())
+            _homeState.update { it.copy(moodTracks = tracks, isMoodLoading = false) }
+            tracks.firstOrNull()?.let { playTrack(it, tracks) }
+        }
+    }
+
+    fun playTrack(track: MusicTrack, queue: List<MusicTrack> = listOf(track)) {
+        val safeQueue = if (queue.isEmpty()) listOf(track) else queue
+        val idx = safeQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        val estimatedFull = track.durationMs.takeIf { it > 35_000L } ?: 210_000L
+        _selectedLyricsHit.value = null
+        val defaultRepeat = when (audioSettings.value.repeatDefaultMode) {
+            "Semua" -> RepeatMode.ALL
+            "Satu" -> RepeatMode.ONE
+            else -> _playerState.value.repeatMode
+        }
+        _playerState.update {
+            it.copy(
+                currentTrack = track,
+                queue = safeQueue,
+                currentIndex = idx,
+                isBuffering = true,
+                positionMs = 0L,
+                durationMs = if (track.isFullTrack) track.durationMs else 0L,
+                fullDurationMs = estimatedFull,
+                lyricPositionMs = 0L,
+                lyricOffsetMs = 0L,
+                lyricSyncMode = LyricSyncMode.FOLLOW_AUDIO,
+                isLyricClockRunning = false,
+                repeatMode = defaultRepeat,
+                errorMessage = null
+            )
+        }
+        val wantYtFull = !track.isFullTrack &&
+            audioSettings.value.inAppYoutubePlayer &&
+            repository.isYouTubeApiConfigured() &&
+            !com.example.ui.components.KorakaWebViewHealth.rendererCrashed
+        if (!wantYtFull) {
+            isYouTubeActive = false
+        }
+        viewModelScope.launch {
+            val resolved = repository.resolvePlayableTrack(track)
+            val streamUrl = resolved.previewUrl
+            val fullDur = resolved.durationMs.takeIf { it > 35_000L } ?: estimatedFull
+
+            if (wantYtFull) {
+                // Prioritize resolving official YouTube full-duration embed candidates (Topic/Audio/Lyric first)
+                val ytCandidates = repository.resolveYouTubeVideoCandidates(resolved)
+                val ytId = ytCandidates.firstOrNull()
+                if (!ytId.isNullOrBlank()) {
+                    val fullYtTrack = resolved.copy(
+                        youtubeVideoId = ytId,
+                        youtubeFallbackIds = ytCandidates.drop(1)
+                    )
+                    val updatedQueue = safeQueue.toMutableList().apply {
+                        if (idx in indices) this[idx] = fullYtTrack
+                    }
+                    isYouTubeActive = true
+                    loadedExoTrackId = null
+                    exoPlayer.playWhenReady = false
+                    exoPlayer.pause()
+                    _playerState.update {
+                        it.copy(
+                            currentTrack = fullYtTrack,
+                            queue = updatedQueue,
+                            fullDurationMs = fullDur,
+                            durationMs = fullDur,
+                            isBuffering = false,
+                            isPlaying = true,
+                            errorMessage = null
+                        )
+                    }
+                    repository.recordPlay(fullYtTrack)
+                    fetchLyricsForTrack(fullYtTrack)
+                    return@launch
+                }
+            }
+
+            isYouTubeActive = false
+            if (streamUrl.isNullOrBlank()) {
+                _playerState.update {
+                    it.copy(
+                        currentTrack = resolved,
+                        fullDurationMs = fullDur,
+                        isBuffering = false,
+                        isPlaying = false,
+                        errorMessage = if (!resolved.youtubeVideoId.isNullOrBlank()) null else "Audio preview tidak tersedia. Lirik tetap ditampilkan."
+                    )
+                }
+                fetchLyricsForTrack(resolved)
+                return@launch
+            }
+            val updatedQueue = safeQueue.toMutableList().apply {
+                if (idx in indices) this[idx] = resolved
+            }
+            _playerState.update {
+                it.copy(
+                    currentTrack = resolved,
+                    queue = updatedQueue,
+                    fullDurationMs = fullDur,
+                    errorMessage = null
+                )
+            }
+            repository.recordPlay(resolved)
+            loadedExoTrackId = resolved.id
+            exoPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
+            exoPlayer.setPlaybackParameters(
+                PlaybackParameters(
+                    audioSettings.value.playbackSpeed,
+                    audioSettings.value.playbackPitch
+                )
+            )
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+            fetchLyricsForTrack(resolved)
+        }
+    }
+
+    private fun fetchLyricsForTrack(track: MusicTrack) {
+        lyricsJob?.cancel()
+        lyricsJob = viewModelScope.launch {
+            _isLyricsLoading.value = true
+            _lyricsState.value = null
+            val lyrics = repository.fetchLyrics(track)
+            _lyricsState.value = lyrics
+            _isLyricsLoading.value = false
+            if (lyrics != null) {
+                val updatedFull = maxOf(
+                    _playerState.value.fullDurationMs,
+                    lyrics.durationMs
+                )
+                val defaultOffset = audioSettings.value.defaultLyricOffsetMs
+                _playerState.update {
+                    val isFull = it.currentTrack?.isFullTrack == true
+                    it.copy(
+                        fullDurationMs = updatedFull,
+                        lyricOffsetMs = if (isFull) defaultOffset else defaultOffset
+                    )
+                }
+                if (audioSettings.value.showLyricTranslation) {
+                    maybeTranslateCurrentLyrics(audioSettings.value.lyricTranslationLang)
+                }
+            }
+        }
+    }
+
+    private fun maybeTranslateCurrentLyrics(targetLang: String) {
+        val trackId = _playerState.value.currentTrack?.id ?: return
+        val currentLyrics = _lyricsState.value ?: return
+        if (currentLyrics.syncedLines.isEmpty()) return
+        if (currentLyrics.translationLang == targetLang && currentLyrics.translatedLines.size == currentLyrics.syncedLines.size) return
+
+        translateJob?.cancel()
+        translateJob = viewModelScope.launch {
+            _isTranslatingLyrics.value = true
+            val translated = repository.translateLyricsLines(
+                cacheKey = trackId,
+                lines = currentLyrics.syncedLines.map { it.text },
+                targetLangLabel = targetLang
+            )
+            if (_playerState.value.currentTrack?.id == trackId && translated.size == currentLyrics.syncedLines.size) {
+                _lyricsState.update {
+                    it?.copy(translatedLines = translated, translationLang = targetLang)
+                }
+            }
+            _isTranslatingLyrics.value = false
+        }
+    }
+
+    // Lyrics Controls
+    fun setLyricSyncMode(mode: LyricSyncMode) {
+        val suggested = _lyricsState.value?.suggestedChorusOffsetMs ?: 30_000L
+        _playerState.update {
+            when (mode) {
+                LyricSyncMode.FOLLOW_AUDIO -> it.copy(
+                    lyricSyncMode = mode,
+                    lyricOffsetMs = if (it.lyricOffsetMs == 0L) suggested else it.lyricOffsetMs,
+                    isLyricClockRunning = false
+                )
+                LyricSyncMode.FULL_KARAOKE -> it.copy(
+                    lyricSyncMode = mode,
+                    isLyricClockRunning = true
+                )
+            }
+        }
+    }
+
+    fun toggleLyricClock() {
+        _playerState.update {
+            val full = it.fullDurationMs.coerceAtLeast(1L)
+            val resetPos = if (it.lyricPositionMs >= full) 0L else it.lyricPositionMs
+            it.copy(
+                lyricPositionMs = resetPos,
+                isLyricClockRunning = !it.isLyricClockRunning
+            )
+        }
+    }
+
+    fun seekLyricTo(timestampMs: Long) {
+        _playerState.update {
+            val full = it.fullDurationMs.coerceAtLeast(timestampMs)
+            val clamped = timestampMs.coerceIn(0L, full)
+            if (it.lyricSyncMode == LyricSyncMode.FOLLOW_AUDIO) {
+                val newOffset = (clamped - it.positionMs).coerceAtLeast(0L)
+                it.copy(lyricPositionMs = clamped, lyricOffsetMs = newOffset)
+            } else {
+                it.copy(lyricPositionMs = clamped, isLyricClockRunning = true)
+            }
+        }
+    }
+
+    fun adjustLyricOffset(deltaMs: Long) {
+        _playerState.update {
+            val full = it.fullDurationMs.coerceAtLeast(1L)
+            val newOffset = (it.lyricOffsetMs + deltaMs).coerceIn(0L, full)
+            it.copy(
+                lyricOffsetMs = newOffset,
+                lyricPositionMs = (it.positionMs + newOffset).coerceIn(0L, full)
+            )
+        }
+    }
+
+    fun jumpLyricToChorus() {
+        val chorusMs = _lyricsState.value?.suggestedChorusOffsetMs ?: 30_000L
+        _playerState.update {
+            if (it.lyricSyncMode == LyricSyncMode.FOLLOW_AUDIO) {
+                val newOffset = (chorusMs - it.positionMs).coerceAtLeast(0L)
+                it.copy(lyricOffsetMs = newOffset, lyricPositionMs = chorusMs)
+            } else {
+                it.copy(lyricPositionMs = chorusMs, isLyricClockRunning = true)
+            }
+        }
+    }
+
+    fun resetLyricTiming() {
+        _playerState.update {
+            it.copy(
+                lyricOffsetMs = 0L,
+                lyricPositionMs = 0L,
+                isLyricClockRunning = it.lyricSyncMode == LyricSyncMode.FULL_KARAOKE
+            )
+        }
+    }
+
+    // Lyrics Hub Tab
+    fun onLyricsHubQueryChange(newQuery: String) {
+        _lyricsHubQuery.value = newQuery
+        if (newQuery.isBlank()) {
+            lyricsHubJob?.cancel()
+            _lyricsHubResults.value = UiState.Success(emptyList())
+        } else {
+            searchLyricsHub(newQuery, immediate = false)
+        }
+    }
+
+    fun searchLyricsHub(query: String = _lyricsHubQuery.value, immediate: Boolean = true) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        lyricsHubJob?.cancel()
+        lyricsHubJob = viewModelScope.launch {
+            if (!immediate) delay(360)
+            _lyricsHubResults.value = UiState.Loading
+            _lyricsHubResults.value = repository.searchLyricsCatalog(trimmed).fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error("Gagal mencari lirik. Periksa koneksi internet.") }
+            )
+        }
+    }
+
+    fun selectLyricsHit(hit: LyricSearchHit?) {
+        _selectedLyricsHit.value = hit
+    }
+
+    fun togglePlayPause() {
+        if (isYouTubeActive) return
+        val current = _playerState.value.currentTrack
+        if (current != null && (loadedExoTrackId != current.id || exoPlayer.mediaItemCount == 0)) {
+            fallbackToAudioPreview(autoPlay = true)
+            return
+        }
+        if (exoPlayer.isPlaying) {
+            exoPlayer.pause()
+        } else {
+            exoPlayer.play()
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val safe = positionMs.coerceAtLeast(0L)
+        exoPlayer.seekTo(safe)
+        _playerState.update { it.copy(positionMs = safe) }
+    }
+
+    fun skipNext() {
+        val state = _playerState.value
+        if (state.queue.isEmpty()) return
+        val nextIndex = if (state.isShuffle && state.queue.size > 1) {
+            state.queue.indices.filter { it != state.currentIndex }.random()
+        } else {
+            (state.currentIndex + 1) % state.queue.size
+        }
+        playTrack(state.queue[nextIndex], state.queue)
+    }
+
+    fun skipPrevious() {
+        val state = _playerState.value
+        if (exoPlayer.currentPosition > 3000L) {
+            seekTo(0L)
+            return
+        }
+        if (state.queue.isEmpty()) return
+        val prevIndex = if (state.currentIndex - 1 < 0) state.queue.lastIndex else state.currentIndex - 1
+        playTrack(state.queue[prevIndex], state.queue)
+    }
+
+    private fun onTrackEnded() {
+        val state = _playerState.value
+        if (audioSettings.value.stopAfterCurrentTrack) {
+            exoPlayer.pause()
+            return
+        }
+        val autoNext = audioSettings.value.autoPlayNext
+        when (state.repeatMode) {
+            RepeatMode.ONE -> {
+                exoPlayer.seekTo(0L)
+                exoPlayer.play()
+            }
+            RepeatMode.ALL -> {
+                if (autoNext) {
+                    skipNext()
+                }
+            }
+            RepeatMode.OFF -> {
+                if (autoNext && state.currentIndex < state.queue.lastIndex) {
+                    skipNext()
+                }
+            }
+        }
+    }
+
+    fun toggleShuffle() {
+        _playerState.update { it.copy(isShuffle = !it.isShuffle) }
+    }
+
+    fun cycleRepeatMode() {
+        _playerState.update {
+            val next = when (it.repeatMode) {
+                RepeatMode.OFF -> RepeatMode.ALL
+                RepeatMode.ALL -> RepeatMode.ONE
+                RepeatMode.ONE -> RepeatMode.OFF
+            }
+            it.copy(repeatMode = next)
+        }
+    }
+
+    fun setSleepTimer(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        _playerState.update { it.copy(sleepTimerMinutes = minutes) }
+        if (minutes != null && minutes > 0) {
+            sleepTimerJob = viewModelScope.launch {
+                delay(minutes * 60_000L)
+                exoPlayer.pause()
+                _playerState.update { it.copy(sleepTimerMinutes = null, isLyricClockRunning = false) }
+            }
+        }
+    }
+
+    // Search
+    fun onSearchQueryChange(newQuery: String) {
+        _searchQuery.value = newQuery
+        if (newQuery.isBlank()) {
+            searchJob?.cancel()
+            _songResults.value = UiState.Success(emptyList())
+            _albumResults.value = UiState.Success(emptyList())
+            _artistResults.value = UiState.Success(emptyList())
+        } else {
+            performSearch(newQuery, immediate = false)
+        }
+    }
+
+    fun onSearchFilterChange(filter: SearchFilter) {
+        _searchFilter.value = filter
+        if (_searchQuery.value.isNotBlank()) {
+            performSearch(_searchQuery.value, immediate = true)
+        }
+    }
+
+    fun quickSearch(query: String) {
+        _searchQuery.value = query
+        performSearch(query, immediate = true)
+    }
+
+    fun performSearch(query: String = _searchQuery.value, immediate: Boolean = false) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            if (!immediate) delay(320)
+            _recentSearches.update { list ->
+                (listOf(trimmed) + list.filterNot { it.equals(trimmed, ignoreCase = true) }).take(8)
+            }
+            when (_searchFilter.value) {
+                SearchFilter.SONGS -> {
+                    _songResults.value = UiState.Loading
+                    _songResults.value = repository.searchSongs(trimmed).fold(
+                        onSuccess = { UiState.Success(it) },
+                        onFailure = { UiState.Error("Gagal mencari lagu.") }
+                    )
+                }
+                SearchFilter.ALBUMS -> {
+                    _albumResults.value = UiState.Loading
+                    _albumResults.value = repository.searchAlbums(trimmed).fold(
+                        onSuccess = { UiState.Success(it) },
+                        onFailure = { UiState.Error("Gagal mencari album.") }
+                    )
+                }
+                SearchFilter.ARTISTS -> {
+                    _artistResults.value = UiState.Loading
+                    _artistResults.value = repository.searchArtists(trimmed).fold(
+                        onSuccess = { UiState.Success(it) },
+                        onFailure = { UiState.Error("Gagal mencari artis.") }
+                    )
+                }
+            }
+        }
+    }
+
+    // Collection Detail Loaders
+    fun openAlbumDetail(album: MusicAlbum) {
+        playlistTracksJob?.cancel()
+        _collectionDetail.value = CollectionDetailState(
+            title = album.title,
+            subtitle = album.artist,
+            imageUrl = album.artworkUrl,
+            isLoading = true,
+            metaLine = listOfNotNull(
+                album.genre.takeIf { it.isNotBlank() },
+                album.releaseDate.take(4).takeIf { it.isNotBlank() },
+                "${album.trackCount} Lagu".takeIf { album.trackCount > 0 }
+            ).joinToString(" • ")
+        )
+        viewModelScope.launch {
+            val tracks = repository.fetchAlbumTracks(album.id).getOrDefault(emptyList())
+            _collectionDetail.update { it.copy(isLoading = false, tracks = tracks) }
+        }
+    }
+
+    fun openArtistDetail(artist: MusicArtist) {
+        playlistTracksJob?.cancel()
+        _collectionDetail.value = CollectionDetailState(
+            title = artist.name,
+            subtitle = "Artis Terverifikasi",
+            imageUrl = artist.pictureUrl,
+            isLoading = true,
+            isArtist = true,
+            artist = artist,
+            fanCount = artist.fanCount,
+            albumCount = artist.albumCount,
+            metaLine = "${formatCount(artist.fanCount)} Pengikut • ${artist.albumCount} Album"
+        )
+        viewModelScope.launch {
+            val detailDef = async { repository.fetchArtistDetail(artist.id) }
+            val tracksDef = async { repository.fetchArtistTopTracks(artist.id) }
+            val albumsDef = async { repository.fetchArtistAlbums(artist.id) }
+            val freshArtist = detailDef.await().getOrNull() ?: artist
+            val tracks = tracksDef.await().getOrDefault(emptyList())
+            val albums = albumsDef.await().getOrDefault(emptyList())
+            _collectionDetail.update {
+                it.copy(
+                    isLoading = false,
+                    title = freshArtist.name.ifBlank { artist.name },
+                    imageUrl = freshArtist.pictureUrl.ifBlank { artist.pictureUrl },
+                    artist = freshArtist,
+                    fanCount = maxOf(freshArtist.fanCount, artist.fanCount),
+                    albumCount = maxOf(freshArtist.albumCount, albums.size),
+                    tracks = tracks,
+                    albums = albums,
+                    metaLine = "${formatCount(maxOf(freshArtist.fanCount, artist.fanCount))} Pengikut • ${maxOf(freshArtist.albumCount, albums.size)} Album"
+                )
+            }
+        }
+    }
+
+    fun openPlaylistDetail(playlist: MusicPlaylist) {
+        playlistTracksJob?.cancel()
+        _collectionDetail.value = CollectionDetailState(
+            title = playlist.name,
+            subtitle = playlist.description.ifBlank { "Playlist Pribadi" },
+            imageUrl = playlist.coverUrl,
+            isLoading = true,
+            playlistId = playlist.id,
+            metaLine = "${playlist.trackCount} Lagu"
+        )
+        playlistTracksJob = viewModelScope.launch {
+            repository.observePlaylistTracks(playlist.id).collect { tracks ->
+                _collectionDetail.update {
+                    it.copy(
+                        isLoading = false,
+                        tracks = tracks,
+                        metaLine = "${tracks.size} Lagu",
+                        imageUrl = it.imageUrl.ifBlank { tracks.firstOrNull()?.artworkUrl.orEmpty() }
+                    )
+                }
+            }
+        }
+    }
+
+    // Favorites & Playlists
+    fun toggleLike(track: MusicTrack) {
+        val isLiked = likedTracks.value.any { it.id == track.id }
+        viewModelScope.launch { repository.toggleLike(track, isLiked) }
+    }
+
+    fun playShuffleFavorites() {
+        val list = likedTracks.value
+        if (list.isEmpty()) return
+        val shuffled = list.shuffled()
+        _playerState.update { it.copy(isShuffle = true) }
+        playTrack(shuffled.first(), shuffled)
+    }
+
+    fun createPlaylist(name: String, description: String = "") {
+        if (name.isBlank()) return
+        viewModelScope.launch { repository.createPlaylist(name, description) }
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        viewModelScope.launch { repository.deletePlaylist(playlistId) }
+    }
+
+    fun addTrackToPlaylist(playlistId: Long, track: MusicTrack) {
+        viewModelScope.launch { repository.addTrackToPlaylist(playlistId, track) }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
+        viewModelScope.launch { repository.removeTrackFromPlaylist(playlistId, trackId) }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch { repository.clearHistory() }
+    }
+
+    override fun onCleared() {
+        sleepTimerJob?.cancel()
+        lyricsJob?.cancel()
+        releaseAudioEffects()
+        exoPlayer.release()
+        super.onCleared()
+    }
+
+    private fun formatCount(n: Int): String = when {
+        n >= 1_000_000 -> String.format(Locale.US, "%.1fM", n / 1_000_000f)
+        n >= 1_000 -> String.format(Locale.US, "%.1fK", n / 1_000f)
+        else -> "$n"
+    }
+
+    class Factory(
+        private val application: Application,
+        private val repository: MusicRepository,
+        private val audioSettingsRepository: AudioSettingsRepository,
+        private val cloudSyncRepository: CloudSyncRepository,
+        private val aiMusicService: AiMusicRecommendationService,
+        private val gitHubUpdateChecker: GitHubUpdateChecker
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return MusicViewModel(
+                application,
+                repository,
+                audioSettingsRepository,
+                cloudSyncRepository,
+                aiMusicService,
+                gitHubUpdateChecker
+            ) as T
+        }
+    }
+}

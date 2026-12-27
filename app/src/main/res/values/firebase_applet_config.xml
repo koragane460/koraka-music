@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-korakaan-2f03d371-0e5a-42e6-94af-569ea48a4bc0</string>
+    <string name="recaptcha_site_key" translatable="false">6Ld4dlIuAAAAADoNvtmwONiAsXiH0n0xBU3X8ILf</string>
+</resources>

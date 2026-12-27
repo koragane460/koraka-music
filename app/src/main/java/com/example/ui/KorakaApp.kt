@@ -1,0 +1,1217 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.local.AudioSettingsRepository
+import com.example.data.model.MusicPlaylist
+import com.example.data.model.MusicTrack
+import com.example.data.remote.AiMusicRecommendationService
+import com.example.data.remote.GitHubUpdateChecker
+import com.example.data.repository.CloudSyncRepository
+import com.example.data.repository.MusicRepository
+import com.example.ui.components.CompactMiniPlayerPill
+import com.example.ui.components.KorakaSplashOverlay
+import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.UpdateAvailableDialog
+import com.example.ui.screens.music.AccountScreen
+import com.example.ui.screens.music.AiCuratorScreen
+import com.example.ui.screens.music.CollectionDetailScreen
+import com.example.ui.screens.music.ExploreScreen
+import com.example.ui.screens.music.GenreDetailModal
+import com.example.ui.screens.music.MusicHomeScreen
+import com.example.ui.screens.music.MusicLibraryScreen
+import com.example.ui.screens.music.MusicSearchScreen
+import com.example.ui.screens.music.NowPlayingScreen
+import com.example.ui.screens.music.SettingsActions
+import com.example.ui.screens.onboarding.WelcomeOnboardingScreen
+import com.example.ui.screens.studio.PosterStudioScreen
+import com.example.ui.theme.KorakaSurfaceStyle
+import com.example.ui.theme.KorakaTheme
+import com.example.ui.theme.LocalIsKorakaDark
+import com.example.ui.theme.LocalKorakaStrings
+import com.example.ui.theme.LocalKorakaSurfaceStyle
+import com.example.ui.theme.findKorakaLanguage
+import com.example.ui.viewmodel.MusicViewModel
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private enum class MusicTab(
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String
+) {
+    HOME(R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
+    SEARCH(R.string.nav_search, Icons.Rounded.Search, Icons.Outlined.Search, "nav_search"),
+    EXPLORE(R.string.nav_explore, Icons.Rounded.Explore, Icons.Outlined.Explore, "nav_explore"),
+    LIBRARY(R.string.nav_library, Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_library"),
+    ACCOUNT(R.string.nav_account, Icons.Rounded.Person, Icons.Outlined.Person, "nav_account")
+}
+
+@Composable
+fun KorakaApp(
+    repository: MusicRepository,
+    audioSettingsRepository: AudioSettingsRepository,
+    cloudSyncRepository: CloudSyncRepository,
+    aiMusicService: AiMusicRecommendationService,
+    gitHubUpdateChecker: GitHubUpdateChecker
+) {
+    val context = LocalContext.current
+    val application = context.applicationContext as Application
+    val viewModel: MusicViewModel = viewModel(
+        factory = MusicViewModel.Factory(
+            application = application,
+            repository = repository,
+            audioSettingsRepository = audioSettingsRepository,
+            cloudSyncRepository = cloudSyncRepository,
+            aiMusicService = aiMusicService,
+            gitHubUpdateChecker = gitHubUpdateChecker
+        )
+    )
+
+    val homeState by viewModel.homeState.collectAsStateWithLifecycle()
+    val playerState by viewModel.playerState.collectAsStateWithLifecycle()
+    val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
+    val isLyricsLoading by viewModel.isLyricsLoading.collectAsStateWithLifecycle()
+    val isTranslatingLyrics by viewModel.isTranslatingLyrics.collectAsStateWithLifecycle()
+    val audioSettings by viewModel.audioSettings.collectAsStateWithLifecycle()
+    val accountState by viewModel.accountState.collectAsStateWithLifecycle()
+    val likedTracks by viewModel.likedTracks.collectAsStateWithLifecycle()
+    val historyTracks by viewModel.historyTracks.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val followedArtists by viewModel.followedArtists.collectAsStateWithLifecycle()
+    val localTracks by viewModel.localTracks.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val searchFilter by viewModel.searchFilter.collectAsStateWithLifecycle()
+    val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
+    val songResults by viewModel.songResults.collectAsStateWithLifecycle()
+    val albumResults by viewModel.albumResults.collectAsStateWithLifecycle()
+    val artistResults by viewModel.artistResults.collectAsStateWithLifecycle()
+    val collectionDetail by viewModel.collectionDetail.collectAsStateWithLifecycle()
+    val aiCuratorState by viewModel.aiCuratorState.collectAsStateWithLifecycle()
+    val aiResolvingTrackTitle by viewModel.aiResolvingTrackTitle.collectAsStateWithLifecycle()
+    val genreDetailState by viewModel.genreDetailState.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(audioSettings.autoSyncCloud) {
+        if (audioSettings.autoSyncCloud) {
+            viewModel.runSilentSignIn(context)
+        }
+    }
+
+    // Silent GitHub Releases update check when configured
+    LaunchedEffect(audioSettings.autoCheckUpdates, audioSettings.githubRepoSlug) {
+        if (audioSettings.autoCheckUpdates && audioSettings.githubRepoSlug.isNotBlank()) {
+            viewModel.checkGitHubUpdate(audioSettings.githubRepoSlug, silent = true)
+        }
+    }
+
+    val likedIds = remember(likedTracks) { likedTracks.map { it.id }.toSet() }
+    val followedArtistIds = remember(followedArtists) { followedArtists.map { it.id }.toSet() }
+    val effectiveGreetingName = audioSettings.customGreetingName.ifBlank {
+        accountState.user?.displayName.orEmpty()
+    }
+
+    var activeTab by remember { mutableStateOf(MusicTab.HOME) }
+    var showDetail by remember { mutableStateOf(false) }
+    var showNowPlaying by remember { mutableStateOf(false) }
+    var openOnLyrics by remember { mutableStateOf(false) }
+    var pendingPlaylistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var isHomeScrollCollapsed by remember { mutableStateOf(false) }
+    var showAiCurator by remember { mutableStateOf(false) }
+
+    LaunchedEffect(activeTab, showDetail) {
+        if (activeTab != MusicTab.HOME || showDetail) {
+            isHomeScrollCollapsed = false
+        }
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    fun showToast(message: String) {
+        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+    }
+
+    fun openExternalUrl(url: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            showToast("Tidak dapat membuka tautan.")
+        }
+    }
+
+    var showSplash by remember { mutableStateOf(true) }
+    var showStudio by remember { mutableStateOf(false) }
+    var studioTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var studioLyricLine by remember { mutableStateOf<String?>(null) }
+
+    val openStudio: (MusicTrack?, String?) -> Unit = { track, lyric ->
+        studioTrack = track ?: playerState.currentTrack ?: homeState.fullAudioTracks.firstOrNull() ?: homeState.globalChart.firstOrNull()
+        studioLyricLine = lyric
+        showStudio = true
+    }
+
+    KorakaTheme(
+        themeMode = audioSettings.themeMode,
+        surfaceStyle = audioSettings.uiSurfaceStyle,
+        accentPalette = audioSettings.accentPalette,
+        languageCode = audioSettings.appLanguageCode
+    ) {
+        val cs = MaterialTheme.colorScheme
+        val strings = LocalKorakaStrings.current
+        val surfaceStyle = LocalKorakaSurfaceStyle.current
+        val isDark = LocalIsKorakaDark.current
+        val isLiquidGlass = surfaceStyle == KorakaSurfaceStyle.LIQUID_GLASS
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(cs.background)
+        ) {
+            val isWideScreen = maxWidth >= 600.dp
+
+            val playAndMaybeOpen: (MusicTrack, List<MusicTrack>) -> Unit = { track, queue ->
+                viewModel.playTrack(track, queue)
+                val willPlayYtFull = !track.isFullTrack && audioSettings.inAppYoutubePlayer && viewModel.isYouTubeApiConfigured
+                if (audioSettings.autoOpenPlayer || willPlayYtFull) {
+                    openOnLyrics = false
+                    showNowPlaying = true
+                }
+            }
+
+            val settingsActions = remember(viewModel, context) {
+                SettingsActions(
+                    onGoogleSignIn = { viewModel.signInWithGoogle(context) },
+                    onSignOut = { viewModel.signOut(context) },
+                    onSyncNow = viewModel::syncWithCloud,
+                    onSpeedChange = viewModel::setPlaybackSpeed,
+                    onPitchChange = viewModel::setPlaybackPitch,
+                    onVolumeChange = viewModel::setPlayerVolume,
+                    onAutoNextChange = viewModel::setAutoPlayNext,
+                    onSkipSilenceChange = viewModel::setSkipSilence,
+                    onBassBoostChange = viewModel::setBassBoostStrength,
+                    onVirtualizerChange = viewModel::setVirtualizerStrength,
+                    onEqPresetChange = viewModel::setEqualizerPreset,
+                    onStreamQualityChange = viewModel::setStreamQuality,
+                    onPrioritizeFullChange = viewModel::setPrioritizeFullDuration,
+                    onAutoSyncChange = viewModel::setAutoSyncCloud,
+                    onCustomGreetingChange = { name ->
+                        viewModel.setCustomGreetingName(name)
+                        showToast("Nama sapaan disimpan")
+                    },
+                    onShowHomeGreetingChange = viewModel::setShowHomeGreeting,
+                    onShowHomeAvatarChange = viewModel::setShowHomeAvatar,
+                    onShowSourceBadgesChange = viewModel::setShowSourceBadges,
+                    onShowChartRanksChange = viewModel::setShowChartRanks,
+                    onAutoOpenPlayerChange = viewModel::setAutoOpenPlayer,
+                    onLyricsFontScaleChange = viewModel::setLyricsFontScale,
+                    onAutoScrollLyricsChange = viewModel::setAutoScrollLyrics,
+                    onShowLyricTimestampsChange = viewModel::setShowLyricTimestamps,
+                    onDefaultLyricOffsetChange = viewModel::setDefaultLyricOffsetMs,
+                    onCatalogRegionChange = { region ->
+                        viewModel.setCatalogRegion(region)
+                        showToast("Wilayah chart diubah ke $region")
+                    },
+                    onDataSaverChange = viewModel::setDataSaverMode,
+                    onHapticChange = viewModel::setHapticFeedbackEnabled,
+                    onShowLyricTranslationChange = viewModel::setShowLyricTranslation,
+                    onLyricTranslationLangChange = viewModel::setLyricTranslationLang,
+                    onLyricSweepEffectChange = viewModel::setLyricSweepEffect,
+                    onLyricAlignmentChange = viewModel::setLyricAlignment,
+                    onCollapseNavOnScrollChange = viewModel::setCollapseNavOnScroll,
+                    onPosterGlassEffectChange = viewModel::setPosterGlassEffect,
+                    onAudioFadeTransitionChange = viewModel::setAudioFadeTransition,
+                    onRepeatDefaultModeChange = viewModel::setRepeatDefaultMode,
+                    onInAppYoutubePlayerChange = viewModel::setInAppYoutubePlayer,
+                    onShowArtistStoriesChange = viewModel::setShowArtistStories,
+                    onStopAfterCurrentTrackChange = viewModel::setStopAfterCurrentTrack,
+                    onResetAudioPreferences = {
+                        viewModel.resetAudioPreferences()
+                        showToast("Setelan audio direset")
+                    },
+                    onResetAllPreferences = {
+                        viewModel.resetAllPreferences()
+                        showToast("Semua setelan dikembalikan ke bawaan")
+                    },
+                    onClearLocalTracks = {
+                        viewModel.clearLocalTracks()
+                        showToast("Daftar file HP dikosongkan")
+                    },
+                    onSleepTimerSelect = { mins ->
+                        viewModel.setSleepTimer(mins)
+                        showToast(if (mins != null) "Timer tidur $mins menit aktif" else "Timer tidur dimatikan")
+                    },
+                    onClearHistory = {
+                        viewModel.clearHistory()
+                        showToast("Riwayat dibersihkan")
+                    },
+                    onAppLanguageCodeChange = { code ->
+                        viewModel.setAppLanguageCode(code)
+                        val chosen = findKorakaLanguage(code)
+                        showToast("${chosen.flag} ${chosen.nativeName}")
+                    },
+                    onThemeModeChange = viewModel::setThemeMode,
+                    onUiSurfaceStyleChange = viewModel::setUiSurfaceStyle,
+                    onAccentPaletteChange = viewModel::setAccentPalette,
+                    onCompactDensityChange = viewModel::setCompactTrackDensity,
+                    onGithubRepoSlugChange = { slug ->
+                        viewModel.setGithubRepoSlug(slug)
+                        showToast("Repositori GitHub disimpan")
+                    },
+                    onAutoCheckUpdatesChange = viewModel::setAutoCheckUpdates,
+                    onCheckUpdateNow = { slug -> viewModel.checkGitHubUpdate(slug, silent = false) }
+                )
+            }
+
+            val mainContent: @Composable () -> Unit = {
+                if (showDetail) {
+                    CollectionDetailScreen(
+                        detail = collectionDetail,
+                        likedIds = likedIds,
+                        playerState = playerState,
+                        isArtistFollowed = collectionDetail.artist?.id in followedArtistIds,
+                        showArtistStories = audioSettings.showArtistStories,
+                        onToggleFollowArtist = { artist ->
+                            val wasFollowed = artist.id in followedArtistIds
+                            viewModel.toggleFollowArtist(artist)
+                            showToast(if (wasFollowed) "Berhenti mengikuti ${artist.name}" else "Mengikuti ${artist.name}")
+                        },
+                        onAlbumClick = { album -> viewModel.openAlbumDetail(album) },
+                        onBack = { showDetail = false },
+                        onPlayTrack = playAndMaybeOpen,
+                        onLikeTrack = { viewModel.toggleLike(it) },
+                        onAddToPlaylist = { pendingPlaylistTrack = it },
+                        onRemoveFromPlaylist = { playlistId, trackId ->
+                            viewModel.removeTrackFromPlaylist(playlistId, trackId)
+                            showToast("Lagu dihapus dari playlist")
+                        }
+                    )
+                } else {
+                    when (activeTab) {
+                        MusicTab.HOME -> MusicHomeScreen(
+                            uiState = homeState,
+                            history = historyTracks,
+                            likedIds = likedIds,
+                            playerState = playerState,
+                            compactRows = audioSettings.compactTrackDensity,
+                            onRefresh = viewModel::loadHomeFeed,
+                            onOpenSearch = { activeTab = MusicTab.SEARCH },
+                            onOpenAiCurator = { showAiCurator = true },
+                            onOpenGenre = viewModel::openGenreDetail,
+                            onMoodSelect = viewModel::selectMood,
+                            onPlayMoodMix = viewModel::playMoodMix,
+                            onPlayTrack = playAndMaybeOpen,
+                            onPlayTrackWithLyrics = { track, queue ->
+                                viewModel.playTrack(track, queue)
+                                openOnLyrics = true
+                                showNowPlaying = true
+                            },
+                            onLikeTrack = viewModel::toggleLike,
+                            onAddToPlaylist = { pendingPlaylistTrack = it },
+                            onArtistClick = { artist ->
+                                viewModel.openArtistDetail(artist)
+                                showDetail = true
+                            },
+                            userDisplayName = effectiveGreetingName.ifBlank { null },
+                            userPhotoUrl = accountState.user?.photoUrl?.toString(),
+                            showGreeting = audioSettings.showHomeGreeting,
+                            showHomeAvatar = audioSettings.showHomeAvatar,
+                            showSourceBadges = audioSettings.showSourceBadges,
+                            showChartRanks = audioSettings.showChartRanks,
+                            regionLabel = audioSettings.catalogRegion,
+                            onOpenAccount = { activeTab = MusicTab.ACCOUNT },
+                            onScrollCollapsedChange = { collapsed ->
+                                if (audioSettings.collapseNavOnScroll) {
+                                    isHomeScrollCollapsed = collapsed
+                                }
+                            }
+                        )
+
+                        MusicTab.SEARCH -> MusicSearchScreen(
+                            query = searchQuery,
+                            activeFilter = searchFilter,
+                            recentSearches = recentSearches,
+                            songResults = songResults,
+                            albumResults = albumResults,
+                            artistResults = artistResults,
+                            likedIds = likedIds,
+                            playerState = playerState,
+                            compactRows = audioSettings.compactTrackDensity,
+                            onQueryChange = viewModel::onSearchQueryChange,
+                            onQuickSearch = viewModel::quickSearch,
+                            onOpenGenre = viewModel::openGenreDetail,
+                            onOpenAiCurator = { showAiCurator = true },
+                            onFilterChange = viewModel::onSearchFilterChange,
+                            onRetry = { viewModel.performSearch(immediate = true) },
+                            onPlayTrack = playAndMaybeOpen,
+                            onLikeTrack = viewModel::toggleLike,
+                            onAddToPlaylist = { pendingPlaylistTrack = it },
+                            onAlbumClick = { album ->
+                                viewModel.openAlbumDetail(album)
+                                showDetail = true
+                            },
+                            onArtistClick = { artist ->
+                                viewModel.openArtistDetail(artist)
+                                showDetail = true
+                            },
+                            showSourceBadges = audioSettings.showSourceBadges
+                        )
+
+                        MusicTab.EXPLORE -> ExploreScreen(
+                            uiState = homeState,
+                            likedIds = likedIds,
+                            playerState = playerState,
+                            compactRows = audioSettings.compactTrackDensity,
+                            onOpenGenre = viewModel::openGenreDetail,
+                            onOpenAiCurator = { showAiCurator = true },
+                            onPlayMoodMix = viewModel::playMoodMix,
+                            onPlayTrack = playAndMaybeOpen,
+                            onLikeTrack = viewModel::toggleLike,
+                            onAddToPlaylist = { pendingPlaylistTrack = it },
+                            onArtistClick = { artist ->
+                                viewModel.openArtistDetail(artist)
+                                showDetail = true
+                            },
+                            showSourceBadges = audioSettings.showSourceBadges,
+                            onOpenStudio = { openStudio(playerState.currentTrack, null) }
+                        )
+
+                        MusicTab.LIBRARY -> MusicLibraryScreen(
+                            likedTracks = likedTracks,
+                            playlists = playlists,
+                            localTracks = localTracks,
+                            historyTracks = historyTracks,
+                            followedArtists = followedArtists,
+                            playerState = playerState,
+                            compactRows = audioSettings.compactTrackDensity,
+                            onExploreClick = { activeTab = MusicTab.SEARCH },
+                            onOpenAiCurator = { showAiCurator = true },
+                            onImportLocalAudio = { uris ->
+                                viewModel.importLocalAudioFiles(uris)
+                                showToast("Memuat ${uris.size} file audio dari HP")
+                            },
+                            onShuffleFavorites = viewModel::playShuffleFavorites,
+                            onPlayTrack = playAndMaybeOpen,
+                            onLikeTrack = viewModel::toggleLike,
+                            onAddToPlaylist = { pendingPlaylistTrack = it },
+                            onCreatePlaylist = { name, desc ->
+                                viewModel.createPlaylist(name, desc)
+                                showToast("Playlist \"$name\" dibuat")
+                            },
+                            onOpenPlaylist = { playlist ->
+                                viewModel.openPlaylistDetail(playlist)
+                                showDetail = true
+                            },
+                            onDeletePlaylist = { id ->
+                                viewModel.deletePlaylist(id)
+                                showToast("Playlist dihapus")
+                            },
+                            onClearHistory = {
+                                viewModel.clearHistory()
+                                showToast("Riwayat dibersihkan")
+                            },
+                            onArtistClick = { artist ->
+                                viewModel.openArtistDetail(artist)
+                                showDetail = true
+                            },
+                            onUnfollowArtist = { artist ->
+                                viewModel.toggleFollowArtist(artist)
+                                showToast("Berhenti mengikuti ${artist.name}")
+                            },
+                            onOpenStudio = { openStudio(playerState.currentTrack, null) }
+                        )
+
+                        MusicTab.ACCOUNT -> AccountScreen(
+                            accountState = accountState,
+                            audioSettings = audioSettings,
+                            updateState = updateState,
+                            likedCount = likedTracks.size,
+                            playlistCount = playlists.size,
+                            localCount = localTracks.size,
+                            historyCount = historyTracks.size,
+                            sleepTimerMinutes = playerState.sleepTimerMinutes,
+                            isYouTubeApiConfigured = viewModel.isYouTubeApiConfigured,
+                            actions = settingsActions
+                        )
+                    }
+                }
+            }
+
+            if (isWideScreen) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    NavigationRail(
+                        containerColor = cs.surface,
+                        contentColor = cs.onSurfaceVariant,
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        Spacer(modifier = Modifier.height(24.dp))
+                        MusicTab.entries.forEach { tab ->
+                            val selected = !showDetail && activeTab == tab
+                            val tabLabel = tabLabelFor(tab, strings)
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = {
+                                    showDetail = false
+                                    activeTab = tab
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tabLabel
+                                    )
+                                },
+                                label = {
+                                    Text(text = tabLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = cs.primary,
+                                    selectedTextColor = cs.primary,
+                                    indicatorColor = cs.primaryContainer,
+                                    unselectedIconColor = cs.onSurfaceVariant,
+                                    unselectedTextColor = cs.onSurfaceVariant
+                                ),
+                                modifier = Modifier.testTag(tab.testTag)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            mainContent()
+                        }
+                        if (playerState.currentTrack != null && !showNowPlaying) {
+                            MiniPlayerBar(
+                                playerState = playerState,
+                                onBarClick = {
+                                    openOnLyrics = false
+                                    showNowPlaying = true
+                                },
+                                onLyricsClick = {
+                                    openOnLyrics = true
+                                    showNowPlaying = true
+                                },
+                                onPlayPauseClick = viewModel::togglePlayPause,
+                                onNextClick = viewModel::skipNext
+                            )
+                        }
+                    }
+                }
+            } else {
+                val isDockCollapsed = isHomeScrollCollapsed && audioSettings.collapseNavOnScroll && activeTab == MusicTab.HOME && !showDetail
+                Box(modifier = Modifier.fillMaxSize()) {
+                    mainContent()
+
+                    AnimatedContent(
+                        targetState = isDockCollapsed,
+                        transitionSpec = {
+                            val bounceSlideIn = slideInVertically(
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                    stiffness = 360f
+                                ),
+                                initialOffsetY = { (it * 0.85f).toInt() }
+                            )
+                            val bounceScaleIn = scaleIn(
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = 380f
+                                ),
+                                initialScale = 0.78f
+                            )
+                            val bounceFadeIn = fadeIn(tween(180))
+                            val hopOut = slideOutVertically(
+                                animationSpec = tween(150),
+                                targetOffsetY = { (it * 0.48f).toInt() }
+                            ) + scaleOut(tween(150), targetScale = 0.86f) + fadeOut(tween(130))
+
+                            (bounceSlideIn + bounceScaleIn + bounceFadeIn) togetherWith hopOut
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth(),
+                        label = "morph_bottom_dock"
+                    ) { collapsed ->
+                        if (collapsed) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (playerState.currentTrack != null && !showNowPlaying) {
+                                    CompactMiniPlayerPill(
+                                        playerState = playerState,
+                                        onBarClick = {
+                                            openOnLyrics = false
+                                            showNowPlaying = true
+                                        },
+                                        onPlayPauseClick = viewModel::togglePlayPause,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(58.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                isLiquidGlass && isDark -> cs.surfaceVariant.copy(alpha = 0.88f)
+                                                isLiquidGlass -> Color.White.copy(alpha = 0.92f)
+                                                else -> cs.surfaceVariant
+                                            }
+                                        )
+                                        .border(
+                                            0.9.dp,
+                                            if (isLiquidGlass) cs.onSurface.copy(alpha = 0.16f) else cs.outlineVariant,
+                                            CircleShape
+                                        )
+                                        .clickable { isHomeScrollCollapsed = false }
+                                        .testTag("expand_nav_circle_btn"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Menu,
+                                        contentDescription = "Tampilkan navigasi",
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (playerState.currentTrack != null && !showNowPlaying) {
+                                    MiniPlayerBar(
+                                        playerState = playerState,
+                                        onBarClick = {
+                                            openOnLyrics = false
+                                            showNowPlaying = true
+                                        },
+                                        onLyricsClick = {
+                                            openOnLyrics = true
+                                            showNowPlaying = true
+                                        },
+                                        onPlayPauseClick = viewModel::togglePlayPause,
+                                        onNextClick = viewModel::skipNext
+                                    )
+                                }
+
+                                // Unified Draggable Pill Navigation Dock for BOTH Liquid Glass & Normal/Default modes
+                                DraggablePillNavBar(
+                                    activeTab = activeTab,
+                                    isDetailOpen = showDetail,
+                                    isLiquidGlass = isLiquidGlass,
+                                    isDark = isDark,
+                                    hapticsEnabled = audioSettings.hapticFeedbackEnabled,
+                                    onTabSelect = { tab ->
+                                        showDetail = false
+                                        activeTab = tab
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Full-screen Now Playing Player
+            AnimatedVisibility(
+                visible = showNowPlaying && playerState.currentTrack != null,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+            ) {
+                val currentTrack = playerState.currentTrack
+                NowPlayingScreen(
+                    playerState = playerState,
+                    lyrics = lyricsState,
+                    isLyricsLoading = isLyricsLoading,
+                    isTranslatingLyrics = isTranslatingLyrics,
+                    isLiked = currentTrack != null && currentTrack.id in likedIds,
+                    startOnLyrics = openOnLyrics,
+                    lyricsFontScale = audioSettings.lyricsFontScale,
+                    autoScrollLyrics = audioSettings.autoScrollLyrics,
+                    showLyricTimestamps = audioSettings.showLyricTimestamps,
+                    showLyricTranslation = audioSettings.showLyricTranslation,
+                    lyricTranslationLang = audioSettings.lyricTranslationLang,
+                    lyricSweepEffect = audioSettings.lyricSweepEffect,
+                    lyricAlignment = audioSettings.lyricAlignment,
+                    posterGlassEffect = audioSettings.posterGlassEffect,
+                    inAppYoutubePlayer = audioSettings.inAppYoutubePlayer,
+                    onYouTubePlaybackActive = viewModel::setYouTubePlaybackActive,
+                    onYouTubeProgress = viewModel::onYouTubeProgress,
+                    onYouTubeEnded = viewModel::onYouTubeEnded,
+                    onFallbackToAudio = { viewModel.fallbackToAudioPreview(autoPlay = true) },
+                    onToggleTranslation = viewModel::setShowLyricTranslation,
+                    onClose = {
+                        showNowPlaying = false
+                        openOnLyrics = false
+                    },
+                    onPlayPause = viewModel::togglePlayPause,
+                    onNext = viewModel::skipNext,
+                    onPrevious = viewModel::skipPrevious,
+                    onSeek = viewModel::seekTo,
+                    onToggleShuffle = viewModel::toggleShuffle,
+                    onCycleRepeat = viewModel::cycleRepeatMode,
+                    onToggleLike = viewModel::toggleLike,
+                    onAddToPlaylist = { pendingPlaylistTrack = it },
+                    onPlayQueueItem = { track -> viewModel.playTrack(track, playerState.queue) },
+                    onSetSleepTimer = viewModel::setSleepTimer,
+                    onSetLyricSyncMode = viewModel::setLyricSyncMode,
+                    onToggleLyricClock = viewModel::toggleLyricClock,
+                    onSeekLyricTo = viewModel::seekLyricTo,
+                    onAdjustLyricOffset = viewModel::adjustLyricOffset,
+                    onJumpLyricToChorus = viewModel::jumpLyricToChorus,
+                    onResetLyricTiming = viewModel::resetLyricTiming,
+                    onOpenStudio = { tr, line -> openStudio(tr, line) }
+                )
+            }
+
+            // Interactive Genre Detail Modal
+            AnimatedVisibility(
+                visible = genreDetailState.isOpen,
+                enter = slideInVertically(initialOffsetY = { it / 3 }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it / 3 }) + fadeOut()
+            ) {
+                GenreDetailModal(
+                    state = genreDetailState,
+                    playerState = playerState,
+                    likedIds = likedIds,
+                    compactRows = audioSettings.compactTrackDensity,
+                    onBack = viewModel::closeGenreDetail,
+                    onPlayTrack = playAndMaybeOpen,
+                    onToggleLike = viewModel::toggleLike,
+                    onAddToPlaylist = { pendingPlaylistTrack = it },
+                    onOpenArtist = { artist ->
+                        viewModel.openArtistDetail(artist)
+                        showDetail = true
+                    }
+                )
+            }
+
+            // Real Gemini AI Music Curator Overlay
+            AnimatedVisibility(
+                visible = showAiCurator,
+                enter = slideInVertically(initialOffsetY = { it / 3 }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it / 3 }) + fadeOut()
+            ) {
+                AiCuratorScreen(
+                    state = aiCuratorState,
+                    resolvingTrackTitle = aiResolvingTrackTitle,
+                    likedCount = likedTracks.size,
+                    historyCount = historyTracks.size,
+                    onBack = { showAiCurator = false },
+                    onGenerate = viewModel::requestAiRecommendations,
+                    onPlaySuggestion = { suggestion ->
+                        viewModel.playAiSuggestion(suggestion)
+                        showToast("Mencari \"${suggestion.title}\"...")
+                    },
+                    onReset = viewModel::resetAiCurator
+                )
+            }
+
+            // Interactive Koraka Poster Studio Overlay
+            AnimatedVisibility(
+                visible = showStudio,
+                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
+            ) {
+                val pool = remember(playerState.currentTrack, homeState, likedTracks, historyTracks) {
+                    (listOfNotNull(playerState.currentTrack) + homeState.fullAudioTracks + homeState.regionalChart + homeState.globalChart + likedTracks + historyTracks)
+                        .distinctBy { it.id }
+                }
+                PosterStudioScreen(
+                    availableTracks = pool,
+                    initialTrack = studioTrack,
+                    initialLyricLine = studioLyricLine,
+                    currentLyrics = lyricsState,
+                    onClose = { showStudio = false },
+                    onMessage = ::showToast
+                )
+            }
+
+            // One-time Welcome Onboarding Screen with Mandatory Google Sign-In Gate
+            if (!showSplash && (!audioSettings.onboardingCompleted || accountState.user == null)) {
+                WelcomeOnboardingScreen(
+                    selectedLanguageCode = audioSettings.appLanguageCode,
+                    selectedThemeMode = audioSettings.themeMode,
+                    selectedSurfaceStyle = audioSettings.uiSurfaceStyle,
+                    selectedAccentPalette = audioSettings.accentPalette,
+                    accountState = accountState,
+                    onLanguageSelect = viewModel::setAppLanguageCode,
+                    onThemeSelect = viewModel::setThemeMode,
+                    onSurfaceSelect = viewModel::setUiSurfaceStyle,
+                    onAccentSelect = viewModel::setAccentPalette,
+                    onGoogleSignIn = { viewModel.signInWithGoogle(context) },
+                    onComplete = { viewModel.setOnboardingCompleted(true) }
+                )
+            }
+
+            // Animated Koraka Logo Launch Sequence
+            AnimatedVisibility(
+                visible = showSplash,
+                exit = fadeOut(tween(280))
+            ) {
+                KorakaSplashOverlay(onFinished = { showSplash = false })
+            }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = if (isWideScreen) 84.dp else 148.dp)
+            )
+        }
+
+        // GitHub Release Update Modal
+        if (updateState.showDialog && updateState.release != null) {
+            UpdateAvailableDialog(
+                release = updateState.release!!,
+                onDismiss = viewModel::dismissUpdateDialog,
+                onDownloadClick = { url ->
+                    viewModel.dismissUpdateDialog()
+                    openExternalUrl(url)
+                }
+            )
+        }
+
+        pendingPlaylistTrack?.let { track ->
+            AddToPlaylistSheet(
+                track = track,
+                playlists = playlists,
+                onSelectPlaylist = { playlist ->
+                    viewModel.addTrackToPlaylist(playlist.id, track)
+                    pendingPlaylistTrack = null
+                    showToast("Ditambahkan ke \"${playlist.name}\"")
+                },
+                onCreatePlaylist = { name ->
+                    viewModel.createPlaylist(name)
+                    showToast("Playlist \"$name\" dibuat")
+                },
+                onDismiss = { pendingPlaylistTrack = null }
+            )
+        }
+    }
+}
+
+/**
+ * Sleek pill navigation bar with a smooth draggable active thumb indicator.
+ * Used across BOTH Liquid Glass and Normal/Default surface modes.
+ */
+@Composable
+private fun DraggablePillNavBar(
+    activeTab: MusicTab,
+    isDetailOpen: Boolean,
+    isLiquidGlass: Boolean,
+    isDark: Boolean,
+    hapticsEnabled: Boolean,
+    onTabSelect: (MusicTab) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val strings = LocalKorakaStrings.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val tabs = MusicTab.entries
+    val selectedIdx = tabs.indexOf(activeTab).coerceAtLeast(0)
+
+    var isDragging by remember { mutableStateOf(false) }
+    var dragIndexFloat by remember { mutableFloatStateOf(selectedIdx.toFloat()) }
+
+    val animatedIndex by animateFloatAsState(
+        targetValue = if (isDragging) dragIndexFloat else selectedIdx.toFloat(),
+        animationSpec = if (isDragging) {
+            spring(dampingRatio = 1f, stiffness = 1400f)
+        } else {
+            spring(dampingRatio = 0.78f, stiffness = 380f)
+        },
+        label = "pill_thumb_index"
+    )
+
+    val containerBg = when {
+        isLiquidGlass && isDark -> cs.surfaceVariant.copy(alpha = 0.84f)
+        isLiquidGlass -> Color.White.copy(alpha = 0.88f)
+        else -> cs.surfaceVariant
+    }
+    val containerBorder = if (isLiquidGlass) {
+        cs.onSurface.copy(alpha = if (isDark) 0.16f else 0.11f)
+    } else {
+        cs.outlineVariant
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .clip(RoundedCornerShape(32.dp))
+            .background(containerBg)
+            .border(0.9.dp, containerBorder, RoundedCornerShape(32.dp))
+            .padding(5.dp)
+    ) {
+        val totalWidthPx = with(density) { maxWidth.toPx() }
+        val tabWidthDp = maxWidth / tabs.size
+        val tabWidthPx = totalWidthPx / tabs.size
+
+        // Draggable active pill thumb sliding smoothly beneath the tab icons
+        if (!isDetailOpen) {
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(x = (animatedIndex * tabWidthPx).roundToInt(), y = 0)
+                    }
+                    .width(tabWidthDp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(27.dp))
+                    .background(
+                        if (isLiquidGlass && isDark) cs.primary.copy(alpha = 0.22f)
+                        else cs.primaryContainer
+                    )
+                    .border(
+                        0.75.dp,
+                        cs.primary.copy(alpha = if (isDragging) 0.55f else 0.28f),
+                        RoundedCornerShape(27.dp)
+                    )
+            )
+        }
+
+        // Interactive Row supporting BOTH tap & smooth left/right drag across tabs
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(tabs.size, tabWidthPx, activeTab) {
+                    var lastHapticTab = tabs.indexOf(activeTab)
+                    detectHorizontalDragGestures(
+                        onDragStart = { startOffset ->
+                            isDragging = true
+                            val idx = (startOffset.x / tabWidthPx - 0.5f).coerceIn(0f, (tabs.size - 1).toFloat())
+                            dragIndexFloat = idx
+                            lastHapticTab = idx.roundToInt()
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val clamped = (change.position.x / tabWidthPx - 0.5f).coerceIn(0f, (tabs.size - 1).toFloat())
+                            dragIndexFloat = clamped
+                            val snapped = clamped.roundToInt().coerceIn(0, tabs.lastIndex)
+                            if (snapped != lastHapticTab) {
+                                lastHapticTab = snapped
+                                if (hapticsEnabled) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                onTabSelect(tabs[snapped])
+                            }
+                        },
+                        onDragEnd = {
+                            val snapped = dragIndexFloat.roundToInt().coerceIn(0, tabs.lastIndex)
+                            onTabSelect(tabs[snapped])
+                            isDragging = false
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                        }
+                    )
+                },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val highlightedIdx = if (isDragging) dragIndexFloat.roundToInt() else selectedIdx
+            tabs.forEachIndexed { index, tab ->
+                val selected = !isDetailOpen && index == highlightedIdx
+                val tabLabel = tabLabelFor(tab, strings)
+                val tint = if (selected) cs.primary else cs.onSurfaceVariant
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            if (hapticsEnabled && tab != activeTab) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onTabSelect(tab)
+                        }
+                        .testTag(tab.testTag),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = tabLabel,
+                            tint = tint,
+                            modifier = Modifier.size(if (selected) 22.dp else 20.dp)
+                        )
+                        Spacer(modifier = Modifier.height(1.dp))
+                        Text(
+                            text = tabLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            color = tint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun tabLabelFor(tab: MusicTab, strings: com.example.ui.theme.KorakaStrings): String = when (tab) {
+    MusicTab.HOME -> strings.navHome
+    MusicTab.SEARCH -> strings.navSearch
+    MusicTab.EXPLORE -> strings.navExplore
+    MusicTab.LIBRARY -> strings.navLibrary
+    MusicTab.ACCOUNT -> strings.navAccount
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddToPlaylistSheet(
+    track: MusicTrack,
+    playlists: List<MusicPlaylist>,
+    onSelectPlaylist: (MusicPlaylist) -> Unit,
+    onCreatePlaylist: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    var newName by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = cs.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Tambah ke Playlist",
+                style = MaterialTheme.typography.titleLarge,
+                color = cs.onSurface,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "${track.title} — ${track.artist}",
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    placeholder = { Text("Playlist baru…") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        if (newName.isNotBlank()) {
+                            onCreatePlaylist(newName.trim())
+                            newName = ""
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("quick_create_playlist_btn")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Buat")
+                }
+            }
+
+            if (playlists.isEmpty()) {
+                Text(
+                    text = "Belum ada playlist. Buat satu di atas lalu ketuk untuk menambahkan lagu.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height((playlists.size * 66).coerceAtMost(280).dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(playlists, key = { it.id }) { playlist ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(0.75.dp, cs.outlineVariant, RoundedCornerShape(12.dp))
+                                .background(cs.surfaceVariant)
+                                .clickable { onSelectPlaylist(playlist) }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(cs.background),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (playlist.coverUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = playlist.coverUrl,
+                                        contentDescription = playlist.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Rounded.QueueMusic,
+                                        contentDescription = null,
+                                        tint = cs.primary
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = playlist.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = cs.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${playlist.trackCount} Lagu",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,66 @@
+{
+  "databaseId": "ai-studio-android-korakaan-2f03d371-0e5a-42e6-94af-569ea48a4bc0",
+  "entities": {
+    "LikedTrack": {
+      "description": "A user's liked music track synced to Firestore.",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "trackId": { "type": "string", "description": "Unique track identifier." },
+        "title": { "type": "string", "description": "Track title." },
+        "artist": { "type": "string", "description": "Track artist name." },
+        "album": { "type": "string", "description": "Album title." },
+        "artworkUrl": { "type": "string", "description": "Cover artwork URL." },
+        "previewUrl": { "type": "string", "description": "Streamable preview or full audio URL." },
+        "durationMs": { "type": "number", "description": "Duration in milliseconds." },
+        "genre": { "type": "string", "description": "Track genre." },
+        "releaseDate": { "type": "string", "description": "Release date string." },
+        "ytMusicSearchUrl": { "type": "string", "description": "Official YouTube Music search link." },
+        "sourceLabel": { "type": "string", "description": "Catalog source label (Audius/Deezer/File HP)." },
+        "isFullTrack": { "type": "boolean", "description": "True if full-duration legal stream." },
+        "createdAt": { "type": "timestamp", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "timestamp", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "trackId", "title", "artist", "sourceLabel", "isFullTrack", "createdAt", "updatedAt"]
+    },
+    "Playlist": {
+      "description": "A user-created playlist synced to Firestore.",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "playlistKey": { "type": "string", "description": "Stable playlist key." },
+        "name": { "type": "string", "description": "Playlist name." },
+        "description": { "type": "string", "description": "Optional description." },
+        "coverUrl": { "type": "string", "description": "Cover artwork URL." },
+        "trackCount": { "type": "number", "description": "Number of tracks in playlist." },
+        "createdAt": { "type": "timestamp", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "timestamp", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "playlistKey", "name", "trackCount", "createdAt", "updatedAt"]
+    },
+    "AudioSettings": {
+      "description": "User playback and equalizer preferences synced to Firestore.",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "playbackSpeed": { "type": "number", "description": "Playback speed multiplier (0.75 to 1.5)." },
+        "autoPlayNext": { "type": "boolean", "description": "Automatically play next track when finished." },
+        "bassBoostStrength": { "type": "number", "description": "Bass boost level from 0 to 1000." },
+        "equalizerPreset": { "type": "string", "description": "Preset name (Flat, Bass, Vocal, Night)." },
+        "updatedAt": { "type": "timestamp", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "playbackSpeed", "autoPlayNext", "bassBoostStrength", "equalizerPreset", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/likedTracks/{trackId}": {
+      "schema": { "$ref": "#/entities/LikedTrack" },
+      "description": "Private liked tracks belonging to the authenticated user."
+    },
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/Playlist" },
+      "description": "Private playlists belonging to the authenticated user."
+    },
+    "/users/{userId}/settings/audio": {
+      "schema": { "$ref": "#/entities/AudioSettings" },
+      "description": "Private audio preferences belonging to the authenticated user."
+    }
+  }
+}

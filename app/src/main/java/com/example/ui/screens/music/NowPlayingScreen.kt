@@ -1,0 +1,1444 @@
+package com.example.ui.screens.music
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.data.model.LyricSyncMode
+import com.example.data.model.MusicTrack
+import com.example.data.model.PlayerState
+import com.example.data.model.RepeatMode
+import com.example.data.model.TrackLyrics
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.ui.input.pointer.pointerInput
+import com.example.ui.components.KorakaLyricsIcon
+import com.example.ui.components.KorakaWebViewHealth
+import com.example.ui.components.QualityBadge
+import com.example.ui.components.YouTubeEmbedPlayer
+import com.example.ui.components.formatDurationMs
+import com.example.ui.theme.LocalKorakaStrings
+import com.example.ui.theme.KorakaCardSurface
+import com.example.ui.theme.KorakaCoral
+import com.example.ui.theme.KorakaCyan
+import com.example.ui.theme.KorakaElevatedSurface
+import com.example.ui.theme.KorakaGold
+import com.example.ui.theme.KorakaObsidian
+import com.example.ui.theme.KorakaOutline
+import com.example.ui.theme.KorakaTextMuted
+import com.example.ui.theme.KorakaTextPrimary
+import com.example.ui.theme.KorakaTextSecondary
+
+@Composable
+fun NowPlayingScreen(
+    playerState: PlayerState,
+    lyrics: TrackLyrics?,
+    isLyricsLoading: Boolean,
+    isTranslatingLyrics: Boolean = false,
+    isLiked: Boolean,
+    startOnLyrics: Boolean = false,
+    lyricsFontScale: String = "Normal",
+    autoScrollLyrics: Boolean = true,
+    showLyricTimestamps: Boolean = false,
+    showLyricTranslation: Boolean = false,
+    lyricTranslationLang: String = "Indonesia",
+    lyricSweepEffect: Boolean = true,
+    lyricAlignment: String = "Kiri",
+    posterGlassEffect: Boolean = true,
+    inAppYoutubePlayer: Boolean = true,
+    onYouTubePlaybackActive: (Boolean) -> Unit = {},
+    onYouTubeProgress: (Long, Long, Boolean) -> Unit = { _, _, _ -> },
+    onYouTubeEnded: () -> Unit = {},
+    onFallbackToAudio: () -> Unit = {},
+    onToggleTranslation: (Boolean) -> Unit = {},
+    onClose: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleLike: (MusicTrack) -> Unit,
+    onAddToPlaylist: (MusicTrack) -> Unit,
+    onPlayQueueItem: (MusicTrack) -> Unit,
+    onSetSleepTimer: (Int?) -> Unit,
+    onSetLyricSyncMode: (LyricSyncMode) -> Unit,
+    onToggleLyricClock: () -> Unit,
+    onSeekLyricTo: (Long) -> Unit,
+    onAdjustLyricOffset: (Long) -> Unit,
+    onJumpLyricToChorus: () -> Unit,
+    onResetLyricTiming: () -> Unit,
+    onOpenStudio: (MusicTrack, String?) -> Unit = { _, _ -> }
+) {
+    BackHandler(onBack = onClose)
+    val track = playerState.currentTrack ?: return
+    val context = LocalContext.current
+    val strings = LocalKorakaStrings.current
+
+    var showLyrics by remember(startOnLyrics) { mutableStateOf(startOnLyrics) }
+    val canShowYtVideo = inAppYoutubePlayer && !track.youtubeVideoId.isNullOrBlank()
+    var showVideoPlayer by remember(track.id) {
+        mutableStateOf(!track.isFullTrack && canShowYtVideo && !KorakaWebViewHealth.rendererCrashed)
+    }
+    var showQueueSheet by remember { mutableStateOf(false) }
+    var showInfoSheet by remember { mutableStateOf(false) }
+    var showTimerSheet by remember { mutableStateOf(false) }
+
+    // Automatically switch to the official visible YouTube player for non-full catalog tracks so user hears full song
+    LaunchedEffect(track.id, track.youtubeVideoId, inAppYoutubePlayer) {
+        if (!track.isFullTrack && inAppYoutubePlayer && !track.youtubeVideoId.isNullOrBlank() && !KorakaWebViewHealth.rendererCrashed) {
+            showVideoPlayer = true
+        }
+    }
+
+    LaunchedEffect(showVideoPlayer, canShowYtVideo) {
+        onYouTubePlaybackActive(showVideoPlayer && canShowYtVideo)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            onYouTubePlaybackActive(false)
+        }
+    }
+
+    val isFullYtPlaying = showVideoPlayer && canShowYtVideo
+
+    val audioProgress = if (playerState.durationMs > 0L) {
+        (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KorakaObsidian)
+    ) {
+        // Crisp Ambient Backdrop (subtle blur — retains vivid album colors without muddy fog!)
+        if (track.artworkUrl.isNotBlank()) {
+            AsyncImage(
+                model = track.artworkUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = if (posterGlassEffect) 0.5f else 0.28f,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scale(1.08f)
+                    .blur(if (posterGlassEffect) 18.dp else 12.dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to KorakaObsidian.copy(alpha = 0.54f),
+                        0.38f to KorakaObsidian.copy(alpha = 0.68f),
+                        0.72f to KorakaObsidian.copy(alpha = 0.9f),
+                        1f to KorakaObsidian
+                    )
+                )
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Minimal Koraka Top Bar with crisp rounded icons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(KorakaObsidian.copy(alpha = 0.5f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                        .testTag("close_now_playing")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Tutup pemutar",
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = when {
+                            isFullYtPlaying && showLyrics -> strings.playerVideoLyrics.uppercase()
+                            isFullYtPlaying -> "FULL • YOUTUBE"
+                            showLyrics -> strings.playerLyrics.uppercase()
+                            else -> strings.playerNowPlaying.uppercase()
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isFullYtPlaying) Color(0xFF34D399) else if (showLyrics) KorakaGold else KorakaCyan,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = when {
+                            isFullYtPlaying -> "Durasi Penuh • Kontrol di video"
+                            track.isFullTrack -> "${track.sourceLabel} • Durasi Penuh"
+                            else -> "${track.sourceLabel} • Preview 30d"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isFullYtPlaying || track.isFullTrack) Color(0xFF34D399) else KorakaTextSecondary
+                    )
+                }
+                IconButton(
+                    onClick = { showInfoSheet = true },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.1f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = "Info lagu",
+                        tint = Color.White,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+
+            if (canShowYtVideo && !showLyrics) {
+                Row(
+                    modifier = Modifier
+                        .padding(top = 4.dp, bottom = 6.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(20.dp))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ModePill("Poster", !showVideoPlayer) { showVideoPlayer = false }
+                    ModePill("Video YT", showVideoPlayer) { showVideoPlayer = true }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Main Stage: Keep official YouTube player VISIBLE when active (even alongside synced lyrics!)
+            val openExternalYt: () -> Unit = {
+                val targetUrl = if (!track.youtubeVideoId.isNullOrBlank()) {
+                    "https://music.youtube.com/watch?v=${track.youtubeVideoId}"
+                } else track.ytMusicSearchUrl
+                if (targetUrl.isNotBlank()) {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                if (isFullYtPlaying) {
+                    YouTubeEmbedPlayer(
+                        videoId = track.youtubeVideoId.orEmpty(),
+                        candidateVideoIds = track.youtubeFallbackIds,
+                        onProgressUpdate = onYouTubeProgress,
+                        onVideoEnded = onYouTubeEnded,
+                        onOpenExternal = openExternalYt,
+                        onPlayAudioFallback = {
+                            showVideoPlayer = false
+                            onYouTubePlaybackActive(false)
+                            onFallbackToAudio()
+                        },
+                        onRendererCrash = {
+                            onYouTubePlaybackActive(false)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (showLyrics) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            AutoFollowLyricsPanel(
+                                track = track,
+                                lyrics = lyrics,
+                                isLoading = isLyricsLoading,
+                                isTranslating = isTranslatingLyrics,
+                                playerState = playerState,
+                                lyricsFontScale = lyricsFontScale,
+                                autoScrollLyrics = autoScrollLyrics,
+                                showTimestamps = showLyricTimestamps,
+                                showTranslation = showLyricTranslation,
+                                translationLang = lyricTranslationLang,
+                                sweepEffect = lyricSweepEffect,
+                                alignmentMode = lyricAlignment,
+                                onToggleTranslation = onToggleTranslation,
+                                onSeekLyric = onSeekLyricTo,
+                                onAdjustOffset = onAdjustLyricOffset,
+                                onJumpChorus = onJumpLyricToChorus,
+                                onSendLineToStudio = { lineText -> onOpenStudio(track, lineText) },
+                                onShareLine = { lineText ->
+                                    val shareText = "\"$lineText\"\n— ${track.title} (${track.artist})\n${track.ytMusicSearchUrl}"
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, shareText)
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(intent, "Bagikan Lirik"))
+                                    }
+                                },
+                                onOpenYtMusic = openExternalYt
+                            )
+                        }
+                    }
+                } else {
+                    AnimatedContent(
+                        targetState = showLyrics,
+                        modifier = Modifier.fillMaxSize(),
+                        label = "artwork_lyrics"
+                    ) { lyricsVisible ->
+                        if (!lyricsVisible) {
+                            GlassArtworkShowcase(
+                                trackId = track.id,
+                                artworkUrl = track.artworkUrl,
+                                title = track.title,
+                                isPlaying = playerState.isPlaying,
+                                glassEnabled = posterGlassEffect,
+                                onSwipeNext = onNext,
+                                onSwipePrevious = onPrevious,
+                                swipeHint = strings.playerSwipeHint,
+                                onTapForLyrics = { showLyrics = true }
+                            )
+                        } else {
+                            AutoFollowLyricsPanel(
+                                track = track,
+                                lyrics = lyrics,
+                                isLoading = isLyricsLoading,
+                                isTranslating = isTranslatingLyrics,
+                                playerState = playerState,
+                                lyricsFontScale = lyricsFontScale,
+                                autoScrollLyrics = autoScrollLyrics,
+                                showTimestamps = showLyricTimestamps,
+                                showTranslation = showLyricTranslation,
+                                translationLang = lyricTranslationLang,
+                                sweepEffect = lyricSweepEffect,
+                                alignmentMode = lyricAlignment,
+                                onToggleTranslation = onToggleTranslation,
+                                onSeekLyric = onSeekLyricTo,
+                                onAdjustOffset = onAdjustLyricOffset,
+                                onJumpChorus = onJumpLyricToChorus,
+                                onSendLineToStudio = { lineText -> onOpenStudio(track, lineText) },
+                                onShareLine = { lineText ->
+                                    val shareText = "\"$lineText\"\n— ${track.title} (${track.artist})\n${track.ytMusicSearchUrl}"
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, shareText)
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(intent, "Bagikan Lirik"))
+                                    }
+                                },
+                                onOpenYtMusic = openExternalYt
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Title & Actions
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = KorakaTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" • "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = KorakaTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = { onToggleLike(track) }, modifier = Modifier.testTag("player_like_btn")) {
+                    Icon(
+                        imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Sukai lagu",
+                        tint = if (isLiked) KorakaCoral else KorakaTextPrimary
+                    )
+                }
+                IconButton(onClick = { onAddToPlaylist(track) }, modifier = Modifier.testTag("player_add_playlist_btn")) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Tambah ke playlist",
+                        tint = KorakaTextPrimary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Audio Progress Slider
+            Slider(
+                value = audioProgress,
+                onValueChange = { fraction ->
+                    if (playerState.durationMs > 0L) {
+                        onSeek((fraction * playerState.durationMs).toLong())
+                    }
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = KorakaCoral,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formatDurationMs(playerState.positionMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KorakaTextSecondary
+                )
+                Text(
+                    text = if (track.isFullTrack) {
+                        formatDurationMs(playerState.durationMs.coerceAtLeast(playerState.fullDurationMs))
+                    } else "${formatDurationMs(playerState.durationMs)} / Full ${formatDurationMs(playerState.fullDurationMs)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KorakaTextSecondary
+                )
+            }
+
+            if (playerState.errorMessage != null) {
+                Text(
+                    text = playerState.errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KorakaCoral,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Playback Transport Controls with luminous Play/Pause halo & active indicator dots
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onToggleShuffle) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shuffle,
+                            contentDescription = "Acak",
+                            tint = if (playerState.isShuffle) KorakaCoral else KorakaTextMuted,
+                            modifier = Modifier.size(23.dp)
+                        )
+                        if (playerState.isShuffle) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(KorakaCoral)
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = onPrevious) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipPrevious,
+                        contentDescription = "Sebelumnya",
+                        tint = Color.White,
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+                val playHaloScale by animateFloatAsState(
+                    targetValue = if (playerState.isPlaying) 1.06f else 0.96f,
+                    animationSpec = spring(dampingRatio = 0.6f, stiffness = 280f),
+                    label = "play_halo_scale"
+                )
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .size(78.dp)
+                            .scale(playHaloScale)
+                            .clip(CircleShape)
+                            .border(
+                                0.85.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = if (playerState.isPlaying) 0.4f else 0.14f),
+                                CircleShape
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(66.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .border(0.9.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                            .clickable(onClick = onPlayPause)
+                            .testTag("full_play_pause_btn"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (playerState.isBuffering) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = "Putar atau jeda",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = onNext) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "Berikutnya",
+                        tint = Color.White,
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+                IconButton(onClick = onCycleRepeat) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = if (playerState.repeatMode == RepeatMode.ONE) {
+                                Icons.Rounded.RepeatOne
+                            } else Icons.Rounded.Repeat,
+                            contentDescription = "Ulangi",
+                            tint = if (playerState.repeatMode != RepeatMode.OFF) KorakaCyan else KorakaTextMuted,
+                            modifier = Modifier.size(23.dp)
+                        )
+                        if (playerState.repeatMode != RepeatMode.OFF) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(KorakaCyan)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Bottom Actions Row (sleek KorakaLyricsIcon + Studio + Video + Timer + Queue)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = if (showLyrics) KorakaCyan.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.09f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .border(0.8.dp, if (showLyrics) KorakaCyan.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showLyrics = !showLyrics }
+                        .testTag("player_lyrics_pill")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp)
+                    ) {
+                        KorakaLyricsIcon(
+                            tint = if (showLyrics) KorakaCyan else Color.White,
+                            size = 18.dp,
+                            active = showLyrics
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.actionLyrics,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (showLyrics) KorakaCyan else KorakaTextSecondary
+                        )
+                    }
+                }
+                ActionPill(
+                    icon = Icons.Rounded.AutoAwesome,
+                    label = strings.actionStudio,
+                    active = false,
+                    onClick = { onOpenStudio(track, lyrics?.syncedLines?.firstOrNull()?.text) }
+                )
+                if (canShowYtVideo) {
+                    ActionPill(
+                        icon = Icons.Rounded.SmartDisplay,
+                        label = strings.actionVideo,
+                        active = showVideoPlayer && !showLyrics,
+                        onClick = {
+                            showLyrics = false
+                            showVideoPlayer = !showVideoPlayer
+                        }
+                    )
+                }
+                ActionPill(
+                    icon = Icons.Rounded.Bedtime,
+                    label = playerState.sleepTimerMinutes?.let { "${it}m" } ?: strings.actionTimer,
+                    active = playerState.sleepTimerMinutes != null,
+                    onClick = { showTimerSheet = true }
+                )
+                ActionPill(
+                    icon = Icons.Rounded.QueueMusic,
+                    label = strings.actionQueue,
+                    active = false,
+                    onClick = { showQueueSheet = true }
+                )
+            }
+        }
+    }
+
+    if (showInfoSheet) {
+        TrackInfoBottomSheet(
+            track = track,
+            onOpenYtMusic = {
+                val url = if (!track.youtubeVideoId.isNullOrBlank()) {
+                    "https://music.youtube.com/watch?v=${track.youtubeVideoId}"
+                } else track.ytMusicSearchUrl
+                if (url.isNotBlank()) {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                }
+            },
+            onDismiss = { showInfoSheet = false }
+        )
+    }
+
+    if (showQueueSheet) {
+        QueueBottomSheet(
+            queue = playerState.queue,
+            currentId = track.id,
+            onSelect = {
+                onPlayQueueItem(it)
+                showQueueSheet = false
+            },
+            onDismiss = { showQueueSheet = false }
+        )
+    }
+
+    if (showTimerSheet) {
+        SleepTimerSheet(
+            selectedMinutes = playerState.sleepTimerMinutes,
+            onSelect = {
+                onSetSleepTimer(it)
+                showTimerSheet = false
+            },
+            onDismiss = { showTimerSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun GlassArtworkShowcase(
+    trackId: String,
+    artworkUrl: String,
+    title: String,
+    isPlaying: Boolean,
+    glassEnabled: Boolean,
+    onSwipeNext: () -> Unit,
+    onSwipePrevious: () -> Unit,
+    swipeHint: String,
+    onTapForLyrics: () -> Unit
+) {
+    val posterScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1.0f else 0.94f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 260f),
+        label = "poster_breathe"
+    )
+    var rawDragX by remember(trackId) { mutableStateOf(0f) }
+    val animatedDragX by animateFloatAsState(
+        targetValue = rawDragX,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 340f),
+        label = "swipe_drag_x"
+    )
+    val swipeAlpha = (1f - (kotlin.math.abs(animatedDragX) / 520f)).coerceIn(0.45f, 1f)
+    val showNextHint = animatedDragX < -55f
+    val showPrevHint = animatedDragX > 55f
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(vertical = 8.dp)
+            .pointerInput(trackId) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        when {
+                            rawDragX < -130f -> onSwipeNext()
+                            rawDragX > 130f -> onSwipePrevious()
+                        }
+                        rawDragX = 0f
+                    },
+                    onDragCancel = { rawDragX = 0f },
+                    onHorizontalDrag = { _, dragAmount ->
+                        rawDragX = (rawDragX + dragAmount).coerceIn(-320f, 320f)
+                    }
+                )
+            }
+            .clickable(onClick = onTapForLyrics),
+        contentAlignment = Alignment.Center
+    ) {
+        val idealSize = minOf(maxWidth * 0.94f, maxHeight * 0.92f)
+
+        // Edge skip visual hints when swiping
+        if (showPrevHint) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 10.dp)
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(KorakaCyan.copy(alpha = 0.25f))
+                    .border(1.dp, KorakaCyan, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = Color.White)
+            }
+        }
+        if (showNextHint) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 10.dp)
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(KorakaCoral.copy(alpha = 0.25f))
+                    .border(1.dp, KorakaCoral, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White)
+            }
+        }
+
+        if (glassEnabled && artworkUrl.isNotBlank()) {
+            // Subtle architectural backing plate angled behind for physical stacked depth
+            Box(
+                modifier = Modifier
+                    .size(idealSize * 0.96f)
+                    .graphicsLayer {
+                        rotationZ = -4.2f + (animatedDragX * 0.015f)
+                        translationX = -10f + (animatedDragX * 0.4f)
+                        translationY = 12f
+                    }
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(KorakaCardSurface.copy(alpha = 0.85f))
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            listOf(KorakaCoral.copy(alpha = 0.55f), KorakaCyan.copy(alpha = 0.45f))
+                        ),
+                        shape = RoundedCornerShape(24.dp)
+                    )
+            )
+            // Soft ambient tinted glow under poster
+            Box(
+                modifier = Modifier
+                    .size(idealSize * 1.04f)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                KorakaCoral.copy(alpha = if (isPlaying) 0.24f else 0.1f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
+
+        // Main ultra-sharp full-resolution album poster with smooth swipe glide
+        Box(
+            modifier = Modifier
+                .size(idealSize)
+                .graphicsLayer {
+                    translationX = animatedDragX
+                    rotationZ = (animatedDragX / 36f).coerceIn(-9f, 9f)
+                    alpha = swipeAlpha
+                    scaleX = posterScale
+                    scaleY = posterScale
+                }
+                .clip(RoundedCornerShape(24.dp))
+                .background(KorakaCardSurface)
+                .border(
+                    width = 1.1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.58f),
+                            Color.White.copy(alpha = 0.14f),
+                            KorakaCyan.copy(alpha = 0.48f)
+                        )
+                    ),
+                    shape = RoundedCornerShape(24.dp)
+                )
+        ) {
+            AsyncImage(
+                model = artworkUrl,
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (glassEnabled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                0f to Color.White.copy(alpha = 0.14f),
+                                0.18f to Color.Transparent,
+                                1f to Color.Transparent
+                            )
+                        )
+                )
+            }
+        }
+
+        Text(
+            text = swipeHint,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.42f),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
+        )
+    }
+}
+
+@Composable
+private fun ModePill(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        color = if (selected) KorakaCoral else Color.Transparent,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) Color.White else KorakaTextSecondary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun AutoFollowLyricsPanel(
+    track: MusicTrack,
+    lyrics: TrackLyrics?,
+    isLoading: Boolean,
+    isTranslating: Boolean,
+    playerState: PlayerState,
+    lyricsFontScale: String,
+    autoScrollLyrics: Boolean,
+    showTimestamps: Boolean,
+    showTranslation: Boolean,
+    translationLang: String,
+    sweepEffect: Boolean,
+    alignmentMode: String,
+    onToggleTranslation: (Boolean) -> Unit,
+    onSeekLyric: (Long) -> Unit,
+    onAdjustOffset: (Long) -> Unit,
+    onJumpChorus: () -> Unit,
+    onSendLineToStudio: (String) -> Unit = {},
+    onShareLine: (String) -> Unit,
+    onOpenYtMusic: () -> Unit
+) {
+    val fullDur = (lyrics?.durationMs ?: playerState.fullDurationMs)
+        .coerceAtLeast(playerState.fullDurationMs)
+        .coerceAtLeast(35_000L)
+    val textAlign = if (alignmentMode == "Tengah") TextAlign.Center else TextAlign.Start
+    val colAlign = if (alignmentMode == "Tengah") Alignment.CenterHorizontally else Alignment.Start
+
+    // Spotify-style bold tinted lyrics card
+    val hueSeed = kotlin.math.abs(track.title.hashCode()) % 6
+    val cardGradient = when (hueSeed) {
+        0 -> listOf(Color(0xFF7F1D1D).copy(alpha = 0.92f), Color(0xFF450A0A).copy(alpha = 0.96f))
+        1 -> listOf(Color(0xFF0C4A6E).copy(alpha = 0.92f), Color(0xFF082F49).copy(alpha = 0.96f))
+        2 -> listOf(Color(0xFF581C87).copy(alpha = 0.92f), Color(0xFF2E1065).copy(alpha = 0.96f))
+        3 -> listOf(Color(0xFF065F46).copy(alpha = 0.92f), Color(0xFF022C22).copy(alpha = 0.96f))
+        4 -> listOf(Color(0xFF9A3412).copy(alpha = 0.92f), Color(0xFF431407).copy(alpha = 0.96f))
+        else -> listOf(Color(0xFF1E3A8A).copy(alpha = 0.92f), Color(0xFF0F172A).copy(alpha = 0.96f))
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(28.dp))
+            .background(Brush.verticalGradient(cardGradient))
+            .border(
+                1.dp,
+                Color.White.copy(alpha = 0.16f),
+                RoundedCornerShape(28.dp)
+            )
+            .padding(horizontal = 18.dp, vertical = 16.dp)
+    ) {
+        // Clean header (no manual Karaoke switcher!) with Source badge + Translate quick toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                QualityBadge(
+                    label = when {
+                        lyrics == null -> "Mencari…"
+                        lyrics.isEstimatedTiming -> "${lyrics.sourceLabel} • Auto"
+                        else -> "${lyrics.sourceLabel} • Sinkron"
+                    },
+                    accentColor = if (lyrics?.isEstimatedTiming == true) KorakaGold else KorakaCyan
+                )
+            }
+            Surface(
+                color = if (showTranslation) KorakaCyan.copy(alpha = 0.24f) else KorakaElevatedSurface.copy(alpha = 0.8f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .border(
+                        0.8.dp,
+                        if (showTranslation) KorakaCyan else KorakaOutline,
+                        RoundedCornerShape(12.dp)
+                    )
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onToggleTranslation(!showTranslation) }
+                    .testTag("lyrics_translate_toggle")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                ) {
+                    if (isTranslating) {
+                        CircularProgressIndicator(
+                            color = KorakaCyan,
+                            strokeWidth = 1.8.dp,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Translate,
+                            contentDescription = "Terjemahkan lirik",
+                            tint = if (showTranslation) KorakaCyan else KorakaTextSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = if (showTranslation) translationLang else "Terjemah",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (showTranslation) KorakaCyan else KorakaTextSecondary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // Lyrics body
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = KorakaCyan)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text("Mencari lirik lengkap…", style = MaterialTheme.typography.bodySmall, color = KorakaTextSecondary)
+                    }
+                }
+                lyrics == null || (lyrics.syncedLines.isEmpty() && lyrics.plainLyrics.isBlank() && !lyrics.instrumental) -> {
+                    Box(modifier = Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "Lirik belum ditemukan di LRCLIB maupun Lyrics.ovh untuk lagu ini.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = KorakaTextMuted,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedButton(onClick = onOpenYtMusic, border = BorderStroke(1.dp, KorakaCyan)) {
+                                Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = KorakaCyan, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Buka di YouTube Music", color = KorakaCyan)
+                            }
+                        }
+                    }
+                }
+                lyrics.instrumental -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("♪ Musik Instrumental ♪", style = MaterialTheme.typography.titleLarge, color = KorakaCyan)
+                }
+                else -> {
+                    val activeIdx = lyrics.syncedLines
+                        .indexOfLast { it.timestampMs <= playerState.lyricPositionMs }
+                        .coerceAtLeast(0)
+                    val listState = rememberLazyListState()
+
+                    LaunchedEffect(activeIdx, lyrics.syncedLines.size, autoScrollLyrics) {
+                        if (autoScrollLyrics && lyrics.syncedLines.isNotEmpty()) {
+                            listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
+                        }
+                    }
+
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        itemsIndexed(lyrics.syncedLines) { idx, line ->
+                            val isActive = idx == activeIdx
+                            val isPast = idx < activeIdx
+                            val nextTs = lyrics.syncedLines.getOrNull(idx + 1)?.timestampMs ?: (line.timestampMs + 4_000L)
+                            val lineDuration = (nextTs - line.timestampMs).coerceAtLeast(800L)
+                            val lineProgress = when {
+                                isPast -> 1f
+                                isActive -> ((playerState.lyricPositionMs - line.timestampMs).toFloat() / lineDuration.toFloat()).coerceIn(0.02f, 1f)
+                                else -> 0f
+                            }
+                            val translatedLine = if (showTranslation) {
+                                lyrics.translatedLines.getOrNull(idx)
+                                    ?.takeIf { it.isNotBlank() && !it.equals(line.text, ignoreCase = true) }
+                            } else null
+
+                            val activeStyle = when (lyricsFontScale) {
+                                "Ekstra" -> if (isActive) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall
+                                "Besar" -> if (isActive) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge
+                                else -> if (isActive) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium
+                            }
+
+                            // Smooth left-to-right progress white sweep brush (Spotify-style bold typography)
+                            val lyricBrush = if (isActive && sweepEffect) {
+                                val edge = (lineProgress + 0.08f).coerceAtMost(1f)
+                                Brush.horizontalGradient(
+                                    0f to Color.White,
+                                    lineProgress.coerceIn(0f, 0.99f) to Color.White,
+                                    edge to Color.White.copy(alpha = 0.36f),
+                                    1f to Color.White.copy(alpha = 0.36f)
+                                )
+                            } else null
+
+                            val scale by animateFloatAsState(
+                                targetValue = if (isActive) 1.03f else 1f,
+                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 320f),
+                                label = "lyric_scale"
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .scale(scale)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.Transparent)
+                                    .clickable { onSeekLyric(line.timestampMs) }
+                                    .padding(horizontal = 4.dp, vertical = if (isActive) 10.dp else 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = colAlign
+                                ) {
+                                    Text(
+                                        text = line.text,
+                                        style = if (lyricBrush != null) activeStyle.copy(brush = lyricBrush) else activeStyle,
+                                        color = when {
+                                            lyricBrush != null -> Color.Unspecified
+                                            isActive -> Color.White
+                                            isPast -> Color.Black.copy(alpha = 0.56f)
+                                            else -> Color.White.copy(alpha = 0.42f)
+                                        },
+                                        fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
+                                        textAlign = textAlign
+                                    )
+                                    if (!translatedLine.isNullOrBlank()) {
+                                        Text(
+                                            text = translatedLine,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isActive) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.46f),
+                                            textAlign = textAlign,
+                                            modifier = Modifier.padding(top = 4.dp)
+                                        )
+                                    }
+                                    if (isActive && showTimestamps) {
+                                        Text(
+                                            text = formatDurationMs(line.timestampMs),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = KorakaGold.copy(alpha = 0.9f),
+                                            modifier = Modifier.padding(top = 3.dp)
+                                        )
+                                    }
+                                }
+                                if (isActive) {
+                                    IconButton(onClick = { onSendLineToStudio(line.text) }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = "Buat Poster Lirik",
+                                            tint = Color.White.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(onClick = { onShareLine(line.text) }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Share,
+                                            contentDescription = "Bagikan kutipan lirik",
+                                            tint = Color.White.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Official YouTube Music CTA at end of lyrics
+                        item {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Button(
+                                onClick = onOpenYtMusic,
+                                colors = ButtonDefaults.buttonColors(containerColor = KorakaCoral),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Putar Full di YouTube Music", maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Compact quick sync offset bar
+        if (lyrics != null && lyrics.syncedLines.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SmallSyncChip("-5d") { onAdjustOffset(-5_000L) }
+                SmallSyncChip("-1d") { onAdjustOffset(-1_000L) }
+                SmallSyncChip("Reff", accent = KorakaGold) { onJumpChorus() }
+                SmallSyncChip("+1d") { onAdjustOffset(1_000L) }
+                SmallSyncChip("+5d") { onAdjustOffset(5_000L) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallSyncChip(
+    label: String,
+    accent: Color = KorakaTextPrimary,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = Color.White.copy(alpha = 0.08f),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .border(0.7.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = accent,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        )
+    }
+}
+
+@Composable
+private fun ActionPill(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = if (active) KorakaCyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .border(0.8.dp, if (active) KorakaCyan.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) KorakaCyan else KorakaTextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (active) KorakaCyan else KorakaTextSecondary
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TrackInfoBottomSheet(
+    track: MusicTrack,
+    onOpenYtMusic: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = KorakaCardSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Info & Detail Lagu", style = MaterialTheme.typography.titleLarge, color = KorakaTextPrimary)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QualityBadge(label = track.sourceLabel, accentColor = KorakaCyan)
+                if (track.genre.isNotBlank()) QualityBadge(label = track.genre, accentColor = KorakaCoral)
+            }
+            InfoRow("Judul", track.title)
+            InfoRow("Artis", track.artist)
+            if (track.album.isNotBlank()) InfoRow("Album", track.album)
+            if (track.releaseDate.isNotBlank()) InfoRow("Rilis", track.releaseDate.take(10))
+            if (track.durationMs > 0L) InfoRow("Durasi Penuh", formatDurationMs(track.durationMs))
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Button(
+                onClick = onOpenYtMusic,
+                colors = ButtonDefaults.buttonColors(containerColor = KorakaCoral),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Buka Lagu Full di YouTube Music")
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = KorakaTextMuted)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            color = KorakaTextPrimary,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QueueBottomSheet(
+    queue: List<MusicTrack>,
+    currentId: String,
+    onSelect: (MusicTrack) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = KorakaCardSurface
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+            Text("Antrean (${queue.size} Lagu)", style = MaterialTheme.typography.titleLarge, color = KorakaTextPrimary)
+            Spacer(modifier = Modifier.height(10.dp))
+            LazyColumn(
+                modifier = Modifier.height(320.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(queue, key = { "q_${it.id}" }) { t ->
+                    val active = t.id == currentId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) KorakaCoral.copy(alpha = 0.16f) else Color.Transparent)
+                            .clickable { onSelect(t) }
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AsyncImage(
+                            model = t.artworkUrl,
+                            contentDescription = t.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                t.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (active) KorakaCoral else KorakaTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(t.artist, style = MaterialTheme.typography.bodySmall, color = KorakaTextMuted, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SleepTimerSheet(
+    selectedMinutes: Int?,
+    onSelect: (Int?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(null to "Nonaktif", 10 to "10 Menit", 15 to "15 Menit", 30 to "30 Menit", 60 to "60 Menit")
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = KorakaCardSurface
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            Text("Timer Tidur", style = MaterialTheme.typography.titleLarge, color = KorakaTextPrimary)
+            Spacer(modifier = Modifier.height(10.dp))
+            options.forEach { (mins, label) ->
+                val selected = selectedMinutes == mins
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onSelect(mins) }
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (selected) KorakaCyan else KorakaTextPrimary
+                    )
+                    if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = KorakaCyan)
+                }
+            }
+        }
+    }
+}

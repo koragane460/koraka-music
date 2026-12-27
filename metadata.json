@@ -1,0 +1,6 @@
+{
+  "name": "Koraka",
+  "description": "Aplikasi musik lengkap dengan streaming full durasi Audius, chart & katalog Deezer, tautan resmi YouTube Music, lirik sinkron LRCLIB, login Google & sinkronisasi cloud Firebase, serta pengaturan audio ExoPlayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

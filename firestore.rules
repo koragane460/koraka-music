@@ -1,0 +1,118 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null && request.auth.uid != "";
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9._-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidLikedTrack(data, userId) {
+      let allowedKeys = [
+        'userId', 'trackId', 'title', 'artist', 'album', 'artworkUrl',
+        'previewUrl', 'durationMs', 'genre', 'releaseDate',
+        'ytMusicSearchUrl', 'sourceLabel', 'isFullTrack', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasOnly(allowedKeys) &&
+        data.userId == userId &&
+        isValidString(data.trackId, 1, 128) &&
+        isValidString(data.title, 1, 240) &&
+        isValidString(data.artist, 1, 200) &&
+        isOptionalString(data, 'album', 200) &&
+        isOptionalString(data, 'artworkUrl', 1000) &&
+        isOptionalString(data, 'previewUrl', 1500) &&
+        (!('durationMs' in data) || (data.durationMs is number && data.durationMs >= 0 && data.durationMs <= 86400000)) &&
+        isOptionalString(data, 'genre', 100) &&
+        isOptionalString(data, 'releaseDate', 40) &&
+        isOptionalString(data, 'ytMusicSearchUrl', 1000) &&
+        isValidString(data.sourceLabel, 1, 60) &&
+        data.isFullTrack is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPlaylist(data, userId) {
+      let allowedKeys = [
+        'userId', 'playlistKey', 'name', 'description', 'coverUrl',
+        'trackCount', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasOnly(allowedKeys) &&
+        data.userId == userId &&
+        isValidString(data.playlistKey, 1, 128) &&
+        isValidString(data.name, 1, 120) &&
+        isOptionalString(data, 'description', 300) &&
+        isOptionalString(data, 'coverUrl', 1000) &&
+        data.trackCount is number && data.trackCount >= 0 && data.trackCount <= 5000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAudioSettings(data, userId) {
+      let allowedKeys = [
+        'userId', 'playbackSpeed', 'autoPlayNext', 'bassBoostStrength',
+        'equalizerPreset', 'updatedAt'
+      ];
+      return data.keys().hasOnly(allowedKeys) &&
+        data.userId == userId &&
+        data.playbackSpeed is number && data.playbackSpeed >= 0.5 && data.playbackSpeed <= 2.0 &&
+        data.autoPlayNext is bool &&
+        data.bassBoostStrength is number && data.bassBoostStrength >= 0 && data.bassBoostStrength <= 1000 &&
+        isValidString(data.equalizerPreset, 1, 30) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /likedTracks/{trackId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(trackId) && isValidLikedTrack(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidId(trackId) &&
+          isValidLikedTrack(request.resource.data, userId) &&
+          request.resource.data.userId == resource.data.userId &&
+          request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner(userId);
+      }
+
+      match /playlists/{playlistId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(playlistId) && isValidPlaylist(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidId(playlistId) &&
+          isValidPlaylist(request.resource.data, userId) &&
+          request.resource.data.userId == resource.data.userId &&
+          request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner(userId);
+      }
+
+      match /settings/audio {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidAudioSettings(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
