@@ -205,14 +205,33 @@ internal fun AccountGoogleSubPage(
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(user?.displayName ?: "Belum Masuk", style = MaterialTheme.typography.titleMedium, color = KorakaTextPrimary, fontWeight = FontWeight.Bold)
-                            Text(user?.email ?: "Gunakan akun Google untuk sinkronisasi", style = MaterialTheme.typography.bodySmall, color = KorakaTextSecondary)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = user?.displayName ?: com.example.ui.theme.LocalKorakaStrings.current.settingsNotSignedIn,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = KorakaTextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (accountState.korakaId.isNotBlank()) {
+                                    com.example.ui.screens.social.KorakaIdBadge(
+                                        korakaId = accountState.korakaId,
+                                        isOwner = accountState.isOwner
+                                    )
+                                }
+                            }
+                            Text(user?.email ?: com.example.ui.theme.LocalKorakaStrings.current.settingsProfileSignInSub, style = MaterialTheme.typography.bodySmall, color = KorakaTextSecondary)
                             if (user != null) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                                     Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = KorakaEmerald, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        if (user.isEmailVerified) "Email Terverifikasi • ${user.uid.take(8)}" else "Akun Google Aktif",
+                                        if (accountState.isOwner) "Owner · ${accountState.korakaId}" else accountState.korakaId.ifBlank { user.uid.take(8) },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = KorakaEmerald
                                     )
@@ -584,14 +603,15 @@ internal fun LanguageSettingsSubPage(audioSettings: AudioSettings, actions: Sett
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            val strings = com.example.ui.theme.LocalKorakaStrings.current
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Cari bahasa / negara…") },
+                placeholder = { Text(strings.settingsLanguageSearch) },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = KorakaCyan,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
                     unfocusedBorderColor = MaterialTheme.colorScheme.outline
                 ),
                 modifier = Modifier.fillMaxWidth().testTag("language_search_input")
@@ -827,6 +847,7 @@ internal fun UpdatesGitHubSubPage(
     actions: SettingsActions
 ) {
     val cs = MaterialTheme.colorScheme
+    val strings = com.example.ui.theme.LocalKorakaStrings.current
     var repoDraft by remember(audioSettings.githubRepoSlug) {
         mutableStateOf(audioSettings.githubRepoSlug)
     }
@@ -839,13 +860,13 @@ internal fun UpdatesGitHubSubPage(
             SettingsGroupCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Versi Terpasang",
+                        text = strings.settingsUpdates,
                         style = MaterialTheme.typography.labelMedium,
-                        color = cs.onSurfaceVariant
+                        color = cs.primary
                     )
                     Text(
-                        text = "Koraka v${com.example.BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.headlineSmall.copy(
+                        text = "Koraka v${com.example.BuildConfig.VERSION_NAME} (Build ${com.example.BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.titleLarge.copy(
                             fontFamily = com.example.ui.theme.JetBrainsMono
                         ),
                         color = cs.onSurface,
@@ -853,20 +874,20 @@ internal fun UpdatesGitHubSubPage(
                     )
                     HorizontalDivider(color = cs.outlineVariant, thickness = 0.75.dp)
                     Text(
-                        text = "Repositori GitHub Releases",
+                        text = "owner/repository",
                         style = MaterialTheme.typography.titleSmall,
                         color = cs.onSurface,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Masukkan nama repositori format owner/nama-repo untuk memeriksa rilis APK terbaru secara otomatis.",
+                        text = strings.settingsUpdatesSub,
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = repoDraft,
                         onValueChange = { repoDraft = it },
-                        placeholder = { Text("contoh: username/koraka-music") },
+                        placeholder = { Text("username/koraka-music") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().testTag("github_repo_input")
@@ -875,9 +896,9 @@ internal fun UpdatesGitHubSubPage(
                         OutlinedButton(
                             onClick = { actions.onGithubRepoSlugChange(repoDraft.trim()) },
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).height(48.dp)
                         ) {
-                            Text("Simpan", color = cs.onSurface)
+                            Text(strings.actionSave, color = cs.onSurface)
                         }
                         Button(
                             onClick = {
@@ -890,7 +911,7 @@ internal fun UpdatesGitHubSubPage(
                                 contentColor = cs.onPrimary
                             ),
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).testTag("check_update_btn")
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("check_update_btn")
                         ) {
                             if (updateState.isChecking) {
                                 CircularProgressIndicator(
@@ -899,7 +920,7 @@ internal fun UpdatesGitHubSubPage(
                                     modifier = Modifier.size(16.dp)
                                 )
                             } else {
-                                Text("Cek Sekarang", fontWeight = FontWeight.SemiBold)
+                                Text(strings.actionRefresh, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -918,8 +939,8 @@ internal fun UpdatesGitHubSubPage(
                 SettingsToggleRow(
                     icon = Icons.Rounded.Sync,
                     badgeColor = cs.primary,
-                    title = "Cek Otomatis Saat Dibuka",
-                    subtitle = "Periksa rilis terbaru diam-diam saat membuka aplikasi",
+                    title = "Auto-check on launch",
+                    subtitle = strings.settingsUpdatesSub,
                     checked = audioSettings.autoCheckUpdates,
                     onCheckedChange = actions.onAutoCheckUpdatesChange
                 )

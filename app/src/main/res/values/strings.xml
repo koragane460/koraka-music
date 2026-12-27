@@ -3,6 +3,7 @@
     <string name="nav_home">Beranda</string>
     <string name="nav_search">Cari</string>
     <string name="nav_explore">Jelajah</string>
+    <string name="nav_friends">Friends</string>
     <string name="nav_library">Koleksi</string>
     <string name="nav_account">Akun</string>
     <string name="action_retry">Coba Lagi</string>

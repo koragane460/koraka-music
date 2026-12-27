@@ -42,13 +42,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Menu
@@ -70,6 +70,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -93,6 +94,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
@@ -101,9 +105,11 @@ import com.example.data.local.AudioSettingsRepository
 import com.example.data.model.MusicPlaylist
 import com.example.data.model.MusicTrack
 import com.example.data.remote.AiMusicRecommendationService
+import com.example.data.remote.AiTrackSuggestion
 import com.example.data.remote.GitHubUpdateChecker
 import com.example.data.repository.CloudSyncRepository
 import com.example.data.repository.MusicRepository
+import com.example.data.repository.SocialChatRepository
 import com.example.ui.components.CompactMiniPlayerPill
 import com.example.ui.components.KorakaSplashOverlay
 import com.example.ui.components.MiniPlayerBar
@@ -111,7 +117,6 @@ import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.music.AccountScreen
 import com.example.ui.screens.music.AiCuratorScreen
 import com.example.ui.screens.music.CollectionDetailScreen
-import com.example.ui.screens.music.ExploreScreen
 import com.example.ui.screens.music.GenreDetailModal
 import com.example.ui.screens.music.MusicHomeScreen
 import com.example.ui.screens.music.MusicLibraryScreen
@@ -119,6 +124,9 @@ import com.example.ui.screens.music.MusicSearchScreen
 import com.example.ui.screens.music.NowPlayingScreen
 import com.example.ui.screens.music.SettingsActions
 import com.example.ui.screens.onboarding.WelcomeOnboardingScreen
+import com.example.ui.screens.social.AddFriendScreen
+import com.example.ui.screens.social.ChatConversationScreen
+import com.example.ui.screens.social.FriendsHubScreen
 import com.example.ui.screens.studio.PosterStudioScreen
 import com.example.ui.theme.KorakaSurfaceStyle
 import com.example.ui.theme.KorakaTheme
@@ -138,7 +146,7 @@ private enum class MusicTab(
 ) {
     HOME(R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
     SEARCH(R.string.nav_search, Icons.Rounded.Search, Icons.Outlined.Search, "nav_search"),
-    EXPLORE(R.string.nav_explore, Icons.Rounded.Explore, Icons.Outlined.Explore, "nav_explore"),
+    FRIENDS(R.string.nav_friends, Icons.Rounded.Forum, Icons.Outlined.Forum, "nav_friends"),
     LIBRARY(R.string.nav_library, Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_library"),
     ACCOUNT(R.string.nav_account, Icons.Rounded.Person, Icons.Outlined.Person, "nav_account")
 }
@@ -148,6 +156,7 @@ fun KorakaApp(
     repository: MusicRepository,
     audioSettingsRepository: AudioSettingsRepository,
     cloudSyncRepository: CloudSyncRepository,
+    socialChatRepository: SocialChatRepository,
     aiMusicService: AiMusicRecommendationService,
     gitHubUpdateChecker: GitHubUpdateChecker
 ) {
@@ -159,6 +168,7 @@ fun KorakaApp(
             repository = repository,
             audioSettingsRepository = audioSettingsRepository,
             cloudSyncRepository = cloudSyncRepository,
+            socialChatRepository = socialChatRepository,
             aiMusicService = aiMusicService,
             gitHubUpdateChecker = gitHubUpdateChecker
         )
@@ -183,14 +193,36 @@ fun KorakaApp(
     val albumResults by viewModel.albumResults.collectAsStateWithLifecycle()
     val artistResults by viewModel.artistResults.collectAsStateWithLifecycle()
     val collectionDetail by viewModel.collectionDetail.collectAsStateWithLifecycle()
-    val aiCuratorState by viewModel.aiCuratorState.collectAsStateWithLifecycle()
+    val aiChatMessages by viewModel.aiChatMessages.collectAsStateWithLifecycle()
+    val isAiResponding by viewModel.isAiResponding.collectAsStateWithLifecycle()
     val aiResolvingTrackTitle by viewModel.aiResolvingTrackTitle.collectAsStateWithLifecycle()
     val genreDetailState by viewModel.genreDetailState.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val friendsList by viewModel.friendsList.collectAsStateWithLifecycle()
+    val userSearchResults by viewModel.userSearchResults.collectAsStateWithLifecycle()
+    val activeChatFriend by viewModel.activeChatFriend.collectAsStateWithLifecycle()
+    val activeChatRoom by viewModel.activeChatRoom.collectAsStateWithLifecycle()
+    val activeChatMessages by viewModel.activeChatMessages.collectAsStateWithLifecycle()
+    val socialNotice by viewModel.socialNotice.collectAsStateWithLifecycle()
 
     LaunchedEffect(audioSettings.autoSyncCloud) {
         if (audioSettings.autoSyncCloud) {
             viewModel.runSilentSignIn(context)
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, accountState.user?.uid) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> viewModel.setPresenceOnline(true)
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> viewModel.setPresenceOnline(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -203,6 +235,7 @@ fun KorakaApp(
 
     val likedIds = remember(likedTracks) { likedTracks.map { it.id }.toSet() }
     val followedArtistIds = remember(followedArtists) { followedArtists.map { it.id }.toSet() }
+    val friendUidSet = remember(friendsList) { friendsList.filter { it.isAddedFriend }.map { it.friendUid }.toSet() }
     val effectiveGreetingName = audioSettings.customGreetingName.ifBlank {
         accountState.user?.displayName.orEmpty()
     }
@@ -214,6 +247,7 @@ fun KorakaApp(
     var pendingPlaylistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var isHomeScrollCollapsed by remember { mutableStateOf(false) }
     var showAiCurator by remember { mutableStateOf(false) }
+    var showAddFriend by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeTab, showDetail) {
         if (activeTab != MusicTab.HOME || showDetail) {
@@ -228,6 +262,13 @@ fun KorakaApp(
         coroutineScope.launch { snackbarHostState.showSnackbar(message) }
     }
 
+    LaunchedEffect(socialNotice) {
+        socialNotice?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearSocialNotice()
+        }
+    }
+
     fun openExternalUrl(url: String) {
         runCatching {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
@@ -235,7 +276,7 @@ fun KorakaApp(
             }
             context.startActivity(intent)
         }.onFailure {
-            showToast("Tidak dapat membuka tautan.")
+            showToast("Unable to open link")
         }
     }
 
@@ -278,7 +319,14 @@ fun KorakaApp(
                 }
             }
 
-            val settingsActions = remember(viewModel, context) {
+            val settingsActions = remember(
+                viewModel,
+                context,
+                accountState.isOwner,
+                audioSettings.autoCheckUpdates,
+                audioSettings.githubRepoSlug,
+                strings
+            ) {
                 SettingsActions(
                     onGoogleSignIn = { viewModel.signInWithGoogle(context) },
                     onSignOut = { viewModel.signOut(context) },
@@ -296,7 +344,7 @@ fun KorakaApp(
                     onAutoSyncChange = viewModel::setAutoSyncCloud,
                     onCustomGreetingChange = { name ->
                         viewModel.setCustomGreetingName(name)
-                        showToast("Nama sapaan disimpan")
+                        showToast(strings.actionSave)
                     },
                     onShowHomeGreetingChange = viewModel::setShowHomeGreeting,
                     onShowHomeAvatarChange = viewModel::setShowHomeAvatar,
@@ -309,7 +357,7 @@ fun KorakaApp(
                     onDefaultLyricOffsetChange = viewModel::setDefaultLyricOffsetMs,
                     onCatalogRegionChange = { region ->
                         viewModel.setCatalogRegion(region)
-                        showToast("Wilayah chart diubah ke $region")
+                        showToast("${strings.settingsCatalog}: $region")
                     },
                     onDataSaverChange = viewModel::setDataSaverMode,
                     onHapticChange = viewModel::setHapticFeedbackEnabled,
@@ -326,23 +374,23 @@ fun KorakaApp(
                     onStopAfterCurrentTrackChange = viewModel::setStopAfterCurrentTrack,
                     onResetAudioPreferences = {
                         viewModel.resetAudioPreferences()
-                        showToast("Setelan audio direset")
+                        showToast(strings.actionDone)
                     },
                     onResetAllPreferences = {
                         viewModel.resetAllPreferences()
-                        showToast("Semua setelan dikembalikan ke bawaan")
+                        showToast(strings.actionDone)
                     },
                     onClearLocalTracks = {
                         viewModel.clearLocalTracks()
-                        showToast("Daftar file HP dikosongkan")
+                        showToast(strings.actionClear)
                     },
                     onSleepTimerSelect = { mins ->
                         viewModel.setSleepTimer(mins)
-                        showToast(if (mins != null) "Timer tidur $mins menit aktif" else "Timer tidur dimatikan")
+                        showToast(if (mins != null) "${strings.playerSleepTimer}: ${mins}m" else "${strings.playerSleepTimer}: ${strings.playerSleepOff}")
                     },
                     onClearHistory = {
                         viewModel.clearHistory()
-                        showToast("Riwayat dibersihkan")
+                        showToast(strings.actionClear)
                     },
                     onAppLanguageCodeChange = { code ->
                         viewModel.setAppLanguageCode(code)
@@ -354,10 +402,15 @@ fun KorakaApp(
                     onAccentPaletteChange = viewModel::setAccentPalette,
                     onCompactDensityChange = viewModel::setCompactTrackDensity,
                     onGithubRepoSlugChange = { slug ->
-                        viewModel.setGithubRepoSlug(slug)
-                        showToast("Repositori GitHub disimpan")
+                        if (accountState.isOwner) {
+                            viewModel.saveOwnerGithubConfig(slug, audioSettings.autoCheckUpdates)
+                        }
                     },
-                    onAutoCheckUpdatesChange = viewModel::setAutoCheckUpdates,
+                    onAutoCheckUpdatesChange = { enabled ->
+                        if (accountState.isOwner) {
+                            viewModel.saveOwnerGithubConfig(audioSettings.githubRepoSlug, enabled)
+                        }
+                    },
                     onCheckUpdateNow = { slug -> viewModel.checkGitHubUpdate(slug, silent = false) }
                 )
             }
@@ -373,7 +426,7 @@ fun KorakaApp(
                         onToggleFollowArtist = { artist ->
                             val wasFollowed = artist.id in followedArtistIds
                             viewModel.toggleFollowArtist(artist)
-                            showToast(if (wasFollowed) "Berhenti mengikuti ${artist.name}" else "Mengikuti ${artist.name}")
+                            showToast("${if (wasFollowed) strings.actionUnfollow else strings.actionFollowing}: ${artist.name}")
                         },
                         onAlbumClick = { album -> viewModel.openAlbumDetail(album) },
                         onBack = { showDetail = false },
@@ -382,7 +435,7 @@ fun KorakaApp(
                         onAddToPlaylist = { pendingPlaylistTrack = it },
                         onRemoveFromPlaylist = { playlistId, trackId ->
                             viewModel.removeTrackFromPlaylist(playlistId, trackId)
-                            showToast("Lagu dihapus dari playlist")
+                            showToast(strings.actionDone)
                         }
                     )
                 } else {
@@ -456,23 +509,16 @@ fun KorakaApp(
                             showSourceBadges = audioSettings.showSourceBadges
                         )
 
-                        MusicTab.EXPLORE -> ExploreScreen(
-                            uiState = homeState,
-                            likedIds = likedIds,
-                            playerState = playerState,
-                            compactRows = audioSettings.compactTrackDensity,
-                            onOpenGenre = viewModel::openGenreDetail,
-                            onOpenAiCurator = { showAiCurator = true },
-                            onPlayMoodMix = viewModel::playMoodMix,
-                            onPlayTrack = playAndMaybeOpen,
-                            onLikeTrack = viewModel::toggleLike,
-                            onAddToPlaylist = { pendingPlaylistTrack = it },
-                            onArtistClick = { artist ->
-                                viewModel.openArtistDetail(artist)
-                                showDetail = true
+                        MusicTab.FRIENDS -> FriendsHubScreen(
+                            accountState = accountState,
+                            friends = friendsList,
+                            onOpenAddFriend = { showAddFriend = true },
+                            onOpenChat = { friend -> viewModel.openChat(friend) },
+                            onRemoveFriend = { uid ->
+                                viewModel.removeFriend(uid)
+                                showToast(strings.friendsRemove)
                             },
-                            showSourceBadges = audioSettings.showSourceBadges,
-                            onOpenStudio = { openStudio(playerState.currentTrack, null) }
+                            onCopyIdFeedback = ::showToast
                         )
 
                         MusicTab.LIBRARY -> MusicLibraryScreen(
@@ -487,7 +533,7 @@ fun KorakaApp(
                             onOpenAiCurator = { showAiCurator = true },
                             onImportLocalAudio = { uris ->
                                 viewModel.importLocalAudioFiles(uris)
-                                showToast("Memuat ${uris.size} file audio dari HP")
+                                showToast("${strings.libImportLocal}: ${uris.size}")
                             },
                             onShuffleFavorites = viewModel::playShuffleFavorites,
                             onPlayTrack = playAndMaybeOpen,
@@ -495,7 +541,7 @@ fun KorakaApp(
                             onAddToPlaylist = { pendingPlaylistTrack = it },
                             onCreatePlaylist = { name, desc ->
                                 viewModel.createPlaylist(name, desc)
-                                showToast("Playlist \"$name\" dibuat")
+                                showToast("${strings.libNewPlaylist}: $name")
                             },
                             onOpenPlaylist = { playlist ->
                                 viewModel.openPlaylistDetail(playlist)
@@ -503,11 +549,11 @@ fun KorakaApp(
                             },
                             onDeletePlaylist = { id ->
                                 viewModel.deletePlaylist(id)
-                                showToast("Playlist dihapus")
+                                showToast(strings.actionDone)
                             },
                             onClearHistory = {
                                 viewModel.clearHistory()
-                                showToast("Riwayat dibersihkan")
+                                showToast(strings.actionClear)
                             },
                             onArtistClick = { artist ->
                                 viewModel.openArtistDetail(artist)
@@ -515,7 +561,7 @@ fun KorakaApp(
                             },
                             onUnfollowArtist = { artist ->
                                 viewModel.toggleFollowArtist(artist)
-                                showToast("Berhenti mengikuti ${artist.name}")
+                                showToast("${strings.actionUnfollow}: ${artist.name}")
                             },
                             onOpenStudio = { openStudio(playerState.currentTrack, null) }
                         )
@@ -722,6 +768,61 @@ fun KorakaApp(
                 }
             }
 
+            // Full-Screen Add Friend Overlay
+            AnimatedVisibility(
+                visible = showAddFriend,
+                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
+            ) {
+                AddFriendScreen(
+                    currentKorakaId = accountState.korakaId,
+                    searchResults = userSearchResults,
+                    existingFriendUids = friendUidSet,
+                    onBack = { showAddFriend = false },
+                    onSearch = viewModel::searchUsers,
+                    onAddAndChat = { profile ->
+                        showAddFriend = false
+                        viewModel.addFriendAndOpenChat(profile)
+                    }
+                )
+            }
+
+            // Full-Screen Real-Time Chat Screen
+            AnimatedVisibility(
+                visible = activeChatFriend != null,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+            ) {
+                activeChatFriend?.let { friend ->
+                    ChatConversationScreen(
+                        currentUid = accountState.user?.uid.orEmpty(),
+                        friend = friend,
+                        room = activeChatRoom,
+                        messages = activeChatMessages,
+                        currentlyPlayingTrack = playerState.currentTrack,
+                        onBack = viewModel::closeChat,
+                        onSendMessage = viewModel::sendChatMessage,
+                        onTypingChange = viewModel::setChatTyping,
+                        onPlaySharedTrack = { shared ->
+                            viewModel.playAiSuggestion(
+                                AiTrackSuggestion(
+                                    title = shared.title,
+                                    artist = shared.artist,
+                                    genre = shared.genre,
+                                    year = "",
+                                    vibeTag = "",
+                                    reason = "",
+                                    energyLevel = "",
+                                    searchQuery = "${shared.title} ${shared.artist}".trim()
+                                ),
+                                useRemix = false
+                            )
+                            showToast("${strings.actionPlay}: ${shared.title}")
+                        }
+                    )
+                }
+            }
+
             // Full-screen Now Playing Player
             AnimatedVisibility(
                 visible = showNowPlaying && playerState.currentTrack != null,
@@ -796,24 +897,28 @@ fun KorakaApp(
                 )
             }
 
-            // Real Gemini AI Music Curator Overlay
+            // Claude-style Conversational AI Music Chat Overlay
             AnimatedVisibility(
                 visible = showAiCurator,
                 enter = slideInVertically(initialOffsetY = { it / 3 }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { it / 3 }) + fadeOut()
             ) {
                 AiCuratorScreen(
-                    state = aiCuratorState,
+                    messages = aiChatMessages,
+                    isResponding = isAiResponding,
                     resolvingTrackTitle = aiResolvingTrackTitle,
-                    likedCount = likedTracks.size,
-                    historyCount = historyTracks.size,
                     onBack = { showAiCurator = false },
-                    onGenerate = viewModel::requestAiRecommendations,
-                    onPlaySuggestion = { suggestion ->
-                        viewModel.playAiSuggestion(suggestion)
-                        showToast("Mencari \"${suggestion.title}\"...")
+                    onSendMessage = viewModel::sendAiChatMessage,
+                    onNewChat = viewModel::clearAiChat,
+                    onPlaySuggestion = { suggestion, useRemix ->
+                        viewModel.playAiSuggestion(suggestion, useRemix)
+                        showToast("${strings.actionPlay}: ${suggestion.title}")
                     },
-                    onReset = viewModel::resetAiCurator
+                    onAddToPlaylist = { suggestion ->
+                        viewModel.resolveAiSuggestionForPlaylist(suggestion) { track ->
+                            pendingPlaylistTrack = track
+                        }
+                    }
                 )
             }
 
@@ -889,11 +994,11 @@ fun KorakaApp(
                 onSelectPlaylist = { playlist ->
                     viewModel.addTrackToPlaylist(playlist.id, track)
                     pendingPlaylistTrack = null
-                    showToast("Ditambahkan ke \"${playlist.name}\"")
+                    showToast("${strings.libAddToPlaylistTitle}: ${playlist.name}")
                 },
                 onCreatePlaylist = { name ->
                     viewModel.createPlaylist(name)
-                    showToast("Playlist \"$name\" dibuat")
+                    showToast("${strings.libNewPlaylist}: $name")
                 },
                 onDismiss = { pendingPlaylistTrack = null }
             )
@@ -1070,7 +1175,7 @@ private fun DraggablePillNavBar(
 private fun tabLabelFor(tab: MusicTab, strings: com.example.ui.theme.KorakaStrings): String = when (tab) {
     MusicTab.HOME -> strings.navHome
     MusicTab.SEARCH -> strings.navSearch
-    MusicTab.EXPLORE -> strings.navExplore
+    MusicTab.FRIENDS -> strings.navFriends
     MusicTab.LIBRARY -> strings.navLibrary
     MusicTab.ACCOUNT -> strings.navAccount
 }
@@ -1085,6 +1190,7 @@ private fun AddToPlaylistSheet(
     onDismiss: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val strings = LocalKorakaStrings.current
     var newName by remember { mutableStateOf("") }
 
     ModalBottomSheet(
@@ -1100,7 +1206,7 @@ private fun AddToPlaylistSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Tambah ke Playlist",
+                text = strings.libAddToPlaylistTitle,
                 style = MaterialTheme.typography.titleLarge,
                 color = cs.onSurface,
                 fontWeight = FontWeight.SemiBold
@@ -1120,7 +1226,7 @@ private fun AddToPlaylistSheet(
                 OutlinedTextField(
                     value = newName,
                     onValueChange = { newName = it },
-                    placeholder = { Text("Playlist baru…") },
+                    placeholder = { Text(strings.libNewPlaylistPlaceholder) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
@@ -1141,13 +1247,13 @@ private fun AddToPlaylistSheet(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Buat")
+                    Text(strings.actionCreate)
                 }
             }
 
             if (playlists.isEmpty()) {
                 Text(
-                    text = "Belum ada playlist. Buat satu di atas lalu ketuk untuk menambahkan lagu.",
+                    text = strings.libNoPlaylistSheetNote,
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 8.dp)
@@ -1203,7 +1309,7 @@ private fun AddToPlaylistSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${playlist.trackCount} Lagu",
+                                    text = "${playlist.trackCount} ${strings.songsUnit}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = cs.onSurfaceVariant
                                 )

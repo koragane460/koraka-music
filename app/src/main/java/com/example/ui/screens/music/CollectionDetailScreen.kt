@@ -93,6 +93,7 @@ fun CollectionDetailScreen(
     onRemoveFromPlaylist: ((Long, String) -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
+    val strings = com.example.ui.theme.LocalKorakaStrings.current
 
     Box(
         modifier = Modifier
@@ -140,8 +141,8 @@ fun CollectionDetailScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SectionHeader(
-                            title = "Highlight & Momen",
-                            subtitle = "Rilisan & lagu pilihan artis"
+                            title = strings.artistHighlights,
+                            subtitle = strings.artistTopSongs
                         )
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
@@ -197,8 +198,8 @@ fun CollectionDetailScreen(
             if (detail.isArtist && detail.tracks.isNotEmpty()) {
                 item {
                     SectionHeader(
-                        title = "Lagu Populer",
-                        subtitle = "${detail.tracks.size} lagu teratas"
+                        title = strings.artistTopSongs,
+                        subtitle = "${detail.tracks.size} ${strings.songsUnit}"
                     )
                 }
             }
@@ -257,7 +258,7 @@ fun CollectionDetailScreen(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Kembali",
+                contentDescription = strings.actionBack,
                 tint = KorakaTextPrimary
             )
         }
@@ -368,13 +369,14 @@ private fun ArtistHeroHeader(
                 )
             }
 
+            val strings = com.example.ui.theme.LocalKorakaStrings.current
             // Crisp inline stat strip
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "${formatFollowerCount(detail.fanCount)} pengikut",
+                    text = "${formatFollowerCount(detail.fanCount)} ${strings.artistFollowers}",
                     style = MaterialTheme.typography.labelLarge,
                     color = Color.White.copy(alpha = 0.92f),
                     fontWeight = FontWeight.SemiBold
@@ -382,7 +384,7 @@ private fun ArtistHeroHeader(
                 if (detail.albumCount > 0) {
                     Text("·", color = Color.White.copy(alpha = 0.45f))
                     Text(
-                        text = "${detail.albumCount} album",
+                        text = "${detail.albumCount} ${strings.albumsUnit}",
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White.copy(alpha = 0.78f)
                     )
@@ -390,7 +392,7 @@ private fun ArtistHeroHeader(
                 if (detail.tracks.isNotEmpty()) {
                     Text("·", color = Color.White.copy(alpha = 0.45f))
                     Text(
-                        text = "${detail.tracks.size} hits",
+                        text = "${detail.tracks.size} ${strings.songsUnit}",
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White.copy(alpha = 0.78f)
                     )
@@ -417,7 +419,7 @@ private fun ArtistHeroHeader(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Putar", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(strings.actionPlay, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
 
                 Surface(
@@ -448,7 +450,7 @@ private fun ArtistHeroHeader(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isFollowed) "Mengikuti" else "Ikuti",
+                            text = if (isFollowed) strings.actionFollowing else strings.actionFollow,
                             style = MaterialTheme.typography.titleSmall,
                             color = if (isFollowed) KorakaEmerald else Color.White,
                             fontWeight = FontWeight.Bold,
@@ -558,14 +560,15 @@ private fun StandardCollectionHero(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 if (detail.tracks.isNotEmpty()) {
+                    val strings = com.example.ui.theme.LocalKorakaStrings.current
                     Button(
                         onClick = onPlayAll,
-                        colors = ButtonDefaults.buttonColors(containerColor = KorakaCoral),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Putar Semua")
+                        Text(strings.actionPlayAll)
                     }
                 }
             }
@@ -645,7 +648,7 @@ private fun ArtistAlbumCard(album: MusicAlbum, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = if (album.trackCount > 0) "${album.trackCount} Lagu" else "Album",
+            text = if (album.trackCount > 0) "${album.trackCount} ${com.example.ui.theme.LocalKorakaStrings.current.songsUnit}" else "Album",
             style = MaterialTheme.typography.labelSmall,
             color = KorakaTextMuted,
             maxLines = 1
@@ -676,11 +679,10 @@ private fun ArtistAboutCard(detail: CollectionDetailState) {
     val topGenre = detail.tracks.firstOrNull { it.genre.isNotBlank() }?.genre
     val topTrack = detail.tracks.firstOrNull()?.title
     val summary = buildString {
-        append("${detail.title} memiliki ${formatFollowerCount(detail.fanCount)} ${strings.artistFollowers}")
-        if (detail.albumCount > 0) append(" dengan ${detail.albumCount} rilisan album & single")
-        if (!topGenre.isNullOrBlank()) append(" di genre $topGenre")
-        if (!topTrack.isNullOrBlank()) append(". Lagu teratas saat ini termasuk \"$topTrack\".")
-        else append(".")
+        append("${detail.title} · ${formatFollowerCount(detail.fanCount)} ${strings.artistFollowers}")
+        if (detail.albumCount > 0) append(" · ${detail.albumCount} ${strings.albumsUnit}")
+        if (!topGenre.isNullOrBlank()) append(" · $topGenre")
+        if (!topTrack.isNullOrBlank()) append(" · \"${topTrack}\"")
     }
 
     Surface(
@@ -768,7 +770,7 @@ private fun AboutStatChip(
 }
 
 private fun formatFollowerCount(n: Int): String = when {
-    n >= 1_000_000 -> String.format(Locale.US, "%.1f Jt", n / 1_000_000f)
-    n >= 1_000 -> "${n / 1_000} Rb"
+    n >= 1_000_000 -> String.format(Locale.US, "%.1fM", n / 1_000_000f)
+    n >= 1_000 -> "${n / 1_000}K"
     else -> "$n"
 }

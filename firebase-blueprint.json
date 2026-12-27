@@ -40,16 +40,121 @@
       "description": "User playback and equalizer preferences synced to Firestore.",
       "properties": {
         "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
-        "playbackSpeed": { "type": "number", "description": "Playback speed multiplier (0.75 to 1.5)." },
+        "playbackSpeed": { "type": "number", "description": "Playback speed multiplier (0.5 to 2.0)." },
         "autoPlayNext": { "type": "boolean", "description": "Automatically play next track when finished." },
         "bassBoostStrength": { "type": "number", "description": "Bass boost level from 0 to 1000." },
-        "equalizerPreset": { "type": "string", "description": "Preset name (Flat, Bass, Vocal, Night)." },
+        "equalizerPreset": { "type": "string", "description": "Preset name (Flat, Bass, Vocal, Night, Pop, Rock)." },
         "updatedAt": { "type": "timestamp", "description": "Server update timestamp." }
       },
       "required": ["userId", "playbackSpeed", "autoPlayNext", "bassBoostStrength", "equalizerPreset", "updatedAt"]
+    },
+    "KorakaCounter": {
+      "description": "Global atomic counter allocating sequential Koraka user IDs (KR-1, KR-2, ...).",
+      "properties": {
+        "nextNumber": { "type": "number", "description": "Next sequential ID integer to assign." },
+        "ownerUid": { "type": "string", "description": "UID of the verified owner account." }
+      },
+      "required": ["nextNumber", "ownerUid"]
+    },
+    "KorakaIdClaim": {
+      "description": "Immutable registry mapping KR-<n> to its Firebase Auth UID.",
+      "properties": {
+        "uid": { "type": "string", "description": "Claimant Firebase Auth UID." },
+        "korakaId": { "type": "string", "description": "Sequential Koraka ID (e.g. KR-1)." },
+        "korakaNumber": { "type": "number", "description": "Numeric sequence value." },
+        "createdAt": { "type": "timestamp", "description": "Server creation timestamp." }
+      },
+      "required": ["uid", "korakaId", "korakaNumber", "createdAt"]
+    },
+    "UserProfile": {
+      "description": "Discoverable user profile for friends, chat presence, and Koraka ID lookup.",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID." },
+        "korakaId": { "type": "string", "description": "Unique sequential Koraka ID (e.g. KR-1)." },
+        "korakaNumber": { "type": "number", "description": "Sequential integer for KR ID." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "displayNameLower": { "type": "string", "description": "Lowercase display name for prefix search." },
+        "photoUrl": { "type": "string", "description": "Profile avatar URL." },
+        "isOwner": { "type": "boolean", "description": "True only for KR-1 owner account." },
+        "isOnline": { "type": "boolean", "description": "Live presence state for chat ticks and status." },
+        "lastActiveAt": { "type": "timestamp", "description": "Last seen timestamp." },
+        "createdAt": { "type": "timestamp", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "timestamp", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "korakaId", "korakaNumber", "displayName", "displayNameLower", "isOwner", "isOnline", "lastActiveAt", "createdAt", "updatedAt"]
+    },
+    "AppUpdateConfig": {
+      "description": "Owner-managed GitHub release update configuration.",
+      "properties": {
+        "githubRepoSlug": { "type": "string", "description": "GitHub repository owner/repo slug." },
+        "autoCheckUpdates": { "type": "boolean", "description": "Whether clients automatically check GitHub Releases." },
+        "updatedByUid": { "type": "string", "description": "Owner UID who last modified this config." },
+        "updatedAt": { "type": "timestamp", "description": "Server update timestamp." }
+      },
+      "required": ["githubRepoSlug", "autoCheckUpdates", "updatedByUid", "updatedAt"]
+    },
+    "FriendLink": {
+      "description": "A user's saved friend entry linking to a 1:1 chat room.",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "friendUid": { "type": "string", "description": "Friend Firebase Auth UID." },
+        "friendKorakaId": { "type": "string", "description": "Friend Koraka ID (e.g. KR-2)." },
+        "friendName": { "type": "string", "description": "Friend display name." },
+        "friendPhotoUrl": { "type": "string", "description": "Friend avatar URL." },
+        "chatId": { "type": "string", "description": "Deterministic 1:1 chat room document ID." },
+        "createdAt": { "type": "timestamp", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "timestamp", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "friendUid", "friendKorakaId", "friendName", "chatId", "createdAt", "updatedAt"]
+    },
+    "ChatRoom": {
+      "description": "Real-time 1:1 chat room metadata, typing indicators, and latest message preview.",
+      "properties": {
+        "participantUids": { "type": "array", "description": "Sorted list of 2 participant UIDs." },
+        "typingByUid": { "type": "object", "description": "Map of UID -> boolean for live typing indicator." },
+        "lastMessage": { "type": "string", "description": "Latest message preview." },
+        "lastSenderUid": { "type": "string", "description": "UID of last message sender." },
+        "lastMessageAt": { "type": "timestamp", "description": "Timestamp of last message." },
+        "createdAt": { "type": "timestamp", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "timestamp", "description": "Server update timestamp." }
+      },
+      "required": ["participantUids", "typingByUid", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "description": "Individual chat message with WhatsApp-style delivery and read receipt timestamps.",
+      "properties": {
+        "senderUid": { "type": "string", "description": "Sender Firebase Auth UID." },
+        "recipientUid": { "type": "string", "description": "Recipient Firebase Auth UID." },
+        "participantUids": { "type": "array", "description": "Both participant UIDs." },
+        "text": { "type": "string", "description": "Message body." },
+        "sharedTrackId": { "type": "string", "description": "Optional shared track ID." },
+        "sharedTrackTitle": { "type": "string", "description": "Optional shared track title." },
+        "sharedTrackArtist": { "type": "string", "description": "Optional shared track artist." },
+        "sharedTrackArtworkUrl": { "type": "string", "description": "Optional shared track artwork URL." },
+        "createdAt": { "type": "timestamp", "description": "Sent timestamp (single grey check)." },
+        "deliveredAt": { "type": "timestamp", "description": "Delivered timestamp when recipient online (double grey check)." },
+        "readAt": { "type": "timestamp", "description": "Read timestamp when recipient opened chat (double blue check)." }
+      },
+      "required": ["senderUid", "recipientUid", "participantUids", "text", "createdAt"]
     }
   },
   "firestore": {
+    "/meta/korakaCounter": {
+      "schema": { "$ref": "#/entities/KorakaCounter" },
+      "description": "Global atomic counter allocating sequential Koraka IDs."
+    },
+    "/korakaIds/{korakaId}": {
+      "schema": { "$ref": "#/entities/KorakaIdClaim" },
+      "description": "Immutable registry mapping KR-<n> IDs to Firebase Auth UIDs."
+    },
+    "/appConfig/updates": {
+      "schema": { "$ref": "#/entities/AppUpdateConfig" },
+      "description": "Owner-locked GitHub release update repository configuration."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Discoverable Koraka profile with KR ID and live online presence."
+    },
     "/users/{userId}/likedTracks/{trackId}": {
       "schema": { "$ref": "#/entities/LikedTrack" },
       "description": "Private liked tracks belonging to the authenticated user."
@@ -61,6 +166,18 @@
     "/users/{userId}/settings/audio": {
       "schema": { "$ref": "#/entities/AudioSettings" },
       "description": "Private audio preferences belonging to the authenticated user."
+    },
+    "/users/{userId}/friends/{friendUid}": {
+      "schema": { "$ref": "#/entities/FriendLink" },
+      "description": "Authenticated user's friend list."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatRoom" },
+      "description": "Real-time 1:1 chat room shared between two participants."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time messages inside a 1:1 chat room."
     }
   }
 }

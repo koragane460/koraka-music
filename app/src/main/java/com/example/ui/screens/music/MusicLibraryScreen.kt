@@ -2,11 +2,6 @@ package com.example.ui.screens.music
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,15 +28,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Shuffle
@@ -49,7 +38,6 @@ import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,7 +60,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.model.MusicArtist
 import com.example.data.model.MusicPlaylist
@@ -82,8 +69,8 @@ import com.example.ui.components.TrackRowItem
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalKorakaStrings
 
-private enum class LibraryDrawer {
-    NONE, LIKED, PLAYLISTS, LOCAL, HISTORY, ARTISTS, STATS
+private enum class LibraryTab {
+    LIKED, PLAYLISTS, LOCAL, HISTORY, ARTISTS, STATS
 }
 
 @Composable
@@ -114,8 +101,7 @@ fun MusicLibraryScreen(
     val cs = MaterialTheme.colorScheme
     val strings = LocalKorakaStrings.current
 
-    var expandedKey by remember { mutableStateOf<String?>(null) }
-    var activeView by remember { mutableStateOf(LibraryDrawer.LIKED) }
+    var activeTab by remember { mutableStateOf(LibraryTab.LIKED) }
     var sortAlpha by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
 
@@ -124,7 +110,7 @@ fun MusicLibraryScreen(
     ) { uris ->
         if (uris.isNotEmpty()) {
             onImportLocalAudio(uris)
-            activeView = LibraryDrawer.LOCAL
+            activeTab = LibraryTab.LOCAL
         }
     }
 
@@ -138,199 +124,212 @@ fun MusicLibraryScreen(
             .background(cs.background)
             .statusBarsPadding(),
         contentPadding = PaddingValues(bottom = 176.dp, top = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Editorial Header + Compact Count Row
+        // Editorial Header
         item {
-            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                Text(
-                    text = "LIBRARY",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = JetBrainsMono,
-                        letterSpacing = 2.sp
-                    ),
-                    color = cs.primary
-                )
-                Text(
-                    text = strings.libTitle,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = cs.onBackground,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "${likedTracks.size} suka · ${playlists.size} playlist · ${followedArtists.size} artis · ${localTracks.size} lokal",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                    color = cs.onSurfaceVariant
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.libTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = cs.onBackground,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${likedTracks.size} ${strings.songsUnit} · ${playlists.size} ${strings.libPlaylists.lowercase()} · ${followedArtists.size} ${strings.libArtists.lowercase()}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                        color = cs.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = { showCreatePlaylistDialog = true },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(0.85.dp, cs.outlineVariant),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(strings.libNewPlaylist, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
             }
-            Spacer(modifier = Modifier.height(6.dp))
         }
 
-        // Wide Horizontal Expandable Action Rows (8 useful rows with sub-buttons!)
+        // Featured Liked Songs Hero Card (balanced modern card layout)
         item {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Surface(
+                color = cs.surfaceVariant,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(0.85.dp, cs.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
             ) {
-                // 1. Lagu Disukai
-                WideExpandableActionRow(
-                    icon = Icons.Rounded.Favorite,
-                    title = "Lagu Disukai",
-                    subtitle = "${likedTracks.size} lagu tersimpan",
-                    expanded = expandedKey == "liked",
-                    active = activeView == LibraryDrawer.LIKED,
-                    onToggle = {
-                        expandedKey = if (expandedKey == "liked") null else "liked"
-                        activeView = LibraryDrawer.LIKED
-                    }
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    SubActionChip("Putar Semua", Icons.Rounded.PlayArrow) {
-                        displayedLiked.firstOrNull()?.let { onPlayTrack(it, displayedLiked) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val heroCover = displayedLiked.firstOrNull()?.artworkUrl.orEmpty()
+                        Box(
+                            modifier = Modifier
+                                .size(62.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(cs.primaryContainer)
+                                .border(0.8.dp, cs.primary.copy(alpha = 0.3f), RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (heroCover.isNotBlank()) {
+                                AsyncImage(
+                                    model = heroCover,
+                                    contentDescription = strings.libLikedSongs,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = cs.primary, modifier = Modifier.size(26.dp))
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.libLikedSongs,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = cs.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${likedTracks.size} ${strings.songsUnit}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
                     }
-                    SubActionChip("Putar Acak", Icons.Rounded.Shuffle) { onShuffleFavorites() }
-                    SubActionChip(
-                        label = if (sortAlpha) "Urut: A–Z" else "Urut: Terbaru",
-                        icon = Icons.Rounded.SortByAlpha
-                    ) { sortAlpha = !sortAlpha }
-                }
 
-                // 2. Playlist Pribadi
-                WideExpandableActionRow(
-                    icon = Icons.Rounded.QueueMusic,
-                    title = "Playlist Pribadi",
-                    subtitle = "${playlists.size} koleksi buatan sendiri",
-                    expanded = expandedKey == "playlists",
-                    active = activeView == LibraryDrawer.PLAYLISTS,
-                    onToggle = {
-                        expandedKey = if (expandedKey == "playlists") null else "playlists"
-                        activeView = LibraryDrawer.PLAYLISTS
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { displayedLiked.firstOrNull()?.let { onPlayTrack(it, displayedLiked) } },
+                            enabled = displayedLiked.isNotEmpty(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = cs.primary,
+                                contentColor = cs.onPrimary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.actionPlayAll, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onShuffleFavorites,
+                            enabled = displayedLiked.isNotEmpty(),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.85.dp, cs.outlineVariant),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = cs.primary, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.actionShuffle, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
                     }
-                ) {
-                    SubActionChip("Buat Playlist Baru", Icons.Rounded.Add) { showCreatePlaylistDialog = true }
-                    SubActionChip("Lihat Semua", Icons.Rounded.ChevronRight) { activeView = LibraryDrawer.PLAYLISTS }
                 }
+            }
+        }
 
-                // 3. File Audio Perangkat
-                WideExpandableActionRow(
-                    icon = Icons.Rounded.FolderOpen,
-                    title = "File Audio HP",
-                    subtitle = "${localTracks.size} file lokal diimpor",
-                    expanded = expandedKey == "local",
-                    active = activeView == LibraryDrawer.LOCAL,
-                    onToggle = {
-                        expandedKey = if (expandedKey == "local") null else "local"
-                        activeView = LibraryDrawer.LOCAL
-                    }
-                ) {
-                    SubActionChip("Impor Audio", Icons.Rounded.Add) {
+        // Quick Tools Strip (Import, Studio, AI, Sort)
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    LibraryToolPill(Icons.Rounded.FolderOpen, strings.libImportLocal) {
                         audioPicker.launch(arrayOf("audio/*"))
                     }
-                    SubActionChip("Putar Acak", Icons.Rounded.Shuffle) {
-                        val s = localTracks.shuffled()
-                        s.firstOrNull()?.let { onPlayTrack(it, s) }
+                }
+                item {
+                    LibraryToolPill(Icons.Rounded.AutoFixHigh, strings.studioTitle) {
+                        onOpenStudio()
                     }
                 }
-
-                // 4. Riwayat Putar
-                WideExpandableActionRow(
-                    icon = Icons.Rounded.History,
-                    title = "Riwayat Putar",
-                    subtitle = "${historyTracks.size} lagu baru didengar",
-                    expanded = expandedKey == "history",
-                    active = activeView == LibraryDrawer.HISTORY,
-                    onToggle = {
-                        expandedKey = if (expandedKey == "history") null else "history"
-                        activeView = LibraryDrawer.HISTORY
+                item {
+                    LibraryToolPill(Icons.Rounded.AutoAwesome, strings.aiTitle) {
+                        onOpenAiCurator()
                     }
-                ) {
-                    SubActionChip("Putar Ulang", Icons.Rounded.PlayArrow) {
-                        historyTracks.firstOrNull()?.let { onPlayTrack(it, historyTracks) }
-                    }
-                    SubActionChip("Bersihkan", Icons.Rounded.DeleteOutline) { onClearHistory() }
                 }
-
-                // 5. Artis Diikuti
-                WideExpandableActionRow(
-                    icon = Icons.Rounded.Person,
-                    title = "Artis Diikuti",
-                    subtitle = "${followedArtists.size} profil favorit",
-                    expanded = expandedKey == "artists",
-                    active = activeView == LibraryDrawer.ARTISTS,
-                    onToggle = {
-                        expandedKey = if (expandedKey == "artists") null else "artists"
-                        activeView = LibraryDrawer.ARTISTS
+                item {
+                    LibraryToolPill(
+                        icon = Icons.Rounded.SortByAlpha,
+                        label = if (sortAlpha) strings.libSortAz else strings.libSortRecent
+                    ) {
+                        sortAlpha = !sortAlpha
                     }
-                ) {
-                    SubActionChip("Lihat Daftar", Icons.Rounded.ChevronRight) { activeView = LibraryDrawer.ARTISTS }
-                    SubActionChip("Jelajah Artis", Icons.Rounded.Add) { onExploreClick() }
-                }
-
-                // 6. Kurasi AI Gemini
-                WideExpandableActionRow(
-                    icon = Icons.Rounded.AutoAwesome,
-                    title = "Kurasi AI Gemini",
-                    subtitle = "Buat rekomendasi dari selera koleksimu",
-                    expanded = expandedKey == "ai",
-                    active = false,
-                    onToggle = {
-                        expandedKey = if (expandedKey == "ai") null else "ai"
-                    }
-                ) {
-                    SubActionChip("Buka Kurator AI", Icons.Rounded.AutoAwesome) { onOpenAiCurator() }
-                    SubActionChip("Cari Manual", Icons.Rounded.ChevronRight) { onExploreClick() }
-                }
-
-                // 7. Poster Studio
-                WideExpandableActionRow(
-                    icon = Icons.Rounded.AutoFixHigh,
-                    title = "Poster Studio",
-                    subtitle = "Tata 1–4 kartu lagu di atas foto",
-                    expanded = expandedKey == "studio",
-                    active = false,
-                    onToggle = {
-                        expandedKey = if (expandedKey == "studio") null else "studio"
-                    }
-                ) {
-                    SubActionChip("Buka Studio", Icons.Rounded.AutoFixHigh) { onOpenStudio() }
-                    SubActionChip("Dari Lagu Aktif", Icons.Rounded.PlayArrow) { onOpenStudio() }
-                }
-
-                // 8. Ringkasan Statistik
-                WideExpandableActionRow(
-                    icon = Icons.Rounded.BarChart,
-                    title = "Ringkasan Koleksi",
-                    subtitle = "Lihat distribusi musikmu",
-                    expanded = expandedKey == "stats",
-                    active = activeView == LibraryDrawer.STATS,
-                    onToggle = {
-                        expandedKey = if (expandedKey == "stats") null else "stats"
-                        activeView = LibraryDrawer.STATS
-                    }
-                ) {
-                    SubActionChip("Tampilkan", Icons.Rounded.BarChart) { activeView = LibraryDrawer.STATS }
                 }
             }
         }
 
+        // Segmented Category Filter Pills
         item {
-            Spacer(modifier = Modifier.height(6.dp))
-            HorizontalDivider(
-                color = cs.outlineVariant,
-                thickness = 0.75.dp,
-                modifier = Modifier.padding(horizontal = 16.dp)
+            val tabItems = listOf(
+                LibraryTab.LIKED to "${strings.libLiked} (${likedTracks.size})",
+                LibraryTab.PLAYLISTS to "${strings.libPlaylists} (${playlists.size})",
+                LibraryTab.LOCAL to "${strings.libLocal} (${localTracks.size})",
+                LibraryTab.HISTORY to "${strings.libHistory} (${historyTracks.size})",
+                LibraryTab.ARTISTS to "${strings.libArtists} (${followedArtists.size})",
+                LibraryTab.STATS to strings.libStats
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(tabItems) { (tab, label) ->
+                    val selected = activeTab == tab
+                    Surface(
+                        color = if (selected) cs.primary else cs.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.75.dp, if (selected) cs.primary else cs.outlineVariant),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { activeTab = tab }
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) cs.onPrimary else cs.onSurface,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        // Dynamic Content Section below the wide expandable rows
-        when (activeView) {
-            LibraryDrawer.LIKED, LibraryDrawer.NONE -> {
-                item {
-                    SectionLabel("Lagu Disukai (${displayedLiked.size})")
-                }
+        // Active Tab Content
+        when (activeTab) {
+            LibraryTab.LIKED -> {
                 if (displayedLiked.isEmpty()) {
-                    item { EmptyLibraryNote("Belum ada lagu disukai. Ketuk ikon hati pada lagu mana pun.") }
+                    item { EmptyLibraryNote(strings.libEmptyLiked) }
                 } else {
                     items(displayedLiked, key = { "lib_like_${it.id}" }) { track ->
                         TrackRowItem(
@@ -348,22 +347,19 @@ fun MusicLibraryScreen(
                 }
             }
 
-            LibraryDrawer.PLAYLISTS -> {
-                item {
-                    SectionLabel("Playlist (${playlists.size})")
-                }
+            LibraryTab.PLAYLISTS -> {
                 if (playlists.isEmpty()) {
-                    item { EmptyLibraryNote("Belum ada playlist. Buka baris Playlist Pribadi lalu pilih Buat Playlist Baru.") }
+                    item { EmptyLibraryNote(strings.libEmptyPlaylists) }
                 } else {
                     items(playlists, key = { "lib_pl_${it.id}" }) { pl ->
                         Surface(
                             color = cs.surfaceVariant,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(0.75.dp, cs.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .clickable { onOpenPlaylist(pl) }
                         ) {
                             Row(
@@ -372,8 +368,8 @@ fun MusicLibraryScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .size(50.dp)
+                                        .clip(RoundedCornerShape(10.dp))
                                         .background(cs.background),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -391,10 +387,10 @@ fun MusicLibraryScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(pl.name, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${pl.trackCount} lagu", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    Text("${pl.trackCount} ${strings.songsUnit}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                                 }
                                 IconButton(onClick = { onDeletePlaylist(pl.id) }) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus playlist", tint = cs.onSurfaceVariant)
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.actionClear, tint = cs.onSurfaceVariant)
                                 }
                             }
                         }
@@ -402,10 +398,9 @@ fun MusicLibraryScreen(
                 }
             }
 
-            LibraryDrawer.LOCAL -> {
-                item { SectionLabel("File Audio HP (${localTracks.size})") }
+            LibraryTab.LOCAL -> {
                 if (localTracks.isEmpty()) {
-                    item { EmptyLibraryNote("Belum ada file lokal. Gunakan tombol Impor Audio untuk memilih lagu dari perangkat.") }
+                    item { EmptyLibraryNote(strings.libEmptyLocal) }
                 } else {
                     items(localTracks, key = { "lib_loc_${it.id}" }) { track ->
                         TrackRowItem(
@@ -423,11 +418,22 @@ fun MusicLibraryScreen(
                 }
             }
 
-            LibraryDrawer.HISTORY -> {
-                item { SectionLabel("Riwayat Putar (${historyTracks.size})") }
+            LibraryTab.HISTORY -> {
                 if (historyTracks.isEmpty()) {
-                    item { EmptyLibraryNote("Riwayat putar masih kosong.") }
+                    item { EmptyLibraryNote(strings.libEmptyHistory) }
                 } else {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = onClearHistory) {
+                                Text(strings.actionClear, color = cs.primary)
+                            }
+                        }
+                    }
                     items(historyTracks, key = { "lib_his_${it.id}" }) { track ->
                         TrackRowItem(
                             track = track,
@@ -444,20 +450,33 @@ fun MusicLibraryScreen(
                 }
             }
 
-            LibraryDrawer.ARTISTS -> {
-                item { SectionLabel("Artis Diikuti (${followedArtists.size})") }
+            LibraryTab.ARTISTS -> {
                 if (followedArtists.isEmpty()) {
-                    item { EmptyLibraryNote("Belum ada artis yang diikuti. Buka profil artis lalu ketuk Ikuti.") }
+                    item {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            EmptyLibraryNote(strings.libEmptyArtists)
+                            OutlinedButton(
+                                onClick = onExploreClick,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text(strings.navSearch)
+                            }
+                        }
+                    }
                 } else {
                     items(followedArtists, key = { "lib_art_${it.id}" }) { artist ->
                         Surface(
                             color = cs.surfaceVariant,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(0.75.dp, cs.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .clickable { onArtistClick(artist) }
                         ) {
                             Row(
@@ -475,10 +494,10 @@ fun MusicLibraryScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(artist.name, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, fontWeight = FontWeight.SemiBold)
-                                    Text("${artist.albumCount} album", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    Text("${artist.albumCount} ${strings.albumsUnit}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                                 }
                                 TextButton(onClick = { onUnfollowArtist(artist) }) {
-                                    Text("Berhenti", color = cs.onSurfaceVariant)
+                                    Text(strings.actionUnfollow, color = cs.onSurfaceVariant)
                                 }
                             }
                         }
@@ -486,19 +505,17 @@ fun MusicLibraryScreen(
                 }
             }
 
-            LibraryDrawer.STATS -> {
+            LibraryTab.STATS -> {
                 item {
-                    SectionLabel("Statistik Koleksi")
-                    Spacer(modifier = Modifier.height(6.dp))
                     Column(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        StatLine("Total Lagu Disukai", "${likedTracks.size}")
-                        StatLine("Total Playlist", "${playlists.size}")
-                        StatLine("Artis Diikuti", "${followedArtists.size}")
-                        StatLine("Riwayat Diputar", "${historyTracks.size}")
-                        StatLine("Audio Lokal", "${localTracks.size}")
+                        StatLine(strings.libLikedSongs, "${likedTracks.size}")
+                        StatLine(strings.libPlaylists, "${playlists.size}")
+                        StatLine(strings.libArtists, "${followedArtists.size}")
+                        StatLine(strings.libHistory, "${historyTracks.size}")
+                        StatLine(strings.libLocal, "${localTracks.size}")
                     }
                 }
             }
@@ -517,142 +534,39 @@ fun MusicLibraryScreen(
 }
 
 @Composable
-private fun WideExpandableActionRow(
+private fun LibraryToolPill(
     icon: ImageVector,
-    title: String,
-    subtitle: String,
-    expanded: Boolean,
-    active: Boolean,
-    onToggle: () -> Unit,
-    subActions: @Composable () -> Unit
-) {
-    val cs = MaterialTheme.colorScheme
-    Surface(
-        color = if (active) cs.primaryContainer.copy(alpha = 0.45f) else cs.surfaceVariant,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(
-            width = if (active || expanded) 1.dp else 0.75.dp,
-            color = if (active || expanded) cs.primary.copy(alpha = 0.45f) else cs.outlineVariant
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggle)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(cs.background)
-                        .border(0.7.dp, cs.outlineVariant, RoundedCornerShape(9.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (active || expanded) cs.primary else cs.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = cs.onSurface,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "Tutup opsi" else "Lihat opsi",
-                    tint = cs.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                Column {
-                    HorizontalDivider(color = cs.outlineVariant, thickness = 0.65.dp)
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                subActions()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SubActionChip(
     label: String,
-    icon: ImageVector,
     onClick: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    OutlinedButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(0.8.dp, cs.outlineVariant),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        modifier = Modifier.height(40.dp)
+    Surface(
+        color = cs.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(0.75.dp, cs.outlineVariant),
+        modifier = Modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
     ) {
-        Icon(icon, contentDescription = null, tint = cs.primary, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = cs.onSurface,
-            maxLines = 1
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = cs.primary, modifier = Modifier.size(17.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = cs.onSurface, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
     }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onBackground,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-    )
 }
 
 @Composable
 private fun EmptyLibraryNote(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
     )
 }
 
@@ -661,12 +575,12 @@ private fun StatLine(label: String, value: String) {
     val cs = MaterialTheme.colorScheme
     Surface(
         color = cs.surfaceVariant,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         border = BorderStroke(0.75.dp, cs.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -687,26 +601,27 @@ private fun CreatePlaylistDialog(
     onDismiss: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val strings = LocalKorakaStrings.current
     var name by remember { mutableStateOf("") }
     var desc by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = cs.surface,
-        title = { Text("Playlist Baru", fontWeight = FontWeight.SemiBold) },
+        title = { Text(strings.libNewPlaylist, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nama playlist") },
+                    label = { Text(strings.libPlaylistNameHint) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = desc,
                     onValueChange = { desc = it },
-                    label = { Text("Deskripsi (opsional)") },
+                    label = { Text(strings.libPlaylistDescHint) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -722,11 +637,11 @@ private fun CreatePlaylistDialog(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.testTag("create_playlist_confirm_btn")
             ) {
-                Text("Simpan")
+                Text(strings.actionSave)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
+            TextButton(onClick = onDismiss) { Text(strings.actionCancel) }
         }
     )
 }

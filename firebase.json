@@ -4,5 +4,14 @@
       "database": "ai-studio-android-korakaan-2f03d371-0e5a-42e6-94af-569ea48a4bc0",
       "rules": "firestore.rules"
     }
-  ]
+  ],
+  "emulators": {
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8085
+    },
+    "ui": {
+      "enabled": false
+    }
+  }
 }

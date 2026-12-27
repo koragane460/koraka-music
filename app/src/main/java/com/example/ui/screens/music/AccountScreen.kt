@@ -71,7 +71,9 @@ import com.example.ui.viewmodel.AccountUiState
 
 import androidx.compose.material.icons.rounded.SystemUpdate
 import com.example.BuildConfig
+import com.example.ui.screens.social.KorakaIdBadge
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LocalKorakaStrings
 import com.example.ui.viewmodel.GitHubUpdateUiState
 
 private enum class SettingsPage {
@@ -117,7 +119,7 @@ fun AccountScreen(
         SettingsPage.CATALOG -> strings.settingsCatalog
         SettingsPage.TIMER -> strings.settingsTimer
         SettingsPage.STORAGE -> strings.settingsStorage
-        SettingsPage.UPDATES -> "Pembaruan GitHub"
+        SettingsPage.UPDATES -> strings.settingsUpdates
         SettingsPage.ABOUT -> strings.settingsAbout
     }
 
@@ -236,11 +238,28 @@ fun AccountScreen(
                     actions = actions
                 )
 
-                SettingsPage.UPDATES -> UpdatesGitHubSubPage(
-                    audioSettings = audioSettings,
-                    updateState = updateState,
-                    actions = actions
-                )
+                SettingsPage.UPDATES -> {
+                    if (accountState.isOwner) {
+                        UpdatesGitHubSubPage(
+                            audioSettings = audioSettings,
+                            updateState = updateState,
+                            actions = actions
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = strings.settingsUpdatesOwnerLocked,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
 
                 SettingsPage.ABOUT -> AboutHelpSubPage()
             }
@@ -259,12 +278,13 @@ private fun SettingsMainHub(
     onOpenPage: (SettingsPage) -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val strings = LocalKorakaStrings.current
     val user = accountState.user
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 152.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Clean editorial profile card (no sweep gradient, no neon)
+        // Clean editorial profile card with Koraka ID badge
         item {
             Surface(
                 color = cs.surfaceVariant,
@@ -293,7 +313,7 @@ private fun SettingsMainHub(
                         if (user?.photoUrl != null) {
                             AsyncImage(
                                 model = user.photoUrl,
-                                contentDescription = user.displayName ?: "Foto profil",
+                                contentDescription = user.displayName ?: strings.settingsAccount,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -308,16 +328,28 @@ private fun SettingsMainHub(
                     }
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = user?.displayName ?: strings.settingsProfileSignIn,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = cs.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (accountState.korakaId.isNotBlank()) {
+                                KorakaIdBadge(
+                                    korakaId = accountState.korakaId,
+                                    isOwner = accountState.isOwner
+                                )
+                            }
+                        }
                         Text(
-                            text = user?.displayName ?: "Masuk ke Akun Google",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = cs.onSurface,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = user?.email ?: "Sinkronisasi favorit, playlist & setelan cloud",
+                            text = user?.email ?: strings.settingsProfileSignInSub,
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
@@ -329,15 +361,14 @@ private fun SettingsMainHub(
             }
         }
 
-        // Group 1: Akun & Audio
+        // Group 1: Account & Audio
         item {
-            val strings = com.example.ui.theme.LocalKorakaStrings.current
             SettingsGroupCard {
                 SettingsNavRow(
                     icon = Icons.Rounded.ManageAccounts,
                     badgeColor = cs.primary,
                     title = strings.settingsAccount,
-                    subtitle = if (user != null) "Terhubung · ${accountState.lastSyncLabel}" else "Belum masuk",
+                    subtitle = if (user != null) "${strings.settingsConnected} · ${accountState.korakaId.ifBlank { accountState.lastSyncLabel }}" else strings.settingsNotSignedIn,
                     onClick = { onOpenPage(SettingsPage.ACCOUNT) },
                     testTag = "settings_row_account"
                 )
@@ -355,7 +386,7 @@ private fun SettingsMainHub(
                     icon = Icons.Rounded.Lyrics,
                     badgeColor = Color(0xFF6B5E4C),
                     title = strings.settingsLyrics,
-                    subtitle = "Sapuan ${if (audioSettings.lyricSweepEffect) "Aktif" else "Mati"} · Terjemahan ${if (audioSettings.showLyricTranslation) audioSettings.lyricTranslationLang else "Mati"}",
+                    subtitle = "${audioSettings.lyricTranslationLang} · ${audioSettings.lyricsFontScale}",
                     onClick = { onOpenPage(SettingsPage.LYRICS) },
                     testTag = "settings_row_lyrics"
                 )
@@ -396,14 +427,14 @@ private fun SettingsMainHub(
             }
         }
 
-        // Group 3: Sistem, Pembaruan GitHub & Bantuan
+        // Group 3: System, Owner-only GitHub Updates & About
         item {
             SettingsGroupCard {
                 SettingsNavRow(
                     icon = Icons.Rounded.Bedtime,
                     badgeColor = Color(0xFF6B5E4C),
-                    title = "Timer & Umpan Balik",
-                    subtitle = sleepTimerMinutes?.let { "Timer aktif: $it menit" } ?: "Getar ${if (audioSettings.hapticFeedbackEnabled) "Aktif" else "Mati"}",
+                    title = strings.settingsTimer,
+                    subtitle = sleepTimerMinutes?.let { "$it min" } ?: strings.playerSleepOff,
                     onClick = { onOpenPage(SettingsPage.TIMER) },
                     testTag = "settings_row_timer"
                 )
@@ -411,26 +442,28 @@ private fun SettingsMainHub(
                 SettingsNavRow(
                     icon = Icons.Rounded.Storage,
                     badgeColor = Color(0xFF526273),
-                    title = "Penyimpanan & Privasi",
-                    subtitle = "$likedCount suka · $playlistCount playlist · $historyCount riwayat",
+                    title = strings.settingsStorage,
+                    subtitle = "$likedCount ${strings.libLiked.lowercase()} · $playlistCount ${strings.libPlaylists.lowercase()} · $historyCount ${strings.libHistory.lowercase()}",
                     onClick = { onOpenPage(SettingsPage.STORAGE) },
                     testTag = "settings_row_storage"
                 )
-                GroupDivider()
-                SettingsNavRow(
-                    icon = Icons.Rounded.SystemUpdate,
-                    badgeColor = cs.primary,
-                    title = "Pembaruan GitHub",
-                    subtitle = audioSettings.githubRepoSlug.ifBlank { "Atur repositori owner/repo untuk cek rilis" },
-                    onClick = { onOpenPage(SettingsPage.UPDATES) },
-                    testTag = "settings_row_updates"
-                )
+                if (accountState.isOwner) {
+                    GroupDivider()
+                    SettingsNavRow(
+                        icon = Icons.Rounded.SystemUpdate,
+                        badgeColor = cs.primary,
+                        title = strings.settingsUpdates,
+                        subtitle = audioSettings.githubRepoSlug.ifBlank { strings.settingsUpdatesSub },
+                        onClick = { onOpenPage(SettingsPage.UPDATES) },
+                        testTag = "settings_row_updates"
+                    )
+                }
                 GroupDivider()
                 SettingsNavRow(
                     icon = Icons.Rounded.Info,
                     badgeColor = Color(0xFF64748B),
-                    title = "Tentang & Bantuan",
-                    subtitle = "Koraka v${BuildConfig.VERSION_NAME} · Sumber Katalog & Lisensi",
+                    title = strings.settingsAbout,
+                    subtitle = "Koraka v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                     onClick = { onOpenPage(SettingsPage.ABOUT) },
                     testTag = "settings_row_about"
                 )

@@ -69,8 +69,24 @@ import com.example.ui.viewmodel.MusicHomeUiState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.util.Calendar
 
+private data class HomeGenreTile(
+    val code: String,
+    val title: String,
+    val query: String,
+    val accent: Color
+)
+
+private val homeGenreTiles = listOf(
+    HomeGenreTile("01", "Pop", "Pop", Color(0xFF4F6B5D)),
+    HomeGenreTile("02", "Indie", "Indie", Color(0xFF526273)),
+    HomeGenreTile("03", "Lo-Fi", "Lo-Fi", Color(0xFF6B5E4C)),
+    HomeGenreTile("04", "Jazz", "Jazz", Color(0xFF5B5568)),
+    HomeGenreTile("05", "R&B", "RnB", Color(0xFF6B4F4F)),
+    HomeGenreTile("06", "Electronic", "Electronic", Color(0xFF485A6B))
+)
+
 private val homeMoodOptions = listOf(
-    "Pop Indonesia", "Lo-Fi", "Indie", "Jazz", "Akustik", "R&B", "Rock", "Classical", "K-Pop", "Electronic"
+    "Pop", "Lo-Fi", "Indie", "Jazz", "Acoustic", "R&B", "Rock", "Classical", "K-Pop", "Electronic"
 )
 
 @Composable
@@ -139,14 +155,6 @@ fun MusicHomeScreen(
     val spotlightTracks = remember(uiState.regionalChart, uiState.fullAudioTracks) {
         (uiState.regionalChart.take(4) + uiState.fullAudioTracks.take(4)).distinctBy { it.id }.take(6)
     }
-    val quickMixes = remember(uiState.regionalChart, uiState.globalChart, history) {
-        listOf(
-            Triple("Fokus Malam", "Lo-Fi & ambient tenang", "Lo-Fi"),
-            Triple("Pilihan Pop", "Rilisan populer saat ini", "Pop"),
-            Triple("Indie Lokal", "Alternatif & akustik hangat", "Indie Indonesia"),
-            Triple("Jazz & Kopi", "Instrumen halus sepanjang hari", "Jazz")
-        )
-    }
 
     LazyColumn(
         state = listState,
@@ -155,9 +163,9 @@ fun MusicHomeScreen(
             .background(cs.background)
             .statusBarsPadding(),
         contentPadding = PaddingValues(bottom = 176.dp, top = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Editorial Masthead
+        // Clean Masthead
         item {
             Row(
                 modifier = Modifier
@@ -206,7 +214,7 @@ fun MusicHomeScreen(
                         Icon(Icons.Rounded.Search, contentDescription = strings.navSearch, tint = cs.onBackground)
                     }
                     IconButton(onClick = onRefresh, modifier = Modifier.testTag("home_refresh_btn")) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Segarkan", tint = cs.onSurfaceVariant)
+                        Icon(Icons.Rounded.Refresh, contentDescription = strings.actionRefresh, tint = cs.onSurfaceVariant)
                     }
                     if (showHomeAvatar && !userPhotoUrl.isNullOrBlank()) {
                         Box(
@@ -217,7 +225,7 @@ fun MusicHomeScreen(
                         ) {
                             AsyncImage(
                                 model = userPhotoUrl,
-                                contentDescription = "Akun",
+                                contentDescription = strings.settingsAccount,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(32.dp)
@@ -236,7 +244,7 @@ fun MusicHomeScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(220.dp),
+                        .height(200.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator(color = cs.primary, strokeWidth = 2.dp)
@@ -248,7 +256,84 @@ fun MusicHomeScreen(
             }
         }
 
-        // AI Curator Editorial Entry Card
+        // Prominent Browse Genres Box Grid near Top (balanced editorial layout)
+        item {
+            SectionHeader(
+                title = strings.homeGenreTitle,
+                subtitle = strings.homeGenreSub
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                homeGenreTiles.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { genre ->
+                            Surface(
+                                color = cs.surfaceVariant,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(0.75.dp, cs.outlineVariant),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        onOpenGenre(genre.title, strings.homeGenreSub, genre.query)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(4.dp)
+                                            .height(32.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(genre.accent)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = genre.code,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                                            color = cs.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = genre.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = cs.onSurface,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(cs.primary.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = strings.actionPlay,
+                                            tint = cs.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // AI Music Assistant Entry Card
         item {
             Surface(
                 color = cs.surfaceVariant,
@@ -285,13 +370,13 @@ fun MusicHomeScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Kurasi AI Personal",
+                            text = strings.homeAiTitle,
                             style = MaterialTheme.typography.titleSmall,
                             color = cs.onSurface,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Rekomendasi 7 lagu sesuai suasana & riwayatmu",
+                            text = strings.homeAiSub,
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
@@ -307,77 +392,12 @@ fun MusicHomeScreen(
             }
         }
 
-        // Clean 2x2 Quick Mix Bento Grid (calm tonal surfaces, zero loud reds)
-        item {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                quickMixes.chunked(2).forEach { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        pair.forEach { (title, sub, query) ->
-                            Surface(
-                                color = cs.surfaceVariant,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(0.75.dp, cs.outlineVariant),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onOpenGenre(title, sub, query) }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = cs.onSurface,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = sub,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = cs.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(cs.primary.copy(alpha = 0.14f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PlayArrow,
-                                            contentDescription = null,
-                                            tint = cs.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         // Featured Spotlight Editorial Carousel
         if (spotlightTracks.isNotEmpty()) {
             item {
                 SectionHeader(
-                    title = "Sorotan",
-                    subtitle = "Pilihan rilisan yang sedang menonjol"
+                    title = strings.homeSpotlight,
+                    subtitle = strings.homeSpotlightSub
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 LazyRow(
@@ -446,7 +466,7 @@ fun MusicHomeScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = "Putar",
+                                        contentDescription = strings.actionPlay,
                                         tint = cs.onPrimary,
                                         modifier = Modifier.size(21.dp)
                                     )
@@ -479,12 +499,12 @@ fun MusicHomeScreen(
             }
         }
 
-        // Popular Shelf
+        // Popular Full Audio Shelf
         if (uiState.fullAudioTracks.isNotEmpty()) {
             item {
                 SectionHeader(
                     title = strings.homePopular,
-                    subtitle = "Lagu audio penuh siap diputar"
+                    subtitle = strings.homeFullAudioSub
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 LazyRow(
@@ -507,8 +527,8 @@ fun MusicHomeScreen(
         if (uiState.regionalChart.isNotEmpty()) {
             item {
                 SectionHeader(
-                    title = "${strings.homeRegional} $regionLabel",
-                    actionText = "Putar",
+                    title = "${strings.homeRegional} · $regionLabel",
+                    actionText = strings.actionPlay,
                     onActionClick = {
                         uiState.regionalChart.firstOrNull()?.let { onPlayTrack(it, uiState.regionalChart) }
                     }
@@ -616,7 +636,7 @@ fun MusicHomeScreen(
             item {
                 SectionHeader(
                     title = strings.homeGlobal,
-                    subtitle = "10 besar teratas saat ini"
+                    subtitle = strings.homeTopTenSub
                 )
             }
             itemsIndexed(uiState.globalChart.take(10), key = { _, t -> "glob_${t.id}" }) { idx, track ->

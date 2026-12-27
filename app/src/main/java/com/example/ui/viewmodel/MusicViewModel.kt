@@ -30,13 +30,19 @@ import com.example.data.model.RepeatMode
 import com.example.data.model.SearchFilter
 import com.example.data.model.TrackLyrics
 import com.example.data.model.UiState
+import com.example.data.remote.AiChatTurnInput
 import com.example.data.remote.AiMusicRecommendationService
 import com.example.data.remote.AiRecommendationResult
 import com.example.data.remote.AiTrackSuggestion
 import com.example.data.remote.GitHubReleaseInfo
 import com.example.data.remote.GitHubUpdateChecker
+import com.example.data.repository.ChatMessageItem
+import com.example.data.repository.ChatRoomState
 import com.example.data.repository.CloudSyncRepository
+import com.example.data.repository.FriendListItem
+import com.example.data.repository.KorakaUserProfile
 import com.example.data.repository.MusicRepository
+import com.example.data.repository.SocialChatRepository
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.signInWithGoogleInteractive
 import com.example.ui.auth.signOutGoogle
@@ -44,6 +50,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +60,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -86,10 +94,21 @@ data class CollectionDetailState(
 
 data class AccountUiState(
     val user: FirebaseUser? = null,
+    val korakaId: String = "",
+    val korakaNumber: Int = 0,
+    val isOwner: Boolean = false,
     val isAuthLoading: Boolean = false,
     val isSyncing: Boolean = false,
-    val lastSyncLabel: String = "Belum pernah disinkronkan",
+    val lastSyncLabel: String = "",
     val syncMessage: String? = null,
+    val isError: Boolean = false
+)
+
+data class AiChatMessageItem(
+    val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val suggestions: List<AiTrackSuggestion> = emptyList(),
     val isError: Boolean = false
 )
 
@@ -124,6 +143,7 @@ class MusicViewModel(
     private val repository: MusicRepository,
     private val audioSettingsRepository: AudioSettingsRepository,
     private val cloudSyncRepository: CloudSyncRepository,
+    private val socialChatRepository: SocialChatRepository,
     private val aiMusicService: AiMusicRecommendationService,
     private val gitHubUpdateChecker: GitHubUpdateChecker
 ) : AndroidViewModel(application) {
@@ -211,12 +231,37 @@ class MusicViewModel(
     private val _collectionDetail = MutableStateFlow(CollectionDetailState())
     val collectionDetail: StateFlow<CollectionDetailState> = _collectionDetail.asStateFlow()
 
-    // AI Curator (Firebase AI Logic Gemini)
+    // AI Curator & Chat (Firebase AI Logic Gemini)
     private val _aiCuratorState = MutableStateFlow<AiCuratorUiState>(AiCuratorUiState.Idle)
     val aiCuratorState: StateFlow<AiCuratorUiState> = _aiCuratorState.asStateFlow()
 
+    private val _aiChatMessages = MutableStateFlow<List<AiChatMessageItem>>(emptyList())
+    val aiChatMessages: StateFlow<List<AiChatMessageItem>> = _aiChatMessages.asStateFlow()
+
+    private val _isAiResponding = MutableStateFlow(false)
+    val isAiResponding: StateFlow<Boolean> = _isAiResponding.asStateFlow()
+
     private val _aiResolvingTrackTitle = MutableStateFlow<String?>(null)
     val aiResolvingTrackTitle: StateFlow<String?> = _aiResolvingTrackTitle.asStateFlow()
+
+    // Social Friends & Real-Time Chat
+    private val _friendsList = MutableStateFlow<List<FriendListItem>>(emptyList())
+    val friendsList: StateFlow<List<FriendListItem>> = _friendsList.asStateFlow()
+
+    private val _userSearchResults = MutableStateFlow<UiState<List<KorakaUserProfile>>>(UiState.Success(emptyList()))
+    val userSearchResults: StateFlow<UiState<List<KorakaUserProfile>>> = _userSearchResults.asStateFlow()
+
+    private val _activeChatFriend = MutableStateFlow<FriendListItem?>(null)
+    val activeChatFriend: StateFlow<FriendListItem?> = _activeChatFriend.asStateFlow()
+
+    private val _activeChatRoom = MutableStateFlow<ChatRoomState?>(null)
+    val activeChatRoom: StateFlow<ChatRoomState?> = _activeChatRoom.asStateFlow()
+
+    private val _activeChatMessages = MutableStateFlow<List<ChatMessageItem>>(emptyList())
+    val activeChatMessages: StateFlow<List<ChatMessageItem>> = _activeChatMessages.asStateFlow()
+
+    private val _socialNotice = MutableStateFlow<String?>(null)
+    val socialNotice: StateFlow<String?> = _socialNotice.asStateFlow()
 
     // Interactive Genre Detail
     private val _genreDetailState = MutableStateFlow(GenreDetailState())
@@ -234,6 +279,13 @@ class MusicViewModel(
     private var translateJob: Job? = null
     private var aiJob: Job? = null
     private var genreJob: Job? = null
+    private var profileJob: Job? = null
+    private var friendsJob: Job? = null
+    private var appConfigJob: Job? = null
+    private var chatRoomJob: Job? = null
+    private var chatMessagesJob: Job? = null
+    private var peerProfileJob: Job? = null
+    private var userSearchJob: Job? = null
     private var lastLyricTickMs: Long = 0L
 
     init {
@@ -241,6 +293,9 @@ class MusicViewModel(
         observeAudioSettings()
         startProgressTicker()
         loadHomeFeed()
+        Firebase.auth.currentUser?.uid?.let { uid ->
+            startSocialObservers(uid)
+        }
     }
 
     @OptIn(UnstableApi::class)
@@ -562,6 +617,63 @@ class MusicViewModel(
         }
     }
 
+    private fun startSocialObservers(uid: String) {
+        profileJob?.cancel()
+        friendsJob?.cancel()
+        appConfigJob?.cancel()
+
+        viewModelScope.launch {
+            socialChatRepository.ensureCurrentUserProfile().onSuccess { profile ->
+                _accountState.update {
+                    it.copy(
+                        korakaId = profile.korakaId,
+                        korakaNumber = profile.korakaNumber,
+                        isOwner = profile.isOwner
+                    )
+                }
+            }
+            socialChatRepository.markIncomingChatsDelivered(uid)
+        }
+
+        profileJob = viewModelScope.launch {
+            socialChatRepository.observeCurrentUserProfile(uid).collect { profile ->
+                if (profile != null) {
+                    _accountState.update {
+                        it.copy(
+                            korakaId = profile.korakaId,
+                            korakaNumber = profile.korakaNumber,
+                            isOwner = profile.isOwner
+                        )
+                    }
+                }
+            }
+        }
+
+        friendsJob = viewModelScope.launch {
+            socialChatRepository.observeFriendsAndChats(uid).collect { list ->
+                _friendsList.value = list
+                val activeUid = _activeChatFriend.value?.friendUid
+                if (activeUid != null) {
+                    val refreshed = list.firstOrNull { it.friendUid == activeUid }
+                    if (refreshed != null) {
+                        _activeChatFriend.value = refreshed
+                    }
+                }
+            }
+        }
+
+        appConfigJob = viewModelScope.launch {
+            socialChatRepository.observeAppUpdateConfig().collect { cfg ->
+                if (cfg != null) {
+                    if (cfg.githubRepoSlug.isNotBlank()) {
+                        audioSettingsRepository.setGithubRepoSlug(cfg.githubRepoSlug)
+                    }
+                    audioSettingsRepository.setAutoCheckUpdates(cfg.autoCheckUpdates)
+                }
+            }
+        }
+    }
+
     // Account & Cloud Sync Actions
     fun runSilentSignIn(context: Context) {
         if (_accountState.value.user != null) return
@@ -569,6 +681,7 @@ class MusicViewModel(
             val user = attemptAutoSignIn(context)
             if (user != null) {
                 _accountState.update { it.copy(user = user) }
+                startSocialObservers(user.uid)
                 syncWithCloud()
             }
         }
@@ -583,17 +696,18 @@ class MusicViewModel(
                         it.copy(
                             user = user,
                             isAuthLoading = false,
-                            syncMessage = "Masuk sebagai ${user.displayName ?: user.email}",
+                            syncMessage = user.displayName ?: user.email,
                             isError = false
                         )
                     }
+                    startSocialObservers(user.uid)
                     syncWithCloud()
                 },
                 onFailure = { err ->
                     _accountState.update {
                         it.copy(
                             isAuthLoading = false,
-                            syncMessage = err.message ?: "Gagal masuk dengan Google.",
+                            syncMessage = err.message ?: "Google Sign-In failed.",
                             isError = true
                         )
                     }
@@ -604,13 +718,208 @@ class MusicViewModel(
 
     fun signOut(context: Context) {
         viewModelScope.launch {
+            profileJob?.cancel()
+            friendsJob?.cancel()
+            appConfigJob?.cancel()
+            chatRoomJob?.cancel()
+            chatMessagesJob?.cancel()
+            peerProfileJob?.cancel()
+            userSearchJob?.cancel()
+
+            withContext(NonCancellable) {
+                _activeChatFriend.value?.let {
+                    socialChatRepository.setTyping(it.chatId, false)
+                }
+                socialChatRepository.setPresenceOnline(false)
+            }
+
             signOutGoogle(context)
+            _friendsList.value = emptyList()
+            _userSearchResults.value = UiState.Success(emptyList())
+            _activeChatFriend.value = null
+            _activeChatRoom.value = null
+            _activeChatMessages.value = emptyList()
             _accountState.update {
-                AccountUiState(
-                    user = null,
-                    syncMessage = "Berhasil keluar dari akun Google."
+                AccountUiState(user = null)
+            }
+        }
+    }
+
+    fun setPresenceOnline(online: Boolean) {
+        val uid = Firebase.auth.currentUser?.uid ?: return
+        viewModelScope.launch {
+            socialChatRepository.setPresenceOnline(online)
+            if (online) {
+                socialChatRepository.markIncomingChatsDelivered(uid)
+            }
+        }
+    }
+
+    fun searchUsers(query: String) {
+        val trimmed = query.trim()
+        userSearchJob?.cancel()
+        if (trimmed.isBlank()) {
+            _userSearchResults.value = UiState.Success(emptyList())
+            return
+        }
+        userSearchJob = viewModelScope.launch {
+            delay(280)
+            _userSearchResults.value = UiState.Loading
+            _userSearchResults.value = socialChatRepository.searchUsersByIdOrName(trimmed).fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { e -> UiState.Error(e.message ?: "Failed to search users.") }
+            )
+        }
+    }
+
+    fun addFriendAndOpenChat(profile: KorakaUserProfile) {
+        viewModelScope.launch {
+            socialChatRepository.addFriend(profile).fold(
+                onSuccess = { chatId ->
+                    val item = FriendListItem(
+                        friendUid = profile.userId,
+                        friendKorakaId = profile.korakaId,
+                        friendName = profile.displayName,
+                        friendPhotoUrl = profile.photoUrl,
+                        chatId = chatId,
+                        isOnline = profile.isOnline,
+                        lastActiveAtMs = profile.lastActiveAtMs,
+                        isAddedFriend = true
+                    )
+                    openChat(item)
+                },
+                onFailure = { err ->
+                    _socialNotice.value = err.message ?: "Failed adding friend."
+                }
+            )
+        }
+    }
+
+    fun removeFriend(friendUid: String) {
+        viewModelScope.launch {
+            socialChatRepository.removeFriend(friendUid).fold(
+                onSuccess = {
+                    if (_activeChatFriend.value?.friendUid == friendUid) {
+                        closeChat()
+                    }
+                },
+                onFailure = { err ->
+                    _socialNotice.value = err.message ?: "Failed removing friend."
+                }
+            )
+        }
+    }
+
+    fun openChat(friend: FriendListItem) {
+        val uid = Firebase.auth.currentUser?.uid ?: return
+        _activeChatFriend.value = friend
+        chatRoomJob?.cancel()
+        chatMessagesJob?.cancel()
+        peerProfileJob?.cancel()
+
+        chatRoomJob = viewModelScope.launch {
+            socialChatRepository.observeChatRoom(friend.chatId).collect { room ->
+                _activeChatRoom.value = room
+            }
+        }
+        chatMessagesJob = viewModelScope.launch {
+            socialChatRepository.observeMessages(friend.chatId, uid).collect { msgs ->
+                _activeChatMessages.value = msgs
+            }
+        }
+        peerProfileJob = viewModelScope.launch {
+            socialChatRepository.observeUserProfile(friend.friendUid).collect { peer ->
+                if (peer != null) {
+                    _activeChatFriend.update { curr ->
+                        curr?.takeIf { it.friendUid == peer.userId }?.copy(
+                            friendKorakaId = peer.korakaId,
+                            friendName = peer.displayName,
+                            friendPhotoUrl = peer.photoUrl,
+                            isOnline = peer.isOnline,
+                            lastActiveAtMs = peer.lastActiveAtMs
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun closeChat() {
+        val currentRoomId = _activeChatFriend.value?.chatId
+        chatRoomJob?.cancel()
+        chatMessagesJob?.cancel()
+        peerProfileJob?.cancel()
+        _activeChatFriend.value = null
+        _activeChatRoom.value = null
+        _activeChatMessages.value = emptyList()
+        if (!currentRoomId.isNullOrBlank()) {
+            viewModelScope.launch(NonCancellable) {
+                socialChatRepository.setTyping(currentRoomId, false)
+            }
+        }
+    }
+
+    fun sendChatMessage(text: String, sharedTrack: MusicTrack? = null) {
+        val friend = _activeChatFriend.value ?: return
+        val clean = text.trim()
+        if (clean.isBlank() && sharedTrack == null) return
+        val body = clean.ifBlank {
+            "${sharedTrack?.title.orEmpty()} - ${sharedTrack?.artist.orEmpty()}"
+        }
+        viewModelScope.launch {
+            socialChatRepository.sendMessage(
+                chatId = friend.chatId,
+                recipientUid = friend.friendUid,
+                text = body,
+                sharedTrack = sharedTrack
+            ).onFailure { err ->
+                _socialNotice.value = err.message ?: "Message failed to send."
+            }
+        }
+    }
+
+    fun setChatTyping(isTyping: Boolean) {
+        val chatId = _activeChatFriend.value?.chatId ?: return
+        viewModelScope.launch {
+            socialChatRepository.setTyping(chatId, isTyping)
+        }
+    }
+
+    fun clearSocialNotice() {
+        _socialNotice.value = null
+    }
+
+    fun saveOwnerGithubConfig(repoSlug: String, autoCheck: Boolean) {
+        if (!_accountState.value.isOwner) {
+            _updateState.update {
+                it.copy(
+                    statusMessage = "Only verified owner KR-1 can manage GitHub updates.",
+                    isError = true
                 )
             }
+            return
+        }
+        viewModelScope.launch {
+            audioSettingsRepository.setGithubRepoSlug(repoSlug)
+            audioSettingsRepository.setAutoCheckUpdates(autoCheck)
+            socialChatRepository.saveAppUpdateConfig(repoSlug, autoCheck).fold(
+                onSuccess = {
+                    _updateState.update {
+                        it.copy(
+                            statusMessage = "GitHub release configuration saved.",
+                            isError = false
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _updateState.update {
+                        it.copy(
+                            statusMessage = err.message ?: "Failed saving update config.",
+                            isError = true
+                        )
+                    }
+                }
+            )
         }
     }
 
@@ -618,7 +927,7 @@ class MusicViewModel(
         val currentUser = Firebase.auth.currentUser
         if (currentUser == null) {
             _accountState.update {
-                it.copy(syncMessage = "Masuk dengan Google terlebih dahulu untuk sinkronisasi.", isError = true)
+                it.copy(syncMessage = "Sign in with Google first to sync.", isError = true)
             }
             return
         }
@@ -861,7 +1170,70 @@ class MusicViewModel(
         viewModelScope.launch { audioSettingsRepository.setAutoCheckUpdates(enabled) }
     }
 
-    // AI Music Curator (Real Gemini via Firebase AI Logic)
+    // AI Music Chat Assistant (Real Gemini via Firebase AI Logic)
+    fun sendAiChatMessage(prompt: String) {
+        val trimmed = prompt.trim()
+        if (trimmed.isBlank() || _isAiResponding.value) return
+
+        val userItem = AiChatMessageItem(
+            id = "u_${System.currentTimeMillis()}",
+            isUser = true,
+            text = trimmed
+        )
+        val priorHistory = _aiChatMessages.value.map {
+            AiChatTurnInput(isUser = it.isUser, text = it.text)
+        }
+        _aiChatMessages.update { it + userItem }
+
+        aiJob?.cancel()
+        aiJob = viewModelScope.launch {
+            _isAiResponding.value = true
+            val langCode = audioSettings.value.appLanguageCode
+            val langName = com.example.ui.theme.findKorakaLanguage(langCode).name
+            val likedArtists = likedTracks.value.map { it.artist }.distinct().take(6) +
+                followedArtists.value.map { it.name }.take(4)
+            val recentTitles = historyTracks.value.map { "${it.title} - ${it.artist}" }.take(8)
+
+            val result = aiMusicService.chatMusicAssistant(
+                userMessage = trimmed,
+                history = priorHistory,
+                regionHint = audioSettings.value.catalogRegion,
+                likedArtists = likedArtists,
+                recentTitles = recentTitles,
+                responseLanguageName = langName
+            )
+
+            _isAiResponding.value = false
+            val aiMsg = result.fold(
+                onSuccess = { turn ->
+                    AiChatMessageItem(
+                        id = "ai_${System.currentTimeMillis()}",
+                        isUser = false,
+                        text = turn.replyText,
+                        suggestions = turn.suggestions,
+                        isError = false
+                    )
+                },
+                onFailure = { e ->
+                    AiChatMessageItem(
+                        id = "err_${System.currentTimeMillis()}",
+                        isUser = false,
+                        text = e.message?.takeIf { it.isNotBlank() }
+                            ?: "Unable to reach Koraka AI right now. Please try again.",
+                        isError = true
+                    )
+                }
+            )
+            _aiChatMessages.update { it + aiMsg }
+        }
+    }
+
+    fun clearAiChat() {
+        aiJob?.cancel()
+        _isAiResponding.value = false
+        _aiChatMessages.value = emptyList()
+    }
+
     fun requestAiRecommendations(
         userPrompt: String,
         moodPreset: String,
@@ -891,25 +1263,54 @@ class MusicViewModel(
                 onFailure = { e ->
                     AiCuratorUiState.Error(
                         e.message?.takeIf { msg -> msg.isNotBlank() }
-                            ?: "Gagal memuat rekomendasi AI. Periksa koneksi dan coba lagi."
+                            ?: "Failed to load AI recommendations."
                     )
                 }
             )
         }
     }
 
-    fun playAiSuggestion(suggestion: AiTrackSuggestion) {
+    fun playAiSuggestion(suggestion: AiTrackSuggestion, useRemix: Boolean = false) {
         viewModelScope.launch {
             _aiResolvingTrackTitle.value = suggestion.title
-            val query = suggestion.searchQuery.ifBlank { "${suggestion.title} ${suggestion.artist}" }
+            val query = if (useRemix) {
+                suggestion.remixQuery.ifBlank { "${suggestion.title} ${suggestion.artist} remix" }
+            } else {
+                suggestion.searchQuery.ifBlank { "${suggestion.title} ${suggestion.artist}" }
+            }
             val hits = repository.searchSongs(query).getOrDefault(emptyList())
             _aiResolvingTrackTitle.value = null
             val match = hits.firstOrNull()
             if (match != null) {
                 playTrack(match, hits.take(12))
+            } else if (useRemix) {
+                val fallbackHits = repository.searchSongs("${suggestion.title} ${suggestion.artist}").getOrDefault(emptyList())
+                fallbackHits.firstOrNull()?.let { playTrack(it, fallbackHits.take(12)) }
             } else {
                 quickSearch(query)
             }
+        }
+    }
+
+    fun resolveAiSuggestionForPlaylist(
+        suggestion: AiTrackSuggestion,
+        onResolved: (MusicTrack) -> Unit
+    ) {
+        viewModelScope.launch {
+            _aiResolvingTrackTitle.value = suggestion.title
+            val query = suggestion.searchQuery.ifBlank { "${suggestion.title} ${suggestion.artist}" }
+            val hits = repository.searchSongs(query).getOrDefault(emptyList())
+            _aiResolvingTrackTitle.value = null
+            val track = hits.firstOrNull() ?: MusicTrack(
+                id = "ai_${suggestion.title.lowercase().hashCode()}_${suggestion.artist.lowercase().hashCode()}",
+                title = suggestion.title,
+                artist = suggestion.artist,
+                album = suggestion.genre.ifBlank { "Koraka AI Selection" },
+                durationMs = 210_000L,
+                artworkUrl = "",
+                sourceLabel = "AI"
+            )
+            onResolved(track)
         }
     }
 
@@ -1595,6 +1996,7 @@ class MusicViewModel(
         private val repository: MusicRepository,
         private val audioSettingsRepository: AudioSettingsRepository,
         private val cloudSyncRepository: CloudSyncRepository,
+        private val socialChatRepository: SocialChatRepository,
         private val aiMusicService: AiMusicRecommendationService,
         private val gitHubUpdateChecker: GitHubUpdateChecker
     ) : ViewModelProvider.Factory {
@@ -1605,6 +2007,7 @@ class MusicViewModel(
                 repository,
                 audioSettingsRepository,
                 cloudSyncRepository,
+                socialChatRepository,
                 aiMusicService,
                 gitHubUpdateChecker
             ) as T

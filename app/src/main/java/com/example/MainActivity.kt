@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
                 repository = container.repository,
                 audioSettingsRepository = container.audioSettingsRepository,
                 cloudSyncRepository = container.cloudSyncRepository,
+                socialChatRepository = container.socialChatRepository,
                 aiMusicService = container.aiMusicService,
                 gitHubUpdateChecker = container.gitHubUpdateChecker
             )

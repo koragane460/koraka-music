@@ -14,6 +14,7 @@ import com.example.data.remote.LyricsTranslator
 import com.example.data.remote.YouTubeDataApiService
 import com.example.data.repository.CloudSyncRepository
 import com.example.data.repository.MusicRepository
+import com.example.data.repository.SocialChatRepository
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.OkHttpClient
@@ -77,6 +78,7 @@ class AppContainer(context: Context) {
 
     val audioSettingsRepository = AudioSettingsRepository(appContext)
     val cloudSyncRepository = CloudSyncRepository(appContext)
+    val socialChatRepository = SocialChatRepository(appContext)
     val aiMusicService = AiMusicRecommendationService()
     val gitHubUpdateChecker = GitHubUpdateChecker(okHttpClient)
 }

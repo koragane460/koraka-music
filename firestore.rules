@@ -11,8 +11,20 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isVerifiedAppOwner() {
+      return isSignedIn() &&
+        request.auth.token.email == 'inspiration9102@gmail.com' &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.korakaNumber == 1 &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isOwner == true;
+    }
+
     function isValidId(id) {
-      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9._-]+$');
+      return id is string && id.size() > 0 && id.size() <= 160 && id.matches('^[a-zA-Z0-9._-]+$');
+    }
+
+    function isValidKorakaId(id) {
+      return id is string && id.matches('^KR-[1-9][0-9]{0,8}$');
     }
 
     function isValidString(val, minLen, maxLen) {
@@ -81,8 +93,188 @@ service cloud.firestore {
         isValidTimestamp(data.updatedAt);
     }
 
+    function isValidUserProfileCreate(data, userId) {
+      let allowedKeys = [
+        'userId', 'korakaId', 'korakaNumber', 'displayName', 'displayNameLower',
+        'photoUrl', 'isOwner', 'isOnline', 'lastActiveAt', 'createdAt', 'updatedAt'
+      ];
+      let ownerAllowed = (data.isOwner == false) || (
+        data.isOwner == true &&
+        data.korakaNumber == 1 &&
+        request.auth.token.email == 'inspiration9102@gmail.com'
+      );
+      return data.keys().hasOnly(allowedKeys) &&
+        data.keys().hasAll(['userId', 'korakaId', 'korakaNumber', 'displayName', 'displayNameLower', 'isOwner', 'isOnline', 'lastActiveAt', 'createdAt', 'updatedAt']) &&
+        data.userId == userId &&
+        isValidKorakaId(data.korakaId) &&
+        data.korakaNumber is int && data.korakaNumber >= 1 &&
+        data.korakaId == ('KR-' + string(data.korakaNumber)) &&
+        isValidString(data.displayName, 1, 80) &&
+        isValidString(data.displayNameLower, 1, 80) &&
+        isOptionalString(data, 'photoUrl', 1000) &&
+        data.isOwner is bool &&
+        ownerAllowed &&
+        data.isOnline is bool &&
+        isValidTimestamp(data.lastActiveAt) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserProfileUpdate(data, prev, userId) {
+      let allowedKeys = [
+        'userId', 'korakaId', 'korakaNumber', 'displayName', 'displayNameLower',
+        'photoUrl', 'isOwner', 'isOnline', 'lastActiveAt', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasOnly(allowedKeys) &&
+        data.userId == prev.userId &&
+        data.userId == userId &&
+        data.korakaId == prev.korakaId &&
+        data.korakaNumber == prev.korakaNumber &&
+        data.isOwner == prev.isOwner &&
+        data.createdAt == prev.createdAt &&
+        isValidString(data.displayName, 1, 80) &&
+        isValidString(data.displayNameLower, 1, 80) &&
+        isOptionalString(data, 'photoUrl', 1000) &&
+        data.isOnline is bool &&
+        isValidTimestamp(data.lastActiveAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFriendLink(data, userId, friendUid) {
+      let allowedKeys = [
+        'userId', 'friendUid', 'friendKorakaId', 'friendName',
+        'friendPhotoUrl', 'chatId', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasOnly(allowedKeys) &&
+        data.keys().hasAll(['userId', 'friendUid', 'friendKorakaId', 'friendName', 'chatId', 'createdAt', 'updatedAt']) &&
+        data.userId == userId &&
+        data.friendUid == friendUid &&
+        friendUid != userId &&
+        isValidKorakaId(data.friendKorakaId) &&
+        isValidString(data.friendName, 1, 80) &&
+        isOptionalString(data, 'friendPhotoUrl', 1000) &&
+        isValidId(data.chatId) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isChatParticipant(chatId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/chats/$(chatId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantUids;
+    }
+
+    function isValidChatCreate(data) {
+      let allowedKeys = [
+        'participantUids', 'typingByUid', 'lastMessage', 'lastSenderUid',
+        'lastMessageAt', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasOnly(allowedKeys) &&
+        data.keys().hasAll(['participantUids', 'typingByUid', 'createdAt', 'updatedAt']) &&
+        data.participantUids is list &&
+        data.participantUids.size() == 2 &&
+        data.participantUids[0] is string &&
+        data.participantUids[1] is string &&
+        data.participantUids[0] != data.participantUids[1] &&
+        request.auth.uid in data.participantUids &&
+        data.typingByUid is map &&
+        isOptionalString(data, 'lastMessage', 500) &&
+        isOptionalString(data, 'lastSenderUid', 128) &&
+        (!('lastMessageAt' in data) || isValidTimestamp(data.lastMessageAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatUpdate(data, prev) {
+      let allowedKeys = [
+        'participantUids', 'typingByUid', 'lastMessage', 'lastSenderUid',
+        'lastMessageAt', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasOnly(allowedKeys) &&
+        data.participantUids == prev.participantUids &&
+        data.createdAt == prev.createdAt &&
+        data.typingByUid is map &&
+        isOptionalString(data, 'lastMessage', 500) &&
+        isOptionalString(data, 'lastSenderUid', 128) &&
+        (!('lastMessageAt' in data) || isValidTimestamp(data.lastMessageAt)) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMessageCreate(data) {
+      let allowedKeys = [
+        'senderUid', 'recipientUid', 'participantUids', 'text',
+        'sharedTrackId', 'sharedTrackTitle', 'sharedTrackArtist', 'sharedTrackArtworkUrl',
+        'createdAt'
+      ];
+      return data.keys().hasOnly(allowedKeys) &&
+        data.keys().hasAll(['senderUid', 'recipientUid', 'participantUids', 'text', 'createdAt']) &&
+        data.senderUid == request.auth.uid &&
+        data.recipientUid is string &&
+        data.recipientUid != request.auth.uid &&
+        data.participantUids is list &&
+        data.participantUids.size() == 2 &&
+        data.senderUid in data.participantUids &&
+        data.recipientUid in data.participantUids &&
+        isValidString(data.text, 1, 2000) &&
+        isOptionalString(data, 'sharedTrackId', 128) &&
+        isOptionalString(data, 'sharedTrackTitle', 240) &&
+        isOptionalString(data, 'sharedTrackArtist', 200) &&
+        isOptionalString(data, 'sharedTrackArtworkUrl', 1000) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // Sequential KR-1, KR-2 counter for Koraka User IDs
+    match /meta/korakaCounter {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        request.resource.data.keys().hasOnly(['nextNumber', 'ownerUid']) &&
+        request.resource.data.nextNumber == 2 &&
+        request.resource.data.ownerUid is string &&
+        request.resource.data.ownerUid.size() <= 128;
+      allow update: if isSignedIn() &&
+        request.resource.data.keys().hasOnly(['nextNumber', 'ownerUid']) &&
+        request.resource.data.nextNumber is int &&
+        resource.data.nextNumber is int &&
+        request.resource.data.nextNumber == resource.data.nextNumber + 1 &&
+        request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if false;
+    }
+
+    // Immutable KR-<n> ID claims
+    match /korakaIds/{korakaId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() &&
+        isValidKorakaId(korakaId) &&
+        request.resource.data.keys().hasOnly(['uid', 'korakaId', 'korakaNumber', 'createdAt']) &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.korakaId == korakaId &&
+        request.resource.data.korakaNumber is int &&
+        request.resource.data.korakaNumber >= 1 &&
+        korakaId == ('KR-' + string(request.resource.data.korakaNumber)) &&
+        isValidTimestamp(request.resource.data.createdAt);
+      allow update, delete: if false;
+    }
+
+    // Owner-locked GitHub release update config (KR-1 + inspiration9102@gmail.com only)
+    match /appConfig/updates {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create, update: if isVerifiedAppOwner() &&
+        request.resource.data.keys().hasOnly(['githubRepoSlug', 'autoCheckUpdates', 'updatedByUid', 'updatedAt']) &&
+        isValidString(request.resource.data.githubRepoSlug, 0, 200) &&
+        request.resource.data.autoCheckUpdates is bool &&
+        request.resource.data.updatedByUid == request.auth.uid &&
+        isValidTimestamp(request.resource.data.updatedAt);
+      allow delete: if false;
+    }
+
     match /users/{userId} {
-      allow read, write: if false;
+      // Discoverable Koraka profiles (for Add Friend by KR-ID or Name + live online status)
+      allow get, list: if isSignedIn();
+      allow create: if isOwner(userId) && isValidUserProfileCreate(request.resource.data, userId);
+      allow update: if isOwner(userId) && isValidUserProfileUpdate(request.resource.data, resource.data, userId);
+      allow delete: if false;
 
       match /likedTracks/{trackId} {
         allow read: if isOwner(userId);
@@ -108,6 +300,43 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidAudioSettings(request.resource.data, userId);
         allow delete: if isOwner(userId);
+      }
+
+      match /friends/{friendUid} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(friendUid) && isValidFriendLink(request.resource.data, userId, friendUid);
+        allow update: if isOwner(userId) && isValidId(friendUid) &&
+          isValidFriendLink(request.resource.data, userId, friendUid) &&
+          request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /chats/{chatId} {
+      allow get: if isSignedIn() && (
+        (resource != null && request.auth.uid in resource.data.participantUids) ||
+        (resource == null && chatId.matches('^.*' + request.auth.uid + '.*$'))
+      );
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
+      allow create: if isSignedIn() && isValidId(chatId) && isValidChatCreate(request.resource.data);
+      allow update: if isSignedIn() && isValidId(chatId) &&
+        request.auth.uid in resource.data.participantUids &&
+        isValidChatUpdate(request.resource.data, resource.data);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isChatParticipant(chatId);
+        allow create: if isSignedIn() && isValidId(messageId) &&
+          isChatParticipant(chatId) &&
+          isValidMessageCreate(request.resource.data);
+        // Only the recipient can stamp deliveredAt / readAt ticks without altering message content
+        allow update: if isSignedIn() && isValidId(messageId) &&
+          isChatParticipant(chatId) &&
+          request.auth.uid == resource.data.recipientUid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deliveredAt', 'readAt']) &&
+          (!('deliveredAt' in request.resource.data) || isValidTimestamp(request.resource.data.deliveredAt)) &&
+          (!('readAt' in request.resource.data) || isValidTimestamp(request.resource.data.readAt));
+        allow delete: if false;
       }
     }
 

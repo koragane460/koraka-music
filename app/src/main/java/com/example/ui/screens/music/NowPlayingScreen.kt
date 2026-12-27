@@ -1193,16 +1193,17 @@ private fun AutoFollowLyricsPanel(
 
                         // Official YouTube Music CTA at end of lyrics
                         item {
+                            val strings = com.example.ui.theme.LocalKorakaStrings.current
                             Spacer(modifier = Modifier.height(10.dp))
                             Button(
                                 onClick = onOpenYtMusic,
-                                colors = ButtonDefaults.buttonColors(containerColor = KorakaCoral),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Putar Full di YouTube Music", maxLines = 1)
+                                Text(strings.playerOpenYtMusic, maxLines = 1)
                             }
                         }
                     }
@@ -1299,6 +1300,7 @@ private fun TrackInfoBottomSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = KorakaCardSurface
     ) {
+        val strings = com.example.ui.theme.LocalKorakaStrings.current
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1306,27 +1308,27 @@ private fun TrackInfoBottomSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Info & Detail Lagu", style = MaterialTheme.typography.titleLarge, color = KorakaTextPrimary)
+            Text(strings.playerTrackInfo, style = MaterialTheme.typography.titleLarge, color = KorakaTextPrimary)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QualityBadge(label = track.sourceLabel, accentColor = KorakaCyan)
                 if (track.genre.isNotBlank()) QualityBadge(label = track.genre, accentColor = KorakaCoral)
             }
-            InfoRow("Judul", track.title)
-            InfoRow("Artis", track.artist)
+            InfoRow("Title", track.title)
+            InfoRow("Artist", track.artist)
             if (track.album.isNotBlank()) InfoRow("Album", track.album)
-            if (track.releaseDate.isNotBlank()) InfoRow("Rilis", track.releaseDate.take(10))
-            if (track.durationMs > 0L) InfoRow("Durasi Penuh", formatDurationMs(track.durationMs))
+            if (track.releaseDate.isNotBlank()) InfoRow("Release", track.releaseDate.take(10))
+            if (track.durationMs > 0L) InfoRow("Duration", formatDurationMs(track.durationMs))
 
             Spacer(modifier = Modifier.height(6.dp))
             Button(
                 onClick = onOpenYtMusic,
-                colors = ButtonDefaults.buttonColors(containerColor = KorakaCoral),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Buka Lagu Full di YouTube Music")
+                Text(strings.playerOpenYtMusic)
             }
         }
     }
@@ -1363,8 +1365,9 @@ private fun QueueBottomSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = KorakaCardSurface
     ) {
+        val strings = com.example.ui.theme.LocalKorakaStrings.current
         Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-            Text("Antrean (${queue.size} Lagu)", style = MaterialTheme.typography.titleLarge, color = KorakaTextPrimary)
+            Text("${strings.playerQueueTitle} (${queue.size})", style = MaterialTheme.typography.titleLarge, color = KorakaTextPrimary)
             Spacer(modifier = Modifier.height(10.dp))
             LazyColumn(
                 modifier = Modifier.height(320.dp),
@@ -1412,13 +1415,14 @@ private fun SleepTimerSheet(
     onSelect: (Int?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val options = listOf(null to "Nonaktif", 10 to "10 Menit", 15 to "15 Menit", 30 to "30 Menit", 60 to "60 Menit")
+    val strings = com.example.ui.theme.LocalKorakaStrings.current
+    val options = listOf(null to strings.playerSleepOff, 10 to "10 min", 15 to "15 min", 30 to "30 min", 60 to "60 min")
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = KorakaCardSurface
     ) {
         Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-            Text("Timer Tidur", style = MaterialTheme.typography.titleLarge, color = KorakaTextPrimary)
+            Text(strings.playerSleepTimer, style = MaterialTheme.typography.titleLarge, color = KorakaTextPrimary)
             Spacer(modifier = Modifier.height(10.dp))
             options.forEach { (mins, label) ->
                 val selected = selectedMinutes == mins

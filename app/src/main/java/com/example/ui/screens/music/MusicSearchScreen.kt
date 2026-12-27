@@ -2,7 +2,6 @@ package com.example.ui.screens.music
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,7 +47,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.model.MusicAlbum
 import com.example.data.model.MusicArtist
@@ -65,24 +63,23 @@ import com.example.ui.theme.LocalKorakaStrings
 private data class EditorialGenre(
     val code: String,
     val title: String,
-    val subtitle: String,
     val query: String,
     val swatch: Color
 )
 
 private val searchGenres = listOf(
-    EditorialGenre("01", "Pop", "Hooks & chart staples", "Pop", Color(0xFF4F6B5D)),
-    EditorialGenre("02", "Indie", "Alternatif & kamar", "Indie", Color(0xFF526273)),
-    EditorialGenre("03", "Lo-Fi", "Beat fokus & belajar", "Lo-Fi", Color(0xFF6B5E4C)),
-    EditorialGenre("04", "Jazz", "Warm brass & piano", "Jazz", Color(0xFF5B5568)),
-    EditorialGenre("05", "R&B / Soul", "Groove & vokal lembut", "RnB", Color(0xFF6B4F4F)),
-    EditorialGenre("06", "Rock", "Gitar & energi panggung", "Rock", Color(0xFF49545C)),
-    EditorialGenre("07", "Hip-Hop", "Rhymes & bass modern", "Hip Hop", Color(0xFF5D5A47)),
-    EditorialGenre("08", "Akustik", "Organik & intim", "Acoustic", Color(0xFF53665A)),
-    EditorialGenre("09", "Electronic", "Synth & pulse malam", "Electronic", Color(0xFF485A6B)),
-    EditorialGenre("10", "K-Pop", "Pop Korea terbaru", "K-Pop", Color(0xFF645460)),
-    EditorialGenre("11", "J-Pop", "City pop & anime", "J-Pop", Color(0xFF4F5D6B)),
-    EditorialGenre("12", "Classical", "Orkestra & piano solo", "Classical", Color(0xFF5E5A53))
+    EditorialGenre("01", "Pop", "Pop", Color(0xFF4F6B5D)),
+    EditorialGenre("02", "Indie", "Indie", Color(0xFF526273)),
+    EditorialGenre("03", "Lo-Fi", "Lo-Fi", Color(0xFF6B5E4C)),
+    EditorialGenre("04", "Jazz", "Jazz", Color(0xFF5B5568)),
+    EditorialGenre("05", "R&B / Soul", "RnB", Color(0xFF6B4F4F)),
+    EditorialGenre("06", "Rock", "Rock", Color(0xFF49545C)),
+    EditorialGenre("07", "Hip-Hop", "Hip Hop", Color(0xFF5D5A47)),
+    EditorialGenre("08", "Acoustic", "Acoustic", Color(0xFF53665A)),
+    EditorialGenre("09", "Electronic", "Electronic", Color(0xFF485A6B)),
+    EditorialGenre("10", "K-Pop", "K-Pop", Color(0xFF645460)),
+    EditorialGenre("11", "J-Pop", "J-Pop", Color(0xFF4F5D6B)),
+    EditorialGenre("12", "Classical", "Classical", Color(0xFF5E5A53))
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -122,31 +119,30 @@ fun MusicSearchScreen(
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text(
-                text = "SEARCH",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = JetBrainsMono,
-                    letterSpacing = 2.sp
-                ),
-                color = cs.primary
-            )
-            Text(
                 text = strings.navSearch,
                 style = MaterialTheme.typography.headlineMedium,
                 color = cs.onBackground,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
-                placeholder = { Text(strings.actionSearch, color = cs.onSurfaceVariant) },
+                placeholder = {
+                    Text(
+                        text = strings.actionSearch,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = {
                     Icon(Icons.Rounded.Search, contentDescription = null, tint = cs.onSurfaceVariant)
                 },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
                         IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Rounded.Clear, contentDescription = "Hapus", tint = cs.onSurfaceVariant)
+                            Icon(Icons.Rounded.Clear, contentDescription = strings.actionClear, tint = cs.onSurfaceVariant)
                         }
                     }
                 },
@@ -171,9 +167,9 @@ fun MusicSearchScreen(
                     SearchFilter.entries.forEach { filter ->
                         val active = filter == activeFilter
                         val label = when (filter) {
-                            SearchFilter.SONGS -> "Lagu"
-                            SearchFilter.ALBUMS -> "Album"
-                            SearchFilter.ARTISTS -> "Artis"
+                            SearchFilter.SONGS -> strings.searchSongs
+                            SearchFilter.ALBUMS -> strings.searchAlbums
+                            SearchFilter.ARTISTS -> strings.searchArtists
                         }
                         Surface(
                             color = if (active) cs.primary else cs.surfaceVariant,
@@ -188,7 +184,7 @@ fun MusicSearchScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (active) cs.onPrimary else cs.onSurface,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                             )
                         }
                     }
@@ -198,82 +194,20 @@ fun MusicSearchScreen(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp).let {
-                PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 176.dp)
-            },
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 176.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (query.isBlank()) {
-                // AI Discovery Shortcut
+                // Genre & Collections Boxes right near the top
                 item {
-                    Surface(
-                        color = cs.surfaceVariant,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(0.85.dp, cs.outlineVariant),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable(onClick = onOpenAiCurator)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Cari pakai deskripsi suasana (AI)", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, fontWeight = FontWeight.SemiBold)
-                                Text("Minta rekomendasi khusus ke Gemini", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                            }
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = cs.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                if (recentSearches.isNotEmpty()) {
-                    item {
-                        Text(
-                            text = "Pencarian Terakhir",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = cs.onBackground,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            recentSearches.forEach { term ->
-                                Surface(
-                                    color = cs.surfaceVariant,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(0.75.dp, cs.outlineVariant),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { onQuickSearch(term) }
-                                ) {
-                                    Text(
-                                        text = term,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = cs.onSurface,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Jelajahi Genre",
+                        text = strings.searchExploreGenre,
                         style = MaterialTheme.typography.titleMedium,
                         color = cs.onBackground,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Ketuk genre untuk melihat lagu dan artis terkait",
+                        text = strings.searchExploreGenreSub,
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant
                     )
@@ -293,7 +227,7 @@ fun MusicSearchScreen(
                                     .weight(1f)
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable {
-                                        onOpenGenre(genre.title, genre.subtitle, genre.query)
+                                        onOpenGenre(genre.title, strings.searchExploreGenreSub, genre.query)
                                     }
                             ) {
                                 Row(
@@ -328,6 +262,75 @@ fun MusicSearchScreen(
                                         contentDescription = null,
                                         tint = cs.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // AI Discovery Shortcut
+                item {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Surface(
+                        color = cs.surfaceVariant,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(0.85.dp, cs.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenAiCurator)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(cs.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(strings.searchAiTitle, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, fontWeight = FontWeight.SemiBold)
+                                Text(strings.searchAiSub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = cs.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                if (recentSearches.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = strings.searchRecent,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = cs.onBackground,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            recentSearches.forEach { term ->
+                                Surface(
+                                    color = cs.surfaceVariant,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(0.75.dp, cs.outlineVariant),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onQuickSearch(term) }
+                                ) {
+                                    Text(
+                                        text = term,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = cs.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                                     )
                                 }
                             }

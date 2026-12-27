@@ -63,6 +63,7 @@ fun GenreDetailModal(
 ) {
     BackHandler(onBack = onBack)
     val cs = MaterialTheme.colorScheme
+    val strings = com.example.ui.theme.LocalKorakaStrings.current
 
     Column(
         modifier = Modifier
@@ -78,7 +79,7 @@ fun GenreDetailModal(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("genre_back_btn")) {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = "Kembali", tint = cs.onBackground)
+                Icon(Icons.Rounded.ArrowBack, contentDescription = strings.actionBack, tint = cs.onBackground)
             }
             Spacer(modifier = Modifier.width(4.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -118,7 +119,7 @@ fun GenreDetailModal(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
-                                text = state.subtitle.ifBlank { "Kurasi lagu & artis teratas untuk ${state.title}." },
+                                text = state.subtitle.ifBlank { "${state.title} · ${strings.homeArtists}" },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = cs.onSurfaceVariant
                             )
@@ -140,7 +141,7 @@ fun GenreDetailModal(
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Putar Semua", fontWeight = FontWeight.SemiBold)
+                                    Text(strings.actionPlayAll, fontWeight = FontWeight.SemiBold)
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -153,7 +154,7 @@ fun GenreDetailModal(
                                 ) {
                                     Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Acak", fontWeight = FontWeight.SemiBold)
+                                    Text(strings.actionShuffle, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -163,7 +164,7 @@ fun GenreDetailModal(
                         item {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Artis Terkait",
+                                text = strings.homeArtists,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = cs.onBackground,
                                 fontWeight = FontWeight.SemiBold,
@@ -190,7 +191,7 @@ fun GenreDetailModal(
                     item {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "${state.tracks.size} Lagu",
+                            text = "${state.tracks.size} ${strings.songsUnit}",
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
                             color = cs.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp)

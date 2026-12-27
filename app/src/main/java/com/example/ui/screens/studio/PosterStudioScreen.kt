@@ -208,6 +208,8 @@ fun PosterStudioScreen(
     onMessage: (String) -> Unit
 ) {
     BackHandler(onBack = onClose)
+    val strings = com.example.ui.theme.LocalKorakaStrings.current
+    val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
@@ -396,15 +398,15 @@ fun PosterStudioScreen(
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "Koraka Studio",
+                    text = strings.studioTitle,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.ExtraBold
+                    color = cs.onBackground,
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${cardItems.size}/$MAX_STUDIO_CARDS kartu • Geser & atur 3D",
+                    text = "${cardItems.size}/$MAX_STUDIO_CARDS · ${strings.studioCardsSubtitle}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = cs.onSurfaceVariant
                 )
             }
             IconButton(
@@ -416,8 +418,8 @@ fun PosterStudioScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Reset susunan",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    contentDescription = strings.actionRefresh,
+                    tint = cs.onSurfaceVariant
                 )
             }
         }
@@ -442,12 +444,12 @@ fun PosterStudioScreen(
                         }
                         drawLayer(graphicsLayer)
                     }
-                    .clip(RoundedCornerShape(26.dp))
+                    .clip(RoundedCornerShape(22.dp))
                     .background(KorakaObsidian)
                     .border(
-                        1.2.dp,
-                        Brush.linearGradient(listOf(KorakaCoral.copy(0.6f), Color.White.copy(0.28f), KorakaCyan.copy(0.55f))),
-                        RoundedCornerShape(26.dp)
+                        1.dp,
+                        cs.outlineVariant,
+                        RoundedCornerShape(22.dp)
                     )
                     .pointerInput(selectedCardId, cardItems.size) {
                         detectDragGestures { change, dragAmount ->
@@ -734,15 +736,15 @@ fun PosterStudioScreen(
                 }
             }
 
-            // Primary Quick Pickers: Foto Latar, Lagu (max 4), Lirik kartu aktif
+            // Primary Quick Pickers: Background Photo, Songs (max 4), Active Card Lyric
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 StudioQuickButton(
                     icon = Icons.Rounded.AddPhotoAlternate,
-                    label = if (selectedPhotoUri != null) "Ganti Latar" else "Foto Latar",
-                    accent = KorakaCoral,
+                    label = if (selectedPhotoUri != null) strings.studioReplacePhoto else strings.studioUploadPhoto,
+                    accent = cs.primary,
                     onClick = {
                         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
@@ -751,7 +753,7 @@ fun PosterStudioScreen(
                 )
                 StudioQuickButton(
                     icon = Icons.Rounded.MusicNote,
-                    label = "Lagu (${cardItems.size}/$MAX_STUDIO_CARDS)",
+                    label = "${strings.studioPickSong} (${cardItems.size}/$MAX_STUDIO_CARDS)",
                     accent = KorakaCyan,
                     onClick = { showSongSheet = true },
                     modifier = Modifier.weight(1f),
@@ -759,7 +761,7 @@ fun PosterStudioScreen(
                 )
                 StudioQuickButton(
                     icon = Icons.Rounded.FormatQuote,
-                    label = if (activeCard?.lyricLine?.isNotBlank() == true) "Edit Lirik" else "Lirik",
+                    label = if (activeCard?.lyricLine?.isNotBlank() == true) strings.studioEditLyric else strings.studioPickLyric,
                     accent = KorakaGold,
                     onClick = { showLyricSheet = true },
                     modifier = Modifier.weight(1f),
@@ -772,14 +774,22 @@ fun PosterStudioScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .background(cs.surfaceVariant)
+                    .border(0.75.dp, cs.outlineVariant, RoundedCornerShape(14.dp))
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 items(StudioControlTab.entries) { tab ->
                     val selected = activeTab == tab
+                    val tabText = when (tab) {
+                        StudioControlTab.STYLE -> strings.studioTabStyle
+                        StudioControlTab.TRANSFORM -> strings.studioTabTransform
+                        StudioControlTab.LAYER -> strings.studioTabLayer
+                        StudioControlTab.MOTION -> strings.studioTabMotion
+                        StudioControlTab.FILTER -> strings.studioTabColor
+                    }
                     Surface(
-                        color = if (selected) KorakaCoral else Color.Transparent,
+                        color = if (selected) cs.primary else Color.Transparent,
                         shape = RoundedCornerShape(11.dp),
                         modifier = Modifier
                             .height(48.dp)
@@ -791,9 +801,9 @@ fun PosterStudioScreen(
                             modifier = Modifier.padding(horizontal = 14.dp)
                         ) {
                             Text(
-                                text = tab.label,
+                                text = tabText,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (selected) cs.onPrimary else cs.onSurfaceVariant,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
@@ -928,28 +938,28 @@ fun PosterStudioScreen(
                 OutlinedButton(
                     onClick = { exportPoster(shareAfter = false) },
                     enabled = !isExporting,
-                    border = BorderStroke(1.2.dp, KorakaCyan),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f).height(52.dp).testTag("studio_save_btn")
+                    border = BorderStroke(1.dp, cs.outlineVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).height(50.dp).testTag("studio_save_btn")
                 ) {
                     if (isExporting) {
-                        CircularProgressIndicator(color = KorakaCyan, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                        CircularProgressIndicator(color = cs.primary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                     } else {
-                        Icon(Icons.Rounded.Download, contentDescription = null, tint = KorakaCyan, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Rounded.Download, contentDescription = null, tint = cs.primary, modifier = Modifier.size(19.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Simpan", color = KorakaCyan, fontWeight = FontWeight.Bold)
+                        Text(strings.actionSave, color = cs.onSurface, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Button(
                     onClick = { exportPoster(shareAfter = true) },
                     enabled = !isExporting,
-                    colors = ButtonDefaults.buttonColors(containerColor = KorakaCoral, contentColor = Color.White),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f).height(52.dp).testTag("studio_share_btn")
+                    colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).height(50.dp).testTag("studio_share_btn")
                 ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(19.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Bagikan", fontWeight = FontWeight.Bold)
+                    Text(strings.actionShare, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
