@@ -31,10 +31,20 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Accept Android SDK licenses
+      - name: Install Android SDK 37 & accept licenses
         run: |
-          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "SDK_ROOT=$SDK_ROOT"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ] && [ -n "$SDK_ROOT" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          fi
+          echo "SDKMANAGER=$SDKMANAGER"
+          if [ -n "$SDKMANAGER" ]; then
+            chmod +x "$SDKMANAGER" || true
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "build-tools;37.0.0" || true
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-37" || "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-37.0" || true
           fi
 
       - name: Ensure .env and debug.keystore exist for CI build
@@ -60,11 +70,31 @@ jobs:
 
       - name: Build Debug APK
         run: |
+          set -o pipefail
+          GRADLE_ARGS=(
+            assembleDebug
+            --no-daemon
+            --max-workers=2
+            --stacktrace
+            "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+          )
           if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x gradlew
-            ./gradlew assembleDebug --no-daemon --stacktrace
+            ./gradlew "${GRADLE_ARGS[@]}" 2>&1 | tee gradle-build.log
           else
-            gradle assembleDebug --no-daemon --stacktrace
+            gradle "${GRADLE_ARGS[@]}" 2>&1 | tee gradle-build.log
+          fi
+
+      - name: Write failure details to summary if build failed
+        if: failure()
+        run: |
+          if [ -f gradle-build.log ]; then
+            {
+              echo "### Gradle Build Failure Tail"
+              echo '```'
+              tail -n 120 gradle-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload APK Artifact
