@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -186,6 +187,7 @@ fun KorakaFullBleedHeroHeader(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
+            .clip(androidx.compose.ui.graphics.RectangleShape)
             .background(bg)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
@@ -195,7 +197,10 @@ fun KorakaFullBleedHeroHeader(
             placeholder = previewPainter,
             error = previewPainter,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            alignment = Alignment.TopCenter,
+            modifier = Modifier
+                .fillMaxSize()
+                .offset(y = (-1).dp)
         )
         // Subtle top scrim so status bar & optional overlaid top controls stay crisp
         Box(

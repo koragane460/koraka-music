@@ -136,7 +136,8 @@ fun MusicSearchScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(cs.background)
+            .background(cs.background),
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         if (query.isBlank()) {
             KorakaFullBleedHeroHeader(
@@ -144,14 +145,15 @@ fun MusicSearchScreen(
                 eyebrow = "KORAKA DISCOVER",
                 title = strings.navSearch,
                 subtitle = strings.searchExploreGenreSub,
-                height = 196.dp
+                height = 204.dp
             )
         }
 
         Column(
             modifier = Modifier
                 .then(if (query.isNotBlank()) Modifier.statusBarsPadding() else Modifier)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp)
+                .padding(top = if (query.isBlank()) 4.dp else 10.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (query.isNotBlank()) {

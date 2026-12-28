@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -12,14 +13,14 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,11 +33,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -52,7 +51,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,38 +59,38 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.ui.theme.InterFamily
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.PlusJakartaSansFamily
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Interactive Dynamic Island capsule shared by BOTH the real system overlay service
- * and the live interactive Settings preview.
+ * Sleek iPhone-inspired Dynamic Island capsule shared by the real system overlay
+ * service and the live interactive Settings preview.
  *
- * Features:
- * - Compact pill with spinning cassette/vinyl poster disc, crisp single-line title & mm:ss timer
- * - Tap to morph smoothly (bouncy spring) into an expanded mini control card
- * - Swipe UP from bottom-to-top in either compact or expanded state to stop playback & dismiss with bounce
+ * - Single continuously morphing Surface (spring-animated width, height, and corner radius)
+ * - Clean rounded-square album poster (zero center hole)
+ * - Expanded card: live quoted synced lyric line with smooth fade+slide-up transition,
+ *   slim progress bar, and 3 centered transport buttons (NO X button)
+ * - Swipe UP from bottom-to-top in either state to stop playback & dismiss with bounce
  */
 @Composable
 fun KorakaDynamicIslandCard(
@@ -108,24 +106,38 @@ fun KorakaDynamicIslandCard(
     modifier: Modifier = Modifier
 ) {
     val style = snapshot.style
-    val bgColor = remember(style.backgroundHex) { parseSafeColor(style.backgroundHex, Color(0xFF0E1014)) }
+    val rawBg = remember(style.backgroundHex) { parseSafeColor(style.backgroundHex, Color(0xFF08090B)) }
+    val bgColor = rawBg
     val accentColor = remember(style.accentHex) { parseSafeColor(style.accentHex, Color(0xFF6FA888)) }
-    val isLightBg = bgColor.luminance() > 0.55f
-    val fgPrimary = if (isLightBg) Color(0xFF111317) else Color.White
-    val fgMuted = if (isLightBg) Color(0xFF525864) else Color.White.copy(alpha = 0.68f)
-    val borderColor = if (isLightBg) Color.Black.copy(alpha = 0.14f) else accentColor.copy(alpha = 0.42f)
+    val isLightBg = bgColor.luminance() > 0.58f
+    val fgPrimary = if (isLightBg) Color(0xFF0E1014) else Color.White
+    val fgMuted = if (isLightBg) Color(0xFF525864) else Color.White.copy(alpha = 0.62f)
+    val rimColor = if (isLightBg) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.12f)
+    val solidAlpha = style.opacity.coerceIn(0.84f, 1.0f)
 
     val sizeScale = when (style.sizePreset) {
-        "Kecil" -> 0.88f
-        "Besar" -> 1.12f
+        "Kecil" -> 0.90f
+        "Besar" -> 1.08f
         else -> 1.0f
     }
 
-    val spinDurationMs = when (style.spinSpeed) {
-        "Lambat" -> 9000
-        "Cepat" -> 3200
-        else -> 5800
+    val morphSpring = spring<Dp>(
+        dampingRatio = 0.80f,
+        stiffness = 380f
+    )
+
+    val targetWidth = if (expanded) (328f * sizeScale.coerceAtMost(1.04f)).dp else (248f * sizeScale).dp
+    val hasLyricContent = snapshot.currentLyricLine.isNotBlank()
+    val targetHeight = if (expanded) {
+        if (hasLyricContent) (198f * sizeScale.coerceAtMost(1.05f)).dp else (172f * sizeScale.coerceAtMost(1.05f)).dp
+    } else {
+        (44f * sizeScale).dp
     }
+    val targetCorner = if (expanded) 30.dp else 22.dp
+
+    val animatedWidth by animateDpAsState(targetValue = targetWidth, animationSpec = morphSpring, label = "di_w")
+    val animatedHeight by animateDpAsState(targetValue = targetHeight, animationSpec = morphSpring, label = "di_h")
+    val animatedCorner by animateDpAsState(targetValue = targetCorner, animationSpec = morphSpring, label = "di_c")
 
     val scope = rememberCoroutineScope()
     val dragOffsetY = remember { Animatable(0f) }
@@ -138,7 +150,6 @@ fun KorakaDynamicIslandCard(
         }
     }
 
-    // Keep subtle bounce entrance whenever appearing or changing expanded mode
     val dismissThresholdPx = -120f
     val dragProgress = (abs(dragOffsetY.value.coerceAtMost(0f)) / abs(dismissThresholdPx)).coerceIn(0f, 1f)
     val cardAlpha = (1f - dragProgress * 0.65f).coerceIn(0.25f, 1f)
@@ -150,7 +161,7 @@ fun KorakaDynamicIslandCard(
             .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
             .graphicsLayer {
                 alpha = cardAlpha
-                val shrink = 1f - (dragProgress * 0.08f)
+                val shrink = 1f - (dragProgress * 0.06f)
                 scaleX = shrink
                 scaleY = shrink
             }
@@ -160,7 +171,7 @@ fun KorakaDynamicIslandCard(
                     onDragStart = { accumY = 0f },
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
-                        accumY = (accumY + dragAmount).coerceIn(-360f, 24f)
+                        accumY = (accumY + dragAmount).coerceIn(-360f, 20f)
                         scope.launch { dragOffsetY.snapTo(accumY) }
                     },
                     onDragEnd = {
@@ -168,7 +179,7 @@ fun KorakaDynamicIslandCard(
                             scope.launch {
                                 dragOffsetY.animateTo(
                                     targetValue = -420f,
-                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f)
+                                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 500f)
                                 )
                                 dismissed = true
                                 onStopTotal()
@@ -200,310 +211,341 @@ fun KorakaDynamicIslandCard(
             },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        AnimatedContent(
-            targetState = expanded,
-            transitionSpec = {
-                (scaleIn(
-                    initialScale = 0.86f,
-                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 420f)
-                ) + fadeIn(tween(150))) togetherWith
-                    (scaleOut(
-                        targetScale = 0.90f,
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f)
-                    ) + fadeOut(tween(110)))
-            },
-            label = "dynamic_island_morph"
-        ) { isExpanded ->
-            if (!isExpanded) {
-                // COMPACT PILL: Single tidy horizontal row — spinning cassette-poster disc + 1-line title + timer
-                val pillHeight = (44f * sizeScale).dp
-                val discSize = (32f * sizeScale).dp
-                val minWidth = (188f * sizeScale).dp
-                val maxWidth = (292f * sizeScale).dp
-
-                Surface(
-                    color = bgColor.copy(alpha = style.opacity.coerceIn(0.65f, 1f)),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier
-                        .widthIn(min = minWidth, max = maxWidth)
-                        .height(pillHeight)
-                        .shadow(elevation = 10.dp, shape = RoundedCornerShape(50), clip = false)
-                        .border(0.9.dp, borderColor, RoundedCornerShape(50))
-                        .clip(RoundedCornerShape(50))
-                        .clickable { onExpandedChange(true) }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = 7.dp, end = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
-                    ) {
-                        SpinningCassettePosterDisc(
-                            artworkUrl = snapshot.artworkUrl,
-                            isPlaying = snapshot.isPlaying && !snapshot.hasError,
-                            accentColor = accentColor,
-                            spinDurationMs = spinDurationMs,
-                            size = discSize
+        val pillShape = RoundedCornerShape(animatedCorner)
+        Surface(
+            color = bgColor.copy(alpha = solidAlpha),
+            shape = pillShape,
+            modifier = Modifier
+                .width(animatedWidth)
+                .height(animatedHeight)
+                .shadow(
+                    elevation = if (expanded) 20.dp else 12.dp,
+                    shape = pillShape,
+                    clip = false,
+                    ambientColor = Color.Black,
+                    spotColor = Color.Black
+                )
+                .border(0.75.dp, rimColor, pillShape)
+                .clip(pillShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    enabled = !expanded
+                ) { onExpandedChange(true) }
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            if (isLightBg) {
+                                listOf(Color.White.copy(alpha = 0.25f), Color.Transparent)
+                            } else {
+                                listOf(Color.White.copy(alpha = 0.055f), Color.Transparent)
+                            }
                         )
-
-                        // Title + Time strictly 1-line each so capsule NEVER grows downward
+                    )
+            ) {
+                AnimatedContent(
+                    targetState = expanded,
+                    transitionSpec = {
+                        fadeIn(tween(durationMillis = 190, delayMillis = 40)) togetherWith
+                            fadeOut(tween(durationMillis = 110))
+                    },
+                    label = "di_content_crossfade"
+                ) { isExpanded ->
+                    if (!isExpanded) {
+                        // COMPACT PILL: Rounded-square poster (no hole) + 1-line title + timer + sleek waveform
                         Row(
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = 7.dp, end = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
+                            DynamicIslandPoster(
+                                artworkUrl = snapshot.artworkUrl,
+                                accentColor = accentColor,
+                                size = (29f * sizeScale).dp,
+                                cornerRadius = (8f * sizeScale).dp
+                            )
+
                             Text(
                                 text = snapshot.title.ifBlank { "Koraka" },
                                 color = fgPrimary,
+                                fontFamily = InterFamily,
                                 fontSize = (12.5f * sizeScale).sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                                modifier = Modifier.weight(1f)
                             )
+
                             if (style.showTime) {
                                 Text(
                                     text = formatShortTime(snapshot.positionMs),
-                                    color = accentColor,
+                                    color = fgMuted,
                                     fontFamily = JetBrainsMono,
-                                    fontSize = (10.5f * sizeScale).sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontSize = (10f * sizeScale).sp,
+                                    fontWeight = FontWeight.Medium,
                                     maxLines = 1
                                 )
                             }
-                        }
 
-                        if (snapshot.hasError) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Coba lagi",
-                                tint = Color(0xFFFF6B6B),
-                                modifier = Modifier.size((17f * sizeScale).dp)
-                            )
-                        } else {
-                            MiniEqualizerWave(
-                                isPlaying = snapshot.isPlaying,
-                                color = accentColor
-                            )
-                        }
-                    }
-                }
-            } else {
-                // EXPANDED CARD: Sleek mini control deck with spinning cassette-poster, progress bar & 48dp controls
-                val cardWidth = (316f * sizeScale.coerceAtMost(1.06f)).dp
-                val artSize = (54f * sizeScale).dp
-                val progress = if (snapshot.durationMs > 0L) {
-                    (snapshot.positionMs.toFloat() / snapshot.durationMs.toFloat()).coerceIn(0f, 1f)
-                } else 0f
-
-                Surface(
-                    color = bgColor.copy(alpha = style.opacity.coerceIn(0.65f, 1f)),
-                    shape = RoundedCornerShape(28.dp),
-                    modifier = Modifier
-                        .width(cardWidth)
-                        .shadow(elevation = 16.dp, shape = RoundedCornerShape(28.dp), clip = false)
-                        .border(1.dp, borderColor, RoundedCornerShape(28.dp))
-                        .clip(RoundedCornerShape(28.dp))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // Top Row: Cassette-Poster Art + Title/Artist + Collapse
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenApp() },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SpinningCassettePosterDisc(
-                                artworkUrl = snapshot.artworkUrl,
-                                isPlaying = snapshot.isPlaying && !snapshot.hasError,
-                                accentColor = accentColor,
-                                spinDurationMs = spinDurationMs,
-                                size = artSize
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = snapshot.title.ifBlank { "Koraka Music" },
-                                    color = fgPrimary,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = snapshot.artist.ifBlank { "Sedang diputar" },
-                                    color = fgMuted,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            IconButton(
-                                onClick = { onExpandedChange(false) },
-                                modifier = Modifier.size(48.dp)
-                            ) {
+                            if (snapshot.hasError) {
                                 Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowUp,
-                                    contentDescription = "Perkecil Dynamic Island",
-                                    tint = fgMuted
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Coba lagi",
+                                    tint = Color(0xFFFF6B6B),
+                                    modifier = Modifier.size((16f * sizeScale).dp)
+                                )
+                            } else {
+                                MiniEqualizerWave(
+                                    isPlaying = snapshot.isPlaying,
+                                    color = accentColor
                                 )
                             }
                         }
+                    } else {
+                        // EXPANDED iPhone-STYLE ISLAND:
+                        // Top: Rounded-square poster (no hole) + Title/Artist + Collapse chevron
+                        // Mid: Animated quoted synced lyric line (fade + slide up from bottom)
+                        // Bar: Slim progress bar + mm:ss timestamps
+                        // Controls: 3 centered buttons (Prev | Play/Pause/Retry | Next) — NO X button!
+                        val progress = if (snapshot.durationMs > 0L) {
+                            (snapshot.positionMs.toFloat() / snapshot.durationMs.toFloat()).coerceIn(0f, 1f)
+                        } else 0f
 
-                        // Thin live progress bar + optional mm:ss timer
                         Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(end = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                .fillMaxSize()
+                                .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Box(
+                            // Header Row
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(fgPrimary.copy(alpha = 0.14f))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { onOpenApp() },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                DynamicIslandPoster(
+                                    artworkUrl = snapshot.artworkUrl,
+                                    accentColor = accentColor,
+                                    size = 46.dp,
+                                    cornerRadius = 12.dp
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = snapshot.title.ifBlank { "Koraka Music" },
+                                        color = fgPrimary,
+                                        fontFamily = PlusJakartaSansFamily,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = snapshot.artist.ifBlank { "Sedang diputar" },
+                                        color = fgMuted,
+                                        fontFamily = InterFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onExpandedChange(false) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                                        contentDescription = "Perkecil Dynamic Island",
+                                        tint = fgMuted,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+
+                            // Quoted Live Synced Lyric Line (smooth fade + slide up from bottom)
+                            if (hasLyricContent) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(end = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AnimatedContent(
+                                        targetState = snapshot.currentLyricLine.trim(),
+                                        transitionSpec = {
+                                            (slideInVertically(
+                                                animationSpec = tween(320),
+                                                initialOffsetY = { (it * 0.65f).toInt() }
+                                            ) + fadeIn(tween(300))) togetherWith
+                                                (slideOutVertically(
+                                                    animationSpec = tween(220),
+                                                    targetOffsetY = { -(it * 0.55f).toInt() }
+                                                ) + fadeOut(tween(180)))
+                                        },
+                                        label = "di_lyric_line"
+                                    ) { line ->
+                                        Text(
+                                            text = "\"$line\"",
+                                            color = fgPrimary.copy(alpha = 0.92f),
+                                            fontFamily = InterFamily,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            fontStyle = FontStyle.Italic,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            lineHeight = 16.sp,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Slim Progress Bar + Timestamps
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(end = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(progress)
-                                        .height(4.dp)
+                                        .fillMaxWidth()
+                                        .height(3.5.dp)
                                         .clip(RoundedCornerShape(50))
-                                        .background(accentColor)
-                                )
-                            }
-                            if (style.showTime) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                        .background(fgPrimary.copy(alpha = 0.14f))
                                 ) {
-                                    Text(
-                                        text = formatShortTime(snapshot.positionMs),
-                                        color = fgMuted,
-                                        fontFamily = JetBrainsMono,
-                                        fontSize = 10.sp
-                                    )
-                                    Text(
-                                        text = if (snapshot.durationMs > 0L) formatShortTime(snapshot.durationMs) else "--:--",
-                                        color = fgMuted,
-                                        fontFamily = JetBrainsMono,
-                                        fontSize = 10.sp
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(progress)
+                                            .height(3.5.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(accentColor)
                                     )
                                 }
-                            }
-                        }
-
-                        // Transport Controls Row (all 48dp minimum touch targets!)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(
-                                onClick = onPrevious,
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SkipPrevious,
-                                    contentDescription = "Sebelumnya",
-                                    tint = fgPrimary,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-
-                            IconButton(
-                                onClick = if (snapshot.hasError) onRetry else onPlayPause,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(if (snapshot.hasError) Color(0xFFFF6B6B) else accentColor)
-                            ) {
-                                when {
-                                    snapshot.isBuffering -> CircularProgressIndicator(
-                                        color = Color.White,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    snapshot.hasError -> Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = "Coba lagi",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    else -> Icon(
-                                        imageVector = if (snapshot.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = "Putar atau jeda",
-                                        tint = if (accentColor.luminance() > 0.55f) Color(0xFF0E1014) else Color.White,
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
-                            }
-
-                            IconButton(
-                                onClick = onNext,
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SkipNext,
-                                    contentDescription = "Berikutnya",
-                                    tint = fgPrimary,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        dragOffsetY.animateTo(
-                                            targetValue = -380f,
-                                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f)
+                                if (style.showTime) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = formatShortTime(snapshot.positionMs),
+                                            color = fgMuted,
+                                            fontFamily = JetBrainsMono,
+                                            fontSize = 10.sp
                                         )
-                                        dismissed = true
-                                        onStopTotal()
+                                        Text(
+                                            text = if (snapshot.durationMs > 0L) formatShortTime(snapshot.durationMs) else "--:--",
+                                            color = fgMuted,
+                                            fontFamily = JetBrainsMono,
+                                            fontSize = 10.sp
+                                        )
                                     }
-                                },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Hentikan musik",
-                                    tint = Color(0xFFFF6B6B),
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                }
                             }
-                        }
 
-                        // Subtle swipe-up handle bar
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .width(34.dp)
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(fgMuted.copy(alpha = 0.35f))
-                        )
+                            // Centered 3 Transport Buttons (Prev | Play/Pause/Retry | Next) — NO X button
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(end = 4.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = onPrevious,
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipPrevious,
+                                        contentDescription = "Sebelumnya",
+                                        tint = fgPrimary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(18.dp))
+
+                                IconButton(
+                                    onClick = if (snapshot.hasError) onRetry else onPlayPause,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(if (snapshot.hasError) Color(0xFFFF6B6B) else accentColor)
+                                ) {
+                                    when {
+                                        snapshot.isBuffering -> CircularProgressIndicator(
+                                            color = if (accentColor.luminance() > 0.55f) Color(0xFF08090B) else Color.White,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        snapshot.hasError -> Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = "Coba lagi",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                        else -> Icon(
+                                            imageVector = if (snapshot.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = "Putar atau jeda",
+                                            tint = if (accentColor.luminance() > 0.55f) Color(0xFF08090B) else Color.White,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(18.dp))
+
+                                IconButton(
+                                    onClick = onNext,
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipNext,
+                                        contentDescription = "Berikutnya",
+                                        tint = fgPrimary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
+
+                            // Subtle swipe-up grabber bar
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .padding(end = 4.dp)
+                                    .width(34.dp)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(fgMuted.copy(alpha = 0.30f))
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Dynamic hint chip appearing only while user drags upward to stop music
+        // Hint chip appears only when user drags upward to stop music
         if (dragProgress > 0.14f) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = if (dragProgress >= 0.92f) "Lepas untuk hentikan total" else "Tarik ke atas untuk berhenti",
+                text = if (dragProgress >= 0.90f) "Lepas untuk berhenti total" else "Tarik ke atas untuk berhenti",
                 color = Color(0xFFFF6B6B),
                 fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.75f))
+                    .background(Color.Black.copy(alpha = 0.85f))
                     .padding(horizontal = 10.dp, vertical = 3.dp)
                     .alpha(dragProgress)
             )
@@ -512,38 +554,22 @@ fun KorakaDynamicIslandCard(
 }
 
 /**
- * Spinning hybrid cassette-reel & vinyl disc merging the album poster inside a glossy rotating reel.
+ * Clean rounded-square album artwork poster — ZERO center holes or vinyl cutouts.
  */
 @Composable
-fun SpinningCassettePosterDisc(
+fun DynamicIslandPoster(
     artworkUrl: String,
-    isPlaying: Boolean,
     accentColor: Color,
-    spinDurationMs: Int = 5800,
-    size: Dp = 32.dp
+    size: Dp = 30.dp,
+    cornerRadius: Dp = 8.dp
 ) {
-    val infinite = rememberInfiniteTransition(label = "cassette_spin")
-    val spinAngle by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = spinDurationMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "disc_angle"
-    )
-    var frozenAngle by remember { mutableFloatStateOf(0f) }
-    val appliedAngle = if (isPlaying) {
-        frozenAngle = spinAngle
-        spinAngle
-    } else frozenAngle
-
+    val shape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = Modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(shape)
             .background(Color(0xFF1A1D22))
-            .rotate(appliedAngle),
+            .border(0.6.dp, Color.White.copy(alpha = 0.16f), shape),
         contentAlignment = Alignment.Center
     ) {
         if (artworkUrl.isNotBlank()) {
@@ -551,52 +577,14 @@ fun SpinningCassettePosterDisc(
                 model = artworkUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(2.dp)
-                    .clip(CircleShape)
+                modifier = Modifier.fillMaxSize()
             )
         } else {
             Icon(
                 imageVector = Icons.Rounded.MusicNote,
                 contentDescription = null,
                 tint = accentColor,
-                modifier = Modifier.size(size * 0.48f)
-            )
-        }
-        // Subtle cassette-vinyl groove ring + spindle hub drawn right over the rotating poster
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val r = this.size.minDimension / 2f
-            drawCircle(
-                color = Color.Black.copy(alpha = 0.55f),
-                radius = r - 1.dp.toPx(),
-                style = Stroke(width = 2.dp.toPx())
-            )
-            // Cassette notch highlights
-            drawArc(
-                brush = Brush.sweepGradient(
-                    listOf(Color.White.copy(alpha = 0.35f), Color.Transparent, Color.White.copy(alpha = 0.25f), Color.Transparent)
-                ),
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                style = Stroke(width = 1.2.dp.toPx())
-            )
-            // Center spindle hole + tiny cassette teeth
-            drawCircle(
-                color = Color(0xFF0E1014),
-                radius = r * 0.24f
-            )
-            drawCircle(
-                color = accentColor,
-                radius = r * 0.24f,
-                style = Stroke(width = 1.2.dp.toPx())
-            )
-            drawRoundRect(
-                color = Color.White.copy(alpha = 0.8f),
-                topLeft = Offset(center.x - r * 0.08f, center.y - r * 0.2f),
-                size = Size(r * 0.16f, r * 0.07f),
-                cornerRadius = CornerRadius(2f, 2f)
+                modifier = Modifier.size(size * 0.50f)
             )
         }
     }

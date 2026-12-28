@@ -334,6 +334,22 @@ class MusicViewModel(
         KorakaPlaybackBridge.onStopTotal = { stopPlaybackTotal() }
     }
 
+    private fun resolveActiveLyricLine(state: PlayerState): String {
+        val lyrics = _lyricsState.value ?: return ""
+        val lines = lyrics.syncedLines
+        if (lines.isEmpty()) return ""
+        val targetMs = if (state.lyricPositionMs > 0L) state.lyricPositionMs else state.positionMs
+        var bestText = ""
+        for (i in lines.indices) {
+            if (lines[i].timestampMs <= targetMs + 200L) {
+                bestText = lines[i].text
+            } else {
+                break
+            }
+        }
+        return bestText.trim()
+    }
+
     private fun syncBridgeFromState(
         state: PlayerState = _playerState.value,
         settings: AudioSettings = audioSettings.value
@@ -347,8 +363,9 @@ class MusicViewModel(
             sizePreset = settings.dynamicIslandSize,
             spinSpeed = settings.dynamicIslandSpinSpeed,
             showTime = settings.dynamicIslandShowTime,
-            opacity = settings.dynamicIslandOpacity.coerceIn(0.65f, 1.0f)
+            opacity = settings.dynamicIslandOpacity.coerceIn(0.80f, 1.0f)
         )
+        val activeLyric = if (tr != null) resolveActiveLyricLine(state) else ""
         KorakaPlaybackBridge.updateSnapshot {
             it.copy(
                 hasTrack = tr != null,
@@ -356,6 +373,7 @@ class MusicViewModel(
                 title = tr?.title.orEmpty(),
                 artist = tr?.artist.orEmpty(),
                 artworkUrl = tr?.artworkUrl.orEmpty(),
+                currentLyricLine = activeLyric,
                 positionMs = state.positionMs,
                 durationMs = effectiveDur,
                 isPlaying = state.isPlaying,

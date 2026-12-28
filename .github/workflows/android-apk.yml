@@ -80,9 +80,9 @@ jobs:
             fi
             echo "YOUTUBE_API_KEY configured from GitHub Secrets."
           else
-            echo "::warning::Secret YOUTUBE_API_KEY belum diisi. Video/audio full YouTube untuk katalog Deezer akan nonaktif sampai YOUTUBE_API_KEY ditambahkan di GitHub Secrets."
+            echo "::warning::Secret YOUTUBE_API_KEY belum diisi di GitHub Repository Secrets (berbeda dari Secrets AI Studio)."
             if [ -n "$GITHUB_STEP_SUMMARY" ]; then
-              echo "> **Info Video/Full Track:** Secret \`YOUTUBE_API_KEY\` belum diisi, jadi lagu Deezer hanya memutar preview 30 detik (kecuali tersedia versi full di Audius)." >> "$GITHUB_STEP_SUMMARY"
+              echo "> **Info YouTube Full Track:** Secret \`YOUTUBE_API_KEY\` belum diisi di **GitHub Repo → Settings → Secrets and variables → Actions** (Secrets di AI Studio tidak ikut otomatis ke GitHub)." >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
 
@@ -144,7 +144,12 @@ jobs:
 
           if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
             printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "Using persistent release keystore from GitHub Secrets (SHA-1 stays constant!)."
           elif [ ! -f "$KEYSTORE_FILE" ]; then
+            echo "::warning::RELEASE_KEYSTORE_BASE64 belum diset di GitHub Secrets — keystore acak baru dibuat sehingga SHA-1 berubah setiap build!"
+            if [ -n "$GITHUB_STEP_SUMMARY" ]; then
+              echo "> **Penting (Login Google / SHA-1):** Secret \`RELEASE_KEYSTORE_BASE64\` belum diisi. Tanpa itu, setiap build membuat SHA-1 baru yang membuat Login Google gagal lagi. Simpan keystore tetap sekali saja di GitHub Secrets." >> "$GITHUB_STEP_SUMMARY"
+            fi
             keytool -genkeypair -noprompt \
               -keystore "$KEYSTORE_FILE" \
               -storepass "$STORE_PASS" \

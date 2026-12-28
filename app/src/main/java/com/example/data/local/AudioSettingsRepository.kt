@@ -85,12 +85,12 @@ data class AudioSettings(
     val uiSurfaceStyle: String = "Liquid Glass", // Liquid Glass, Normal, Default
     // Dynamic Island Overlay
     val dynamicIslandEnabled: Boolean = true,
-    val dynamicIslandColorHex: String = "#0E1014",
+    val dynamicIslandColorHex: String = "#08090B",
     val dynamicIslandAccentHex: String = "#6FA888",
     val dynamicIslandSize: String = "Normal", // Kecil, Normal, Besar
     val dynamicIslandSpinSpeed: String = "Normal", // Lambat, Normal, Cepat
     val dynamicIslandShowTime: Boolean = true,
-    val dynamicIslandOpacity: Float = 0.96f,
+    val dynamicIslandOpacity: Float = 0.99f,
     // Updates & Repo
     val githubRepoSlug: String = "",
     val autoCheckUpdates: Boolean = true,
@@ -206,12 +206,12 @@ class AudioSettingsRepository(private val context: Context) {
             githubRepoSlug = prefs[Keys.GITHUB_REPO_SLUG].orEmpty(),
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             dynamicIslandEnabled = prefs[Keys.DI_ENABLED] ?: true,
-            dynamicIslandColorHex = prefs[Keys.DI_COLOR_HEX] ?: "#0E1014",
+            dynamicIslandColorHex = prefs[Keys.DI_COLOR_HEX] ?: "#08090B",
             dynamicIslandAccentHex = prefs[Keys.DI_ACCENT_HEX] ?: "#6FA888",
             dynamicIslandSize = prefs[Keys.DI_SIZE] ?: "Normal",
             dynamicIslandSpinSpeed = prefs[Keys.DI_SPIN_SPEED] ?: "Normal",
             dynamicIslandShowTime = prefs[Keys.DI_SHOW_TIME] ?: true,
-            dynamicIslandOpacity = (prefs[Keys.DI_OPACITY] ?: 0.96f).coerceIn(0.65f, 1.0f)
+            dynamicIslandOpacity = (prefs[Keys.DI_OPACITY] ?: 0.99f).coerceIn(0.80f, 1.0f)
         )
     }
 
@@ -322,7 +322,7 @@ class AudioSettingsRepository(private val context: Context) {
     suspend fun setDynamicIslandSize(size: String) = edit { it[Keys.DI_SIZE] = size }
     suspend fun setDynamicIslandSpinSpeed(speed: String) = edit { it[Keys.DI_SPIN_SPEED] = speed }
     suspend fun setDynamicIslandShowTime(show: Boolean) = edit { it[Keys.DI_SHOW_TIME] = show }
-    suspend fun setDynamicIslandOpacity(opacity: Float) = edit { it[Keys.DI_OPACITY] = opacity.coerceIn(0.65f, 1.0f) }
+    suspend fun setDynamicIslandOpacity(opacity: Float) = edit { it[Keys.DI_OPACITY] = opacity.coerceIn(0.80f, 1.0f) }
 
     suspend fun resetAudioPreferences() {
         context.audioDataStore.edit {

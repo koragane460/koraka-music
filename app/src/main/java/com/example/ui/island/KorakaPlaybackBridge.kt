@@ -13,12 +13,12 @@ import kotlinx.coroutines.flow.update
 @Immutable
 data class DynamicIslandStyleConfig(
     val enabled: Boolean = true,
-    val backgroundHex: String = "#0E1014",
+    val backgroundHex: String = "#08090B",
     val accentHex: String = "#6FA888",
     val sizePreset: String = "Normal", // Kecil, Normal, Besar
     val spinSpeed: String = "Normal",  // Lambat, Normal, Cepat
     val showTime: Boolean = true,
-    val opacity: Float = 0.96f
+    val opacity: Float = 0.99f
 )
 
 @Immutable
@@ -28,6 +28,7 @@ data class DynamicIslandSnapshot(
     val title: String = "",
     val artist: String = "",
     val artworkUrl: String = "",
+    val currentLyricLine: String = "",
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val isPlaying: Boolean = false,
@@ -59,6 +60,7 @@ object KorakaPlaybackBridge {
                 title = "",
                 artist = "",
                 artworkUrl = "",
+                currentLyricLine = "",
                 positionMs = 0L,
                 durationMs = 0L,
                 isPlaying = false,

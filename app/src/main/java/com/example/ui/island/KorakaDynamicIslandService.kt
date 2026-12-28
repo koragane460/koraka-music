@@ -14,6 +14,8 @@ import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,10 +36,12 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.MainActivity
 import com.example.R
+import kotlinx.coroutines.delay
 
 /**
- * Foreground media-playback overlay service that hosts the real floating Dynamic Island
- * above other apps when the user leaves Koraka.
+ * Foreground media-playback overlay service hosting the smooth floating Dynamic Island.
+ * Uses a pre-sized stationary window during expand/collapse transitions to eliminate
+ * WindowManager WRAP_CONTENT frame jitter.
  */
 class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
@@ -52,6 +56,7 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
     private var windowManager: WindowManager? = null
     private var overlayView: ComposeView? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
 
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val savedStateRegistry: SavedStateRegistry
@@ -93,6 +98,21 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
         return START_NOT_STICKY
     }
 
+    private fun dpToPx(dp: Float): Int = (dp * resources.displayMetrics.density).toInt()
+
+    private fun applyWindowBounds(expandedBounds: Boolean) {
+        val wm = windowManager ?: return
+        val view = overlayView ?: return
+        val params = overlayParams ?: return
+        val targetW = if (expandedBounds) dpToPx(372f) else dpToPx(308f)
+        val targetH = if (expandedBounds) dpToPx(248f) else dpToPx(72f)
+        if (params.width != targetW || params.height != targetH) {
+            params.width = targetW
+            params.height = targetH
+            runCatching { wm.updateViewLayout(view, params) }
+        }
+    }
+
     private fun showOverlay() {
         if (overlayView != null) return
         val wm = windowManager ?: return
@@ -105,34 +125,52 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
         }
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            dpToPx(308f),
+            dpToPx(72f),
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = (12 * resources.displayMetrics.density).toInt()
+            y = dpToPx(10f)
         }
+        overlayParams = params
 
         val view = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@KorakaDynamicIslandService)
             setViewTreeSavedStateRegistryOwner(this@KorakaDynamicIslandService)
             setContent {
                 val snap by KorakaPlaybackBridge.snapshot.collectAsState()
-                var expanded by remember { mutableStateOf(false) }
+                var visualExpanded by remember { mutableStateOf(false) }
+
+                // Smoothly shrink window bounds only AFTER spring collapse completes
+                LaunchedEffect(visualExpanded) {
+                    if (!visualExpanded) {
+                        delay(420)
+                        applyWindowBounds(expandedBounds = false)
+                    }
+                }
 
                 if (snap.hasTrack && snap.style.enabled) {
                     Box(
-                        modifier = Modifier.padding(top = 6.dp),
+                        modifier = Modifier
+                            .wrapContentSize(Alignment.TopCenter)
+                            .padding(top = 6.dp, bottom = 10.dp),
                         contentAlignment = Alignment.TopCenter
                     ) {
                         KorakaDynamicIslandCard(
                             snapshot = snap,
-                            expanded = expanded,
-                            onExpandedChange = { expanded = it },
+                            expanded = visualExpanded,
+                            onExpandedChange = { expand ->
+                                if (expand) {
+                                    // Expand window FIRST so Compose spring runs inside a stationary surface
+                                    applyWindowBounds(expandedBounds = true)
+                                }
+                                visualExpanded = expand
+                            },
                             onPlayPause = { KorakaPlaybackBridge.onPlayPause?.invoke() },
                             onRetry = { KorakaPlaybackBridge.onRetry?.invoke() },
                             onNext = { KorakaPlaybackBridge.onNext?.invoke() },
@@ -165,6 +203,7 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
         val view = overlayView ?: return
         runCatching { windowManager?.removeView(view) }
         overlayView = null
+        overlayParams = null
     }
 
     private fun ensureNotificationChannel() {

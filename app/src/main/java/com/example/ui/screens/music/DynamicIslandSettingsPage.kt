@@ -65,7 +65,7 @@ import com.example.ui.island.parseSafeColor
 import com.example.ui.theme.JetBrainsMono
 
 private val islandBgPresets = listOf(
-    "#0E1014" to "Obsidian",
+    "#08090B" to "Black",
     "#0D1B2A" to "Navy",
     "#0E1E19" to "Forest",
     "#1E1024" to "Plum",
@@ -107,16 +107,34 @@ internal fun DynamicIslandSubPage(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val liveSnapshot = remember(audioSettings, previewPlaying) {
+    val sampleLyrics = remember {
+        listOf(
+            "I like you and you like me too",
+            "Dancing softly under midnight glow",
+            "Keep this melody close tonight"
+        )
+    }
+    var previewLyricIdx by remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(previewPlaying, previewExpanded) {
+        if (previewPlaying && previewExpanded) {
+            while (true) {
+                kotlinx.coroutines.delay(3200)
+                previewLyricIdx = (previewLyricIdx + 1) % sampleLyrics.size
+            }
+        }
+    }
+
+    val liveSnapshot = remember(audioSettings, previewPlaying, previewLyricIdx) {
         val current = KorakaPlaybackBridge.snapshot.value
         DynamicIslandSnapshot(
             hasTrack = true,
             trackId = "preview_di",
-            title = current.title.ifBlank { "Magnolia" },
-            artist = current.artist.ifBlank { "Koraka Preview" },
+            title = current.title.ifBlank { "Secret Door" },
+            artist = current.artist.ifBlank { "Arctic Monkeys" },
             artworkUrl = current.artworkUrl,
+            currentLyricLine = current.currentLyricLine.ifBlank { sampleLyrics[previewLyricIdx] },
             positionMs = if (current.positionMs > 0L) current.positionMs else 84_000L,
-            durationMs = if (current.durationMs > 0L) current.durationMs else 182_000L,
+            durationMs = if (current.durationMs > 0L) current.durationMs else 223_000L,
             isPlaying = previewPlaying,
             isBuffering = false,
             hasError = false,
@@ -127,7 +145,7 @@ internal fun DynamicIslandSubPage(
                 sizePreset = audioSettings.dynamicIslandSize,
                 spinSpeed = audioSettings.dynamicIslandSpinSpeed,
                 showTime = audioSettings.dynamicIslandShowTime,
-                opacity = audioSettings.dynamicIslandOpacity
+                opacity = audioSettings.dynamicIslandOpacity.coerceIn(0.80f, 1.0f)
             )
         )
     }
@@ -463,9 +481,9 @@ internal fun DynamicIslandSubPage(
                             )
                         }
                         Slider(
-                            value = audioSettings.dynamicIslandOpacity,
+                            value = audioSettings.dynamicIslandOpacity.coerceIn(0.80f, 1.0f),
                             onValueChange = actions.onDynamicIslandOpacityChange,
-                            valueRange = 0.65f..1.0f,
+                            valueRange = 0.80f..1.0f,
                             colors = SliderDefaults.colors(thumbColor = cs.primary, activeTrackColor = cs.primary)
                         )
                     }
