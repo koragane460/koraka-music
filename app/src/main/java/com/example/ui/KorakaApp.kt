@@ -265,6 +265,9 @@ fun KorakaApp(
     val effectiveGreetingName = audioSettings.customGreetingName.ifBlank {
         accountState.user?.displayName.orEmpty()
     }
+    val effectiveAvatarUrl = audioSettings.customAvatarUri.ifBlank {
+        accountState.user?.photoUrl?.toString().orEmpty()
+    }
 
     var activeTab by remember { mutableStateOf(MusicTab.HOME) }
     var showDetail by remember { mutableStateOf(false) }
@@ -436,7 +439,15 @@ fun KorakaApp(
                             viewModel.saveOwnerGithubConfig(audioSettings.githubRepoSlug, enabled)
                         }
                     },
-                    onCheckUpdateNow = { slug -> viewModel.checkGitHubUpdate(slug, silent = false) }
+                    onCheckUpdateNow = { slug -> viewModel.checkGitHubUpdate(slug, silent = false) },
+                    onUpdateCustomAvatar = { uri ->
+                        viewModel.updateCustomAvatarFromPicker(uri)
+                        showToast(strings.settingsPhotoUpdated)
+                    },
+                    onResetCustomAvatar = {
+                        viewModel.clearCustomAvatar()
+                        showToast(strings.settingsPhotoReset)
+                    }
                 )
             }
 
@@ -490,7 +501,7 @@ fun KorakaApp(
                                 showDetail = true
                             },
                             userDisplayName = effectiveGreetingName.ifBlank { null },
-                            userPhotoUrl = accountState.user?.photoUrl?.toString(),
+                            userPhotoUrl = effectiveAvatarUrl.ifBlank { null },
                             showGreeting = audioSettings.showHomeGreeting,
                             showHomeAvatar = audioSettings.showHomeAvatar,
                             showSourceBadges = audioSettings.showSourceBadges,
@@ -536,6 +547,7 @@ fun KorakaApp(
 
                         MusicTab.FRIENDS -> FriendsHubScreen(
                             accountState = accountState,
+                            ownPhotoUrl = effectiveAvatarUrl,
                             friends = friendsList,
                             onOpenAddFriend = { showAddFriend = true },
                             onOpenChat = { friend -> viewModel.openChat(friend) },

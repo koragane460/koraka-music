@@ -54,11 +54,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.model.MusicArtist
 import com.example.data.model.MusicTrack
 import com.example.data.model.PlayerState
 import com.example.ui.components.ArtistCircleCard
 import com.example.ui.components.ErrorStateBanner
+import com.example.ui.components.KorakaEditorialGenreCard
+import com.example.ui.components.KorakaHeaderBannerCard
 import com.example.ui.components.KorakaLogoMark
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TrackRowItem
@@ -73,16 +76,17 @@ private data class HomeGenreTile(
     val code: String,
     val title: String,
     val query: String,
-    val accent: Color
+    val accent: Color,
+    val vibe: String
 )
 
 private val homeGenreTiles = listOf(
-    HomeGenreTile("01", "Pop", "Pop", Color(0xFF4F6B5D)),
-    HomeGenreTile("02", "Indie", "Indie", Color(0xFF526273)),
-    HomeGenreTile("03", "Lo-Fi", "Lo-Fi", Color(0xFF6B5E4C)),
-    HomeGenreTile("04", "Jazz", "Jazz", Color(0xFF5B5568)),
-    HomeGenreTile("05", "R&B", "RnB", Color(0xFF6B4F4F)),
-    HomeGenreTile("06", "Electronic", "Electronic", Color(0xFF485A6B))
+    HomeGenreTile("01", "Pop", "Pop", Color(0xFF4F8E6E), "Mainstream & Hits"),
+    HomeGenreTile("02", "Indie", "Indie", Color(0xFF5A80A8), "Alternatif & Hangat"),
+    HomeGenreTile("03", "Lo-Fi", "Lo-Fi", Color(0xFFB08A54), "Santai & Fokus"),
+    HomeGenreTile("04", "Jazz", "Jazz", Color(0xFF836EA8), "Midnight & Akustik"),
+    HomeGenreTile("05", "R&B", "RnB", Color(0xFFB56666), "Groove & Soul"),
+    HomeGenreTile("06", "Electronic", "Electronic", Color(0xFF4B899E), "Synth & Energi")
 )
 
 private val homeMoodOptions = listOf(
@@ -238,6 +242,19 @@ fun MusicHomeScreen(
             }
         }
 
+        // Top Editorial Artwork Banner
+        item {
+            KorakaHeaderBannerCard(
+                imageRes = R.drawable.img_header_home,
+                eyebrow = "KORAKA · ${regionLabel.uppercase()}",
+                title = strings.homePopular,
+                subtitle = strings.homeFullAudioSub,
+                height = 124.dp,
+                modifier = Modifier.padding(horizontal = 16.dp),
+                onClick = onOpenAiCurator
+            )
+        }
+
         // Loading / Error States
         if (uiState.isLoading && uiState.regionalChart.isEmpty() && uiState.globalChart.isEmpty()) {
             item {
@@ -265,68 +282,25 @@ fun MusicHomeScreen(
             Spacer(modifier = Modifier.height(10.dp))
             Column(
                 modifier = Modifier.padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 homeGenreTiles.chunked(2).forEach { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         pair.forEach { genre ->
-                            Surface(
-                                color = cs.surfaceVariant,
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(0.75.dp, cs.outlineVariant),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        onOpenGenre(genre.title, strings.homeGenreSub, genre.query)
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(4.dp)
-                                            .height(32.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(genre.accent)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = genre.code,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                                            color = cs.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = genre.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = cs.onSurface,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(cs.primary.copy(alpha = 0.14f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PlayArrow,
-                                            contentDescription = strings.actionPlay,
-                                            tint = cs.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
+                            KorakaEditorialGenreCard(
+                                code = genre.code,
+                                title = genre.title,
+                                vibeTag = genre.vibe,
+                                accent = genre.accent,
+                                usePlayBadge = true,
+                                onClick = {
+                                    onOpenGenre(genre.title, strings.homeGenreSub, genre.query)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }

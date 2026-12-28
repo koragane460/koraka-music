@@ -54,6 +54,7 @@ data class AudioSettings(
     // Account & Cloud
     val autoSyncCloud: Boolean = true,
     val customGreetingName: String = "",
+    val customAvatarUri: String = "",
     // Display & Interface
     val showHomeGreeting: Boolean = true,
     val showHomeAvatar: Boolean = true,
@@ -108,6 +109,7 @@ class AudioSettingsRepository(private val context: Context) {
         val PRIORITIZE_FULL = booleanPreferencesKey("prioritize_full_duration")
         val AUTO_SYNC = booleanPreferencesKey("auto_sync_cloud")
         val CUSTOM_GREETING = stringPreferencesKey("custom_greeting_name")
+        val CUSTOM_AVATAR_URI = stringPreferencesKey("custom_avatar_uri")
         val SHOW_HOME_GREETING = booleanPreferencesKey("show_home_greeting")
         val SHOW_HOME_AVATAR = booleanPreferencesKey("show_home_avatar")
         val SHOW_SOURCE_BADGES = booleanPreferencesKey("show_source_badges")
@@ -158,6 +160,7 @@ class AudioSettingsRepository(private val context: Context) {
             prioritizeFullDuration = prefs[Keys.PRIORITIZE_FULL] ?: true,
             autoSyncCloud = prefs[Keys.AUTO_SYNC] ?: true,
             customGreetingName = prefs[Keys.CUSTOM_GREETING].orEmpty(),
+            customAvatarUri = prefs[Keys.CUSTOM_AVATAR_URI].orEmpty(),
             showHomeGreeting = prefs[Keys.SHOW_HOME_GREETING] ?: true,
             showHomeAvatar = prefs[Keys.SHOW_HOME_AVATAR] ?: true,
             showSourceBadges = prefs[Keys.SHOW_SOURCE_BADGES] ?: false,
@@ -261,6 +264,7 @@ class AudioSettingsRepository(private val context: Context) {
     suspend fun setPrioritizeFullDuration(enabled: Boolean) = edit { it[Keys.PRIORITIZE_FULL] = enabled }
     suspend fun setAutoSyncCloud(enabled: Boolean) = edit { it[Keys.AUTO_SYNC] = enabled }
     suspend fun setCustomGreetingName(name: String) = edit { it[Keys.CUSTOM_GREETING] = name.trim().take(30) }
+    suspend fun setCustomAvatarUri(uri: String) = edit { it[Keys.CUSTOM_AVATAR_URI] = uri.trim() }
     suspend fun setShowHomeGreeting(enabled: Boolean) = edit { it[Keys.SHOW_HOME_GREETING] = enabled }
     suspend fun setShowHomeAvatar(enabled: Boolean) = edit { it[Keys.SHOW_HOME_AVATAR] = enabled }
     suspend fun setShowSourceBadges(enabled: Boolean) = edit { it[Keys.SHOW_SOURCE_BADGES] = enabled }

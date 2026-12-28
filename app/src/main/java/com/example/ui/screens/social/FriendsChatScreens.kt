@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.model.MusicTrack
 import com.example.data.model.UiState
 import com.example.data.repository.ChatMessageItem
@@ -84,6 +85,7 @@ import com.example.data.repository.FriendListItem
 import com.example.data.repository.KorakaUserProfile
 import com.example.data.repository.MessageTickStatus
 import com.example.ui.components.ErrorStateBanner
+import com.example.ui.components.KorakaHeaderBannerCard
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalKorakaStrings
 import com.example.ui.viewmodel.AccountUiState
@@ -103,6 +105,7 @@ fun FriendsHubScreen(
     onOpenChat: (FriendListItem) -> Unit,
     onRemoveFriend: (String) -> Unit,
     onCopyIdFeedback: (String) -> Unit,
+    ownPhotoUrl: String = "",
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -118,54 +121,34 @@ fun FriendsHubScreen(
         contentPadding = PaddingValues(bottom = 176.dp, top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header + Add Friend CTA
+        // Header Banner + Add Friend CTA
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "SOCIAL",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = JetBrainsMono,
-                            letterSpacing = 2.sp
+            KorakaHeaderBannerCard(
+                imageRes = R.drawable.img_header_friends,
+                eyebrow = "SOCIAL",
+                title = strings.friendsTitle,
+                subtitle = strings.friendsSubtitle,
+                height = 124.dp,
+                modifier = Modifier.padding(horizontal = 16.dp),
+                trailingContent = {
+                    Button(
+                        onClick = onOpenAddFriend,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cs.primary,
+                            contentColor = cs.onPrimary
                         ),
-                        color = cs.primary
-                    )
-                    Text(
-                        text = strings.friendsTitle,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = cs.onBackground,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = strings.friendsSubtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant
-                    )
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("friends_add_btn")
+                    ) {
+                        Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.friendsAddBtn, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
                 }
-                Spacer(modifier = Modifier.width(10.dp))
-                Button(
-                    onClick = onOpenAddFriend,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = cs.primary,
-                        contentColor = cs.onPrimary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("friends_add_btn")
-                ) {
-                    Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(strings.friendsAddBtn, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
-            }
+            )
         }
 
         // Current User Koraka ID Card
@@ -187,7 +170,7 @@ fun FriendsHubScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     UserAvatarWithStatus(
-                        photoUrl = user?.photoUrl?.toString().orEmpty(),
+                        photoUrl = ownPhotoUrl.ifBlank { user?.photoUrl?.toString().orEmpty() },
                         name = user?.displayName ?: "K",
                         isOnline = user != null,
                         sizeDp = 46

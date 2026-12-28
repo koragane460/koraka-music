@@ -52,6 +52,9 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -64,6 +67,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1216,6 +1221,58 @@ class MusicViewModel(
 
     fun setAutoCheckUpdates(enabled: Boolean) {
         viewModelScope.launch { audioSettingsRepository.setAutoCheckUpdates(enabled) }
+    }
+
+    fun updateCustomAvatarFromPicker(sourceUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val appContext = getApplication<Application>()
+            runCatching {
+                val decoded = appContext.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                } ?: return@runCatching
+
+                val maxSide = 512
+                val scale = minOf(
+                    maxSide.toFloat() / decoded.width.coerceAtLeast(1),
+                    maxSide.toFloat() / decoded.height.coerceAtLeast(1),
+                    1f
+                )
+                val finalBmp = if (scale < 0.99f) {
+                    Bitmap.createScaledBitmap(
+                        decoded,
+                        (decoded.width * scale).toInt().coerceAtLeast(1),
+                        (decoded.height * scale).toInt().coerceAtLeast(1),
+                        true
+                    )
+                } else {
+                    decoded
+                }
+
+                // Delete old local avatar files to avoid stale files and ensure fresh Coil key
+                appContext.filesDir.listFiles { _, name ->
+                    name.startsWith("koraka_avatar_") && name.endsWith(".jpg")
+                }?.forEach { it.delete() }
+
+                val outFile = File(appContext.filesDir, "koraka_avatar_${System.currentTimeMillis()}.jpg")
+                FileOutputStream(outFile).use { fos ->
+                    finalBmp.compress(Bitmap.CompressFormat.JPEG, 88, fos)
+                }
+                if (finalBmp !== decoded) decoded.recycle()
+                finalBmp.recycle()
+
+                audioSettingsRepository.setCustomAvatarUri(Uri.fromFile(outFile).toString())
+            }
+        }
+    }
+
+    fun clearCustomAvatar() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val appContext = getApplication<Application>()
+            appContext.filesDir.listFiles { _, name ->
+                name.startsWith("koraka_avatar_") && name.endsWith(".jpg")
+            }?.forEach { it.delete() }
+            audioSettingsRepository.setCustomAvatarUri("")
+        }
     }
 
     // AI Music Chat Assistant (Real Gemini via Firebase AI Logic)

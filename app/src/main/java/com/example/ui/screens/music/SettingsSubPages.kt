@@ -2,9 +2,11 @@ package com.example.ui.screens.music
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
@@ -171,7 +174,9 @@ data class SettingsActions(
     val onCompactDensityChange: (Boolean) -> Unit = {},
     val onGithubRepoSlugChange: (String) -> Unit = {},
     val onAutoCheckUpdatesChange: (Boolean) -> Unit = {},
-    val onCheckUpdateNow: (String) -> Unit = {}
+    val onCheckUpdateNow: (String) -> Unit = {},
+    val onUpdateCustomAvatar: (Uri) -> Unit = {},
+    val onResetCustomAvatar: () -> Unit = {}
 )
 
 @Composable
@@ -184,8 +189,19 @@ internal fun AccountGoogleSubPage(
     onOpenDeviceGoogleSettings: () -> Unit
 ) {
     val user = accountState.user
+    val strings = com.example.ui.theme.LocalKorakaStrings.current
+    val cs = MaterialTheme.colorScheme
     var greetingDraft by remember(audioSettings.customGreetingName) {
         mutableStateOf(audioSettings.customGreetingName)
+    }
+    val hasCustomAvatar = audioSettings.customAvatarUri.isNotBlank()
+    val effectiveAvatarModel: Any? = if (hasCustomAvatar) audioSettings.customAvatarUri else user?.photoUrl
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            actions.onUpdateCustomAvatar(pickedUri)
+        }
     }
 
     LazyColumn(
@@ -198,21 +214,48 @@ internal fun AccountGoogleSubPage(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(60.dp)
-                                .clip(CircleShape)
-                                .background(KorakaElevatedSurface)
-                                .border(1.5.dp, if (user != null) KorakaEmerald else KorakaOutline, CircleShape),
-                            contentAlignment = Alignment.Center
+                                .size(68.dp)
+                                .clickable {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                                .testTag("account_avatar_picker_btn")
                         ) {
-                            if (user?.photoUrl != null) {
-                                AsyncImage(
-                                    model = user.photoUrl,
-                                    contentDescription = "Foto Google",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(KorakaElevatedSurface)
+                                    .border(1.5.dp, if (user != null || hasCustomAvatar) KorakaEmerald else KorakaOutline, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (effectiveAvatarModel != null) {
+                                    AsyncImage(
+                                        model = effectiveAvatarModel,
+                                        contentDescription = strings.settingsChangePhoto,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = KorakaTextSecondary, modifier = Modifier.size(40.dp))
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(cs.primary)
+                                    .border(1.5.dp, cs.surface, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhotoCamera,
+                                    contentDescription = strings.settingsChangePhoto,
+                                    tint = cs.onPrimary,
+                                    modifier = Modifier.size(13.dp)
                                 )
-                            } else {
-                                Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = KorakaTextSecondary, modifier = Modifier.size(38.dp))
                             }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
@@ -222,7 +265,7 @@ internal fun AccountGoogleSubPage(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = user?.displayName ?: com.example.ui.theme.LocalKorakaStrings.current.settingsNotSignedIn,
+                                    text = user?.displayName ?: strings.settingsNotSignedIn,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = KorakaTextPrimary,
                                     fontWeight = FontWeight.Bold,
@@ -237,7 +280,7 @@ internal fun AccountGoogleSubPage(
                                     )
                                 }
                             }
-                            Text(user?.email ?: com.example.ui.theme.LocalKorakaStrings.current.settingsProfileSignInSub, style = MaterialTheme.typography.bodySmall, color = KorakaTextSecondary)
+                            Text(user?.email ?: strings.settingsProfileSignInSub, style = MaterialTheme.typography.bodySmall, color = KorakaTextSecondary)
                             if (user != null) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                                     Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = KorakaEmerald, modifier = Modifier.size(14.dp))
@@ -248,6 +291,38 @@ internal fun AccountGoogleSubPage(
                                         color = KorakaEmerald
                                     )
                                 }
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            border = BorderStroke(1.dp, KorakaOutline),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("change_profile_photo_btn")
+                        ) {
+                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, tint = cs.primary, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.settingsChangePhoto, color = KorakaTextPrimary, maxLines = 1)
+                        }
+                        if (hasCustomAvatar) {
+                            OutlinedButton(
+                                onClick = actions.onResetCustomAvatar,
+                                border = BorderStroke(1.dp, KorakaOutline),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("reset_profile_photo_btn")
+                            ) {
+                                Text(strings.settingsResetPhoto, color = KorakaTextSecondary, maxLines = 1)
                             }
                         }
                     }

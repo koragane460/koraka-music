@@ -1,20 +1,31 @@
 package com.example.ui.components
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -22,15 +33,273 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LocalIsKorakaDark
+import com.example.ui.theme.SoraFontFamily
 import java.util.Locale
+
+@Composable
+fun KorakaHeaderBannerCard(
+    @DrawableRes imageRes: Int,
+    eyebrow: String,
+    title: String,
+    subtitle: String? = null,
+    height: Dp = 128.dp,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    trailingContent: (@Composable BoxScope.() -> Unit)? = null
+) {
+    val cs = MaterialTheme.colorScheme
+    val previewPainter = if (LocalInspectionMode.current) painterResource(imageRes) else null
+    val shape = RoundedCornerShape(18.dp)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(shape)
+            .background(Color(0xFF141A1A))
+            .border(0.85.dp, cs.outlineVariant, shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        AsyncImage(
+            model = imageRes,
+            contentDescription = title,
+            placeholder = previewPainter,
+            error = previewPainter,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0f to Color.Black.copy(alpha = 0.80f),
+                        0.55f to Color.Black.copy(alpha = 0.45f),
+                        1f to Color.Black.copy(alpha = 0.25f)
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.5f to Color.Black.copy(alpha = 0.22f),
+                        1f to Color.Black.copy(alpha = 0.72f)
+                    )
+                )
+        )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth(if (trailingContent != null) 0.68f else 1f)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Text(
+                text = eyebrow.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMono,
+                    letterSpacing = 1.8.sp,
+                    fontSize = 10.sp
+                ),
+                color = Color(0xFF9AC5AC),
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontFamily = SoraFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.80f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (trailingContent != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(14.dp),
+                content = trailingContent
+            )
+        }
+    }
+}
+
+@Composable
+fun KorakaEditorialGenreCard(
+    code: String,
+    title: String,
+    vibeTag: String,
+    accent: Color,
+    usePlayBadge: Boolean = true,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    val isDark = LocalIsKorakaDark.current
+    val shape = RoundedCornerShape(16.dp)
+    val startColor = accent.copy(alpha = if (isDark) 0.34f else 0.22f)
+    val endColor = cs.surfaceVariant
+
+    Box(
+        modifier = modifier
+            .height(92.dp)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(startColor, endColor),
+                    start = Offset(0f, 0f),
+                    end = Offset(520f, 260f)
+                )
+            )
+            .border(
+                width = 0.85.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(accent.copy(alpha = 0.55f), cs.outlineVariant)
+                ),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+    ) {
+        // Subtle stylized vinyl & acoustic waveform motif on right side
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val discCenter = Offset(w * 0.88f, h * 0.86f)
+            val baseR = h * 0.56f
+            drawCircle(
+                color = accent.copy(alpha = if (isDark) 0.22f else 0.16f),
+                radius = baseR,
+                center = discCenter,
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+            drawCircle(
+                color = accent.copy(alpha = if (isDark) 0.32f else 0.22f),
+                radius = baseR * 0.64f,
+                center = discCenter,
+                style = Stroke(width = 1.2.dp.toPx())
+            )
+            drawCircle(
+                color = accent.copy(alpha = 0.42f),
+                radius = baseR * 0.26f,
+                center = discCenter
+            )
+            // Micro soundbar accent ticks near left top/bottom edge
+            val barX = w * 0.06f
+            drawLine(
+                color = accent,
+                start = Offset(barX, h * 0.20f),
+                end = Offset(barX + 18.dp.toPx(), h * 0.20f),
+                strokeWidth = 2.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 13.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = accent.copy(alpha = if (isDark) 0.28f else 0.18f),
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(0.6.dp, accent.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = code,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMono,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = if (isDark) Color.White.copy(alpha = 0.92f) else accent,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isDark) Color.White.copy(alpha = 0.12f)
+                            else accent.copy(alpha = 0.16f)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (usePlayBadge) Icons.Rounded.PlayArrow else Icons.Rounded.ChevronRight,
+                        contentDescription = title,
+                        tint = if (isDark) Color.White else accent,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = SoraFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = cs.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = vibeTag,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun QualityBadge(

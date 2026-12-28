@@ -302,18 +302,19 @@ private fun SettingsMainHub(
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val effectiveAvatarModel: Any? = audioSettings.customAvatarUri.takeIf { it.isNotBlank() } ?: user?.photoUrl
                     Box(
                         modifier = Modifier
                             .size(54.dp)
                             .clip(CircleShape)
                             .background(cs.background)
-                            .border(1.dp, if (user != null) cs.primary else cs.outlineVariant, CircleShape),
+                            .border(1.dp, if (user != null || effectiveAvatarModel != null) cs.primary else cs.outlineVariant, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (user?.photoUrl != null) {
+                        if (effectiveAvatarModel != null) {
                             AsyncImage(
-                                model = user.photoUrl,
-                                contentDescription = user.displayName ?: strings.settingsAccount,
+                                model = effectiveAvatarModel,
+                                contentDescription = user?.displayName ?: strings.settingsAccount,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )

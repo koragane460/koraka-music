@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.model.MusicAlbum
 import com.example.data.model.MusicArtist
 import com.example.data.model.MusicTrack
@@ -56,30 +57,32 @@ import com.example.data.model.SearchFilter
 import com.example.data.model.UiState
 import com.example.ui.components.ArtistCircleCard
 import com.example.ui.components.ErrorStateBanner
+import com.example.ui.components.KorakaEditorialGenreCard
+import com.example.ui.components.KorakaHeaderBannerCard
 import com.example.ui.components.TrackRowItem
-import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalKorakaStrings
 
 private data class EditorialGenre(
     val code: String,
     val title: String,
     val query: String,
-    val swatch: Color
+    val swatch: Color,
+    val vibe: String
 )
 
 private val searchGenres = listOf(
-    EditorialGenre("01", "Pop", "Pop", Color(0xFF4F6B5D)),
-    EditorialGenre("02", "Indie", "Indie", Color(0xFF526273)),
-    EditorialGenre("03", "Lo-Fi", "Lo-Fi", Color(0xFF6B5E4C)),
-    EditorialGenre("04", "Jazz", "Jazz", Color(0xFF5B5568)),
-    EditorialGenre("05", "R&B / Soul", "RnB", Color(0xFF6B4F4F)),
-    EditorialGenre("06", "Rock", "Rock", Color(0xFF49545C)),
-    EditorialGenre("07", "Hip-Hop", "Hip Hop", Color(0xFF5D5A47)),
-    EditorialGenre("08", "Acoustic", "Acoustic", Color(0xFF53665A)),
-    EditorialGenre("09", "Electronic", "Electronic", Color(0xFF485A6B)),
-    EditorialGenre("10", "K-Pop", "K-Pop", Color(0xFF645460)),
-    EditorialGenre("11", "J-Pop", "J-Pop", Color(0xFF4F5D6B)),
-    EditorialGenre("12", "Classical", "Classical", Color(0xFF5E5A53))
+    EditorialGenre("01", "Pop", "Pop", Color(0xFF4F8E6E), "Mainstream & Hits"),
+    EditorialGenre("02", "Indie", "Indie", Color(0xFF5A80A8), "Alternatif & Hangat"),
+    EditorialGenre("03", "Lo-Fi", "Lo-Fi", Color(0xFFB08A54), "Santai & Fokus"),
+    EditorialGenre("04", "Jazz", "Jazz", Color(0xFF836EA8), "Midnight & Akustik"),
+    EditorialGenre("05", "R&B / Soul", "RnB", Color(0xFFB56666), "Groove & Soul"),
+    EditorialGenre("06", "Rock", "Rock", Color(0xFF7B8C99), "Gitar & Energi"),
+    EditorialGenre("07", "Hip-Hop", "Hip Hop", Color(0xFF9C935B), "Beat & Flow"),
+    EditorialGenre("08", "Acoustic", "Acoustic", Color(0xFF5E9475), "Intim & Alami"),
+    EditorialGenre("09", "Electronic", "Electronic", Color(0xFF4B899E), "Synth & Club"),
+    EditorialGenre("10", "K-Pop", "K-Pop", Color(0xFFA66F98), "Seoul & Dance"),
+    EditorialGenre("11", "J-Pop", "J-Pop", Color(0xFF5C7FA6), "Tokyo & Melodi"),
+    EditorialGenre("12", "Classical", "Classical", Color(0xFF8E8779), "Orkestra & Piano")
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -118,12 +121,22 @@ fun MusicSearchScreen(
             .statusBarsPadding()
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text(
-                text = strings.navSearch,
-                style = MaterialTheme.typography.headlineMedium,
-                color = cs.onBackground,
-                fontWeight = FontWeight.Bold
-            )
+            if (query.isBlank()) {
+                KorakaHeaderBannerCard(
+                    imageRes = R.drawable.img_header_search,
+                    eyebrow = "KORAKA DISCOVER",
+                    title = strings.navSearch,
+                    subtitle = strings.searchExploreGenreSub,
+                    height = 112.dp
+                )
+            } else {
+                Text(
+                    text = strings.navSearch,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = cs.onBackground,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Spacer(modifier = Modifier.height(10.dp))
             OutlinedTextField(
                 value = query,
@@ -219,52 +232,17 @@ fun MusicSearchScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         pair.forEach { genre ->
-                            Surface(
-                                color = cs.surfaceVariant,
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(0.75.dp, cs.outlineVariant),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        onOpenGenre(genre.title, strings.searchExploreGenreSub, genre.query)
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(4.dp)
-                                            .height(34.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(genre.swatch)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = genre.code,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                                            color = cs.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = genre.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = cs.onSurface,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Rounded.ChevronRight,
-                                        contentDescription = null,
-                                        tint = cs.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
+                            KorakaEditorialGenreCard(
+                                code = genre.code,
+                                title = genre.title,
+                                vibeTag = genre.vibe,
+                                accent = genre.swatch,
+                                usePlayBadge = false,
+                                onClick = {
+                                    onOpenGenre(genre.title, strings.searchExploreGenreSub, genre.query)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }

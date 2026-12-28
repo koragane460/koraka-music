@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -16,19 +15,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -47,20 +41,16 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.BuildConfig
+import coil.compose.AsyncImage
 import com.example.R
-import com.example.ui.theme.IbmPlexMonoFontFamily
 import com.example.ui.theme.LocalIsKorakaDark
-import com.example.ui.theme.SoraFontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 private val KorakaIconBgHex = Color(0xFF141A1A)
 private val KorakaIconSageHex = Color(0xFF8FB8A0)
@@ -250,12 +240,10 @@ fun KorakaLyricsIcon(
 }
 
 /**
- * Multi-stage animated Koraka launch splash:
- * 1. Expanding hairline soundwave rings centered behind the icon.
- * 2. Sculpted #141A1A squircle tile springs into center while the K monogram draws in.
- * 3. Smoothly morphs/crossfades into the crisp official APK launcher icon mark.
- * 4. Bold Sora "KORAKA" wordmark & IBM Plex Mono subtitle slide up & track cleanly.
- * 5. Calm fade out into the app. Tap anywhere to skip.
+ * Creative Sliced-Logo Splash:
+ * Zero text, zero background ripples or particles — exclusively the Koraka logo
+ * cleanly cut into 4 interlocking geometric diagonal shards that buoyantly float,
+ * rotate, and spring-lock into the unified squircle icon before fading into the app.
  */
 @Composable
 fun KorakaSplashOverlay(
@@ -263,51 +251,95 @@ fun KorakaSplashOverlay(
 ) {
     val isDark = LocalIsKorakaDark.current
     val bg = if (isDark) KorakaIconBgHex else MaterialTheme.colorScheme.background
-    val ink = if (isDark) KorakaIconIvoryHex else MaterialTheme.colorScheme.onBackground
-    val muted = ink.copy(alpha = 0.58f)
-    val ringColor = if (isDark) KorakaIconSageHex else MaterialTheme.colorScheme.primary
+    val previewPainter = if (LocalInspectionMode.current) {
+        painterResource(R.drawable.koraka_app_icon)
+    } else {
+        null
+    }
 
-    val badgeScale = remember { Animatable(0.72f) }
-    val badgeAlpha = remember { Animatable(0f) }
-    val drawProgress = remember { Animatable(0f) }
-    val iconCrossfade = remember { Animatable(0f) }
-    val ringProgress = remember { Animatable(0f) }
-    val wordAlpha = remember { Animatable(0f) }
-    val wordOffsetY = remember { Animatable(18f) }
-    val wordTracking = remember { Animatable(14f) }
+    // 4 interlocking diagonal polygon slices (with ~1.2% overlap to prevent hairline seams on lock)
+    val shardShapes = remember {
+        listOf(
+            // Piece 0: Upper-left vertical stem sector
+            GenericShape { s, _ ->
+                moveTo(0f, 0f)
+                lineTo(s.width * 0.56f, 0f)
+                lineTo(s.width * 0.43f, s.height * 0.58f)
+                lineTo(0f, s.height * 0.65f)
+                close()
+            },
+            // Piece 1: Upper-right sage play-wedge sector
+            GenericShape { s, _ ->
+                moveTo(s.width * 0.54f, 0f)
+                lineTo(s.width, 0f)
+                lineTo(s.width, s.height * 0.45f)
+                lineTo(s.width * 0.41f, s.height * 0.59f)
+                close()
+            },
+            // Piece 2: Lower-left anchor & inner dot sector
+            GenericShape { s, _ ->
+                moveTo(0f, s.height * 0.63f)
+                lineTo(s.width * 0.43f, s.height * 0.56f)
+                lineTo(s.width * 0.59f, s.height)
+                lineTo(0f, s.height)
+                close()
+            },
+            // Piece 3: Lower-right sweeping arc leg sector
+            GenericShape { s, _ ->
+                moveTo(s.width * 0.41f, s.height * 0.57f)
+                lineTo(s.width, s.height * 0.43f)
+                lineTo(s.width, s.height)
+                lineTo(s.width * 0.57f, s.height)
+                close()
+            }
+        )
+    }
+
+    // Initial buoyant scatter offsets (dp) and tilt angles (deg) for each shard
+    val shardStartOffsets = remember {
+        listOf(
+            Offset(-38f, -32f),
+            Offset(42f, -26f),
+            Offset(-30f, 38f),
+            Offset(36f, 34f)
+        )
+    }
+    val shardStartRotations = remember { listOf(-15f, 14f, 11f, -13f) }
+
+    val p0 = remember { Animatable(0f) }
+    val p1 = remember { Animatable(0f) }
+    val p2 = remember { Animatable(0f) }
+    val p3 = remember { Animatable(0f) }
+    val shardProgresses = remember { listOf(p0, p1, p2, p3) }
+
+    val shardAlpha = remember { Animatable(0f) }
+    val lockSolidAlpha = remember { Animatable(0f) }
+    val lockPulseScale = remember { Animatable(1f) }
     val exitAlpha = remember { Animatable(1f) }
 
-    val ambientSpin = rememberInfiniteTransition(label = "splash_ring_spin")
-    val spinDeg by ambientSpin.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
-        label = "spin"
-    )
-
     LaunchedEffect(Unit) {
-        launch { badgeAlpha.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
         launch {
-            badgeScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = 220f
-                )
-            )
+            shardAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
         }
-        launch { drawProgress.animateTo(1f, tween(680, easing = FastOutSlowInEasing)) }
-        launch { ringProgress.animateTo(1f, tween(1300, easing = FastOutSlowInEasing)) }
+        val springSpec = spring<Float>(
+            dampingRatio = 0.62f,
+            stiffness = 195f
+        )
+        // Buoyant staggered assembly of the 4 cut logo shards
+        shardProgresses.forEachIndexed { idx, anim ->
+            launch {
+                delay(idx * 65L)
+                anim.animateTo(1f, springSpec)
+            }
+        }
+        delay(760)
+        // Seamless lock into crisp un-sliced squircle icon with subtle settle pulse
+        launch { lockSolidAlpha.animateTo(1f, tween(180, easing = FastOutSlowInEasing)) }
+        lockPulseScale.animateTo(1.045f, tween(140, easing = FastOutSlowInEasing))
+        lockPulseScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 280f))
 
-        delay(480)
-        launch { iconCrossfade.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
-        delay(120)
-        launch { wordAlpha.animateTo(1f, tween(380, easing = FastOutSlowInEasing)) }
-        launch { wordOffsetY.animateTo(0f, tween(420, easing = FastOutSlowInEasing)) }
-        launch { wordTracking.animateTo(6.5f, tween(520, easing = FastOutSlowInEasing)) }
-
-        delay(980)
-        exitAlpha.animateTo(0f, tween(320, easing = FastOutSlowInEasing))
+        delay(260)
+        exitAlpha.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
         onFinished()
     }
 
@@ -322,130 +354,65 @@ fun KorakaSplashOverlay(
             ) { onFinished() },
         contentAlignment = Alignment.Center
     ) {
-        // Concentric acoustic ripple rings centered behind logo
-        Canvas(modifier = Modifier.size(300.dp)) {
-            val rp = ringProgress.value
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val maxR = size.minDimension * 0.48f
+        val logoSize = 118.dp
+        val squircleShape = RoundedCornerShape(29.dp)
+        val borderColor = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f)
 
-            listOf(0f, 0.22f, 0.44f).forEachIndexed { idx, delayOff ->
-                val wave = ((rp - delayOff) / 0.56f).coerceIn(0f, 1f)
-                if (wave > 0f && wave < 1f) {
-                    val alpha = (1f - wave) * (0.28f - idx * 0.06f)
-                    drawCircle(
-                        color = ringColor.copy(alpha = alpha),
-                        radius = maxR * (0.30f + 0.70f * wave),
-                        center = Offset(cx, cy),
-                        style = Stroke(width = 1.6f)
+        Box(
+            modifier = Modifier
+                .size(logoSize)
+                .scale(lockPulseScale.value),
+            contentAlignment = Alignment.Center
+        ) {
+            // Render the 4 cut logo shards assembling buoyantly into the squircle
+            shardShapes.forEachIndexed { idx, sliceShape ->
+                val t = shardProgresses[idx].value
+                val inv = 1f - t
+                val off = shardStartOffsets[idx]
+                val rot = shardStartRotations[idx] * inv
+                val shardScale = 0.86f + 0.14f * t
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(shardAlpha.value * (1f - lockSolidAlpha.value * 0.92f))
+                        .offset {
+                            IntOffset(
+                                x = (off.x * inv).dp.roundToPx(),
+                                y = (off.y * inv).dp.roundToPx()
+                            )
+                        }
+                        .rotate(rot)
+                        .scale(shardScale)
+                        .clip(sliceShape)
+                        .clip(squircleShape)
+                ) {
+                    AsyncImage(
+                        model = R.drawable.koraka_app_icon,
+                        contentDescription = if (idx == 0) "Koraka" else null,
+                        placeholder = previewPainter,
+                        error = previewPainter,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }
 
-            // Subtle orbiting progress arc hugging the squircle badge
-            if (rp > 0.1f) {
-                val arcR = 68.dp.toPx()
-                drawArc(
-                    color = ringColor.copy(alpha = 0.36f * wordAlpha.value.coerceAtLeast(0.45f)),
-                    startAngle = spinDeg - 45f,
-                    sweepAngle = 78f * drawProgress.value,
-                    useCenter = false,
-                    topLeft = Offset(cx - arcR, cy - arcR),
-                    size = Size(arcR * 2f, arcR * 2f),
-                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
-        }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            // Animated logo container: draws monogram strokes, then settles smoothly into exact APK icon
-            Box(
-                modifier = Modifier
-                    .size(112.dp)
-                    .scale(badgeScale.value)
-                    .alpha(badgeAlpha.value)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(KorakaIconBgHex)
-                    .border(
-                        width = 1.dp,
-                        color = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(28.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                // Stage 1: Stroke-drawn animated architectural K
-                KorakaLogoMark(
-                    size = 78.dp,
-                    animated = true,
-                    drawProgress = drawProgress.value,
-                    tintOverride = KorakaIconIvoryHex,
-                    accentOverride = KorakaIconSageHex,
-                    modifier = Modifier.alpha(1f - iconCrossfade.value)
-                )
-
-                // Stage 2: Exact APK launcher icon crossfade + subtle scale settle
-                Image(
-                    painter = painterResource(id = R.drawable.koraka_app_icon),
+            // Unified crisp Koraka squircle icon upon shard lock
+            if (lockSolidAlpha.value > 0f) {
+                AsyncImage(
+                    model = R.drawable.koraka_app_icon,
                     contentDescription = "Koraka",
+                    placeholder = previewPainter,
+                    error = previewPainter,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(iconCrossfade.value)
-                        .scale(0.94f + 0.06f * iconCrossfade.value)
+                        .alpha(lockSolidAlpha.value)
+                        .clip(squircleShape)
+                        .border(1.dp, borderColor, squircleShape)
                 )
             }
-
-            Spacer(modifier = Modifier.height(26.dp))
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .alpha(wordAlpha.value)
-                    .offset { IntOffset(0, wordOffsetY.value.dp.roundToPx()) }
-            ) {
-                Text(
-                    text = "KORAKA",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontFamily = SoraFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = wordTracking.value.sp
-                    ),
-                    color = ink
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "AUDIO  •  LYRICS  •  STUDIO",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = IbmPlexMonoFontFamily,
-                        letterSpacing = 2.sp,
-                        fontSize = 10.sp
-                    ),
-                    color = muted
-                )
-            }
-        }
-
-        // Subtle version & build stamp anchored cleanly at the bottom
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 26.dp)
-                .alpha(wordAlpha.value * 0.85f)
-        ) {
-            Text(
-                text = "v${BuildConfig.VERSION_NAME}  ·  BUILD ${BuildConfig.VERSION_CODE}",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = IbmPlexMonoFontFamily,
-                    letterSpacing = 1.6.sp,
-                    fontSize = 10.sp
-                ),
-                color = ink.copy(alpha = 0.45f)
-            )
         }
     }
 }

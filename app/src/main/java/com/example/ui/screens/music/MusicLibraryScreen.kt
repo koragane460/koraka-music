@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -61,10 +62,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.model.MusicArtist
 import com.example.data.model.MusicPlaylist
 import com.example.data.model.MusicTrack
 import com.example.data.model.PlayerState
+import com.example.ui.components.KorakaHeaderBannerCard
 import com.example.ui.components.TrackRowItem
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalKorakaStrings
@@ -126,40 +129,33 @@ fun MusicLibraryScreen(
         contentPadding = PaddingValues(bottom = 176.dp, top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Editorial Header
+        // Editorial Artwork Banner Header
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = strings.libTitle,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = cs.onBackground,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "${likedTracks.size} ${strings.songsUnit} · ${playlists.size} ${strings.libPlaylists.lowercase()} · ${followedArtists.size} ${strings.libArtists.lowercase()}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
-                        color = cs.onSurfaceVariant
-                    )
+            KorakaHeaderBannerCard(
+                imageRes = R.drawable.img_header_library,
+                eyebrow = "KOLEKSI PRIBADI",
+                title = strings.libTitle,
+                subtitle = "${likedTracks.size} ${strings.songsUnit} · ${playlists.size} ${strings.libPlaylists.lowercase()} · ${followedArtists.size} ${strings.libArtists.lowercase()}",
+                height = 124.dp,
+                modifier = Modifier.padding(horizontal = 16.dp),
+                trailingContent = {
+                    OutlinedButton(
+                        onClick = { showCreatePlaylistDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.Black.copy(alpha = 0.56f),
+                            contentColor = Color.White
+                        ),
+                        border = BorderStroke(0.85.dp, Color.White.copy(alpha = 0.42f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFF9AC5AC), modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(strings.libNewPlaylist, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
                 }
-                OutlinedButton(
-                    onClick = { showCreatePlaylistDialog = true },
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(0.85.dp, cs.outlineVariant),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(strings.libNewPlaylist, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
-            }
+            )
         }
 
         // Featured Liked Songs Hero Card (balanced modern card layout)

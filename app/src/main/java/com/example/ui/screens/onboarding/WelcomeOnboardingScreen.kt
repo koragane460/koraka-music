@@ -132,14 +132,14 @@ fun WelcomeOnboardingScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Balanced top header with optically centered step indicator
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 520.dp),
+                    .widthIn(max = 560.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -195,7 +195,7 @@ fun WelcomeOnboardingScreen(
                 Box(modifier = Modifier.size(48.dp))
             }
 
-            // Centered step body (all buttons live harmoniously inside each step, never stranded!)
+            // Centered step body (spacious, un-cramped layout across all steps)
             AnimatedContent(
                 targetState = step,
                 transitionSpec = {
@@ -277,41 +277,41 @@ private fun CenteredWelcomeStep(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 16.dp),
+            .padding(vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 380.dp),
+                .widthIn(max = 540.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Centered emblem with calm breathing halo ring
             Box(
-                modifier = Modifier.size(132.dp),
+                modifier = Modifier.size(144.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(120.dp)
+                        .size(130.dp)
                         .scale(ringScale)
-                        .clip(RoundedCornerShape(32.dp))
-                        .border(1.2.dp, cs.primary.copy(alpha = ringAlpha), RoundedCornerShape(32.dp))
+                        .clip(RoundedCornerShape(34.dp))
+                        .border(1.2.dp, cs.primary.copy(alpha = ringAlpha), RoundedCornerShape(34.dp))
                 )
                 KorakaAppIconBadge(
-                    size = 94.dp,
+                    size = 102.dp,
                     cornerRatio = 0.25f
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
             Text(
                 text = "KORAKA",
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = IbmPlexMonoFontFamily,
-                    letterSpacing = 4.5.sp,
+                    letterSpacing = 5.sp,
                     fontWeight = FontWeight.Medium
                 ),
                 color = cs.primary,
@@ -325,7 +325,7 @@ private fun CenteredWelcomeStep(
                 style = MaterialTheme.typography.displaySmall.copy(
                     fontFamily = SoraFontFamily,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 36.sp
+                    lineHeight = 40.sp
                 ),
                 color = cs.onBackground,
                 textAlign = TextAlign.Center
@@ -337,16 +337,18 @@ private fun CenteredWelcomeStep(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontFamily = DmSansFontFamily,
-                    lineHeight = 23.sp
+                    lineHeight = 24.sp
                 ),
                 color = cs.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 6.dp)
             )
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
-            // Compact centered feature chips
+            // Open centered feature chips
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -361,18 +363,19 @@ private fun CenteredWelcomeStep(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = DmSansFontFamily,
                                 fontWeight = FontWeight.Medium,
-                                fontSize = 11.5.sp
+                                fontSize = 12.sp
                             ),
                             color = cs.onSurface,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(34.dp))
+            Spacer(modifier = Modifier.height(38.dp))
 
-            // Primary action sits gracefully right below the centered hero block
+            // Full-width spacious primary action button
             Button(
                 onClick = onNext,
                 shape = CircleShape,
@@ -382,15 +385,15 @@ private fun CenteredWelcomeStep(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 280.dp)
-                    .height(52.dp)
+                    .height(54.dp)
                     .testTag("onboarding_next_btn")
             ) {
                 Text(
                     text = ctaLabel,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = SoraFontFamily,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp
                     )
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -433,7 +436,7 @@ private fun CenteredLanguageStep(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 440.dp)
+                .widthIn(max = 560.dp)
                 .weight(1f),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -577,15 +580,16 @@ private fun CenteredLanguageStep(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 280.dp)
-                .height(52.dp)
+                .widthIn(max = 560.dp)
+                .height(54.dp)
                 .testTag("onboarding_next_btn")
         ) {
             Text(
                 text = ctaLabel,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontFamily = SoraFontFamily,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp
                 )
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -613,16 +617,16 @@ private fun CenteredAppearanceStep(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 10.dp),
+            .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 440.dp),
+                .widthIn(max = 560.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -833,15 +837,15 @@ private fun CenteredAppearanceStep(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 280.dp)
-                    .height(52.dp)
+                    .height(54.dp)
                     .testTag("onboarding_next_btn")
             ) {
                 Text(
                     text = ctaLabel,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = SoraFontFamily,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp
                     )
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -891,9 +895,7 @@ private fun ThemeTile(
 }
 
 /**
- * Centered mandatory Google Sign-In gate.
- * Button sits directly inside the centered card beneath the title & subtitle,
- * featuring the authentic 4-color Google "G" icon and zero disclaimer clutter.
+ * Spacious, unboxed Google Sign-In gate directly on the clean theme canvas.
  */
 @Composable
 private fun CenteredGoogleSignInStep(
@@ -911,211 +913,204 @@ private fun CenteredGoogleSignInStep(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 16.dp),
+            .padding(vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Surface(
-            color = cs.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.92f),
-            shape = RoundedCornerShape(28.dp),
-            border = BorderStroke(1.dp, cs.outlineVariant),
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 390.dp)
+                .widthIn(max = 540.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 26.dp, vertical = 34.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                KorakaAppIconBadge(
-                    size = 72.dp,
-                    cornerRatio = 0.25f
-                )
+            KorakaAppIconBadge(
+                size = 86.dp,
+                cornerRatio = 0.25f
+            )
 
-                Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
-                Text(
-                    text = "Masuk ke Koraka",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontFamily = SoraFontFamily,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = cs.onBackground,
-                    textAlign = TextAlign.Center
-                )
+            Text(
+                text = "Masuk ke Koraka",
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontFamily = SoraFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = cs.onBackground,
+                textAlign = TextAlign.Center
+            )
 
-                Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-                Text(
-                    text = "Simpan lagu favorit, playlist, dan rekomendasi pribadimu di satu akun.",
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = DmSansFontFamily,
-                        lineHeight = 21.sp
-                    ),
-                    color = cs.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
+            Text(
+                text = "Simpan lagu favorit, playlist, dan rekomendasi pribadimu di satu akun.",
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = DmSansFontFamily,
+                    lineHeight = 23.sp
+                ),
+                color = cs.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
 
-                Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(32.dp))
 
-                if (user != null) {
-                    Surface(
-                        color = cs.primaryContainer.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
+            if (user != null) {
+                Surface(
+                    color = cs.primaryContainer.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (user.photoUrl != null) {
-                                AsyncImage(
-                                    model = user.photoUrl,
-                                    contentDescription = user.displayName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(cs.primary),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AccountCircle,
-                                        contentDescription = null,
-                                        tint = cs.onPrimary
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = user.displayName ?: "Akun Google",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = SoraFontFamily,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = cs.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = user.email.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
-                                    color = cs.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                        if (user.photoUrl != null) {
+                            AsyncImage(
+                                model = user.photoUrl,
+                                contentDescription = user.displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(cs.primary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AccountCircle,
+                                    contentDescription = null,
+                                    tint = cs.onPrimary
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = cs.primary
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = user.displayName ?: "Akun Google",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = SoraFontFamily,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = user.email.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Button(
-                        onClick = onEnterApp,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = cs.primary,
-                            contentColor = cs.onPrimary
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("onboarding_google_btn")
-                    ) {
-                        Text(
-                            text = ctaEnterLabel,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = SoraFontFamily,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = cs.primary
                         )
                     }
-                } else {
-                    // Authentic Google Identity pill button positioned RIGHT inside the centered card
-                    Surface(
-                        color = Color.White,
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.25f) else Color(0xFFDADCE0)),
-                        shadowElevation = if (isDark) 0.dp else 2.dp,
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Button(
+                    onClick = onEnterApp,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("onboarding_google_btn")
+                ) {
+                    Text(
+                        text = ctaEnterLabel,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = SoraFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp
+                        )
+                    )
+                }
+            } else {
+                // Full-width unboxed Google Identity pill button sitting cleanly on the canvas
+                Surface(
+                    color = Color.White,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.25f) else Color(0xFFDADCE0)),
+                    shadowElevation = if (isDark) 0.dp else 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            enabled = !accountState.isAuthLoading,
+                            onClick = onGoogleSignIn
+                        )
+                        .testTag("onboarding_google_btn")
+                ) {
+                    Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .clip(CircleShape)
-                            .clickable(
-                                enabled = !accountState.isAuthLoading,
-                                onClick = onGoogleSignIn
-                            )
-                            .testTag("onboarding_google_btn")
+                            .fillMaxSize()
+                            .padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (accountState.isAuthLoading) {
-                                CircularProgressIndicator(
-                                    color = Color(0xFF1F1F1F),
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "Menghubungkan...",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = DmSansFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp
-                                    ),
-                                    color = Color(0xFF1F1F1F)
-                                )
-                            } else {
-                                GoogleGLogo(size = 20.dp)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "Lanjutkan dengan Google",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = DmSansFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp
-                                    ),
-                                    color = Color(0xFF1F1F1F),
-                                    maxLines = 1
-                                )
-                            }
+                        if (accountState.isAuthLoading) {
+                            CircularProgressIndicator(
+                                color = Color(0xFF1F1F1F),
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "Menghubungkan...",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = DmSansFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp
+                                ),
+                                color = Color(0xFF1F1F1F)
+                            )
+                        } else {
+                            GoogleGLogo(size = 20.dp)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "Lanjutkan dengan Google",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = DmSansFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp
+                                ),
+                                color = Color(0xFF1F1F1F),
+                                maxLines = 1
+                            )
                         }
                     }
                 }
+            }
 
-                if (accountState.isError && !accountState.syncMessage.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = accountState.syncMessage,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
-                        color = cs.error,
-                        textAlign = TextAlign.Center
-                    )
-                }
+            if (accountState.isError && !accountState.syncMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = accountState.syncMessage,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
+                    color = cs.error,
+                    textAlign = TextAlign.Center
+                )
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
