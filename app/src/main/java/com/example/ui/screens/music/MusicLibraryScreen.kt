@@ -72,8 +72,17 @@ import com.example.ui.components.TrackRowItem
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalKorakaStrings
 
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.example.ui.components.KorakaTieredFlame
+import com.example.ui.components.formatDailyStreakBracket
+import com.example.ui.components.resolveDailyStreakTier
+import androidx.compose.foundation.lazy.itemsIndexed
+
 private enum class LibraryTab {
-    LIKED, PLAYLISTS, LOCAL, HISTORY, ARTISTS, STATS
+    LIKED, CHARTS, PLAYLISTS, LOCAL, HISTORY, ARTISTS, STATS
 }
 
 @Composable
@@ -99,6 +108,9 @@ fun MusicLibraryScreen(
     onArtistClick: (MusicArtist) -> Unit,
     onUnfollowArtist: (MusicArtist) -> Unit,
     onOpenStudio: () -> Unit,
+    topCharts: List<MusicTrack> = emptyList(),
+    dailyStreakDays: Int = 1,
+    onShareTastePassport: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -282,6 +294,7 @@ fun MusicLibraryScreen(
         item {
             val tabItems = listOf(
                 LibraryTab.LIKED to "${strings.libLiked} (${likedTracks.size})",
+                LibraryTab.CHARTS to "Top Charts (${topCharts.size})",
                 LibraryTab.PLAYLISTS to "${strings.libPlaylists} (${playlists.size})",
                 LibraryTab.LOCAL to "${strings.libLocal} (${localTracks.size})",
                 LibraryTab.HISTORY to "${strings.libHistory} (${historyTracks.size})",
@@ -334,6 +347,27 @@ fun MusicLibraryScreen(
                             isLiked = true,
                             compact = compactRows,
                             onClick = { onPlayTrack(track, displayedLiked) },
+                            onLikeClick = { onLikeTrack(track) },
+                            onAddClick = { onAddToPlaylist(track) },
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
+                }
+            }
+
+            LibraryTab.CHARTS -> {
+                if (topCharts.isEmpty()) {
+                    item { EmptyLibraryNote("Tangga lagu Koraka sedang disiapkan. Tarik ulang beranda atau buka Pencarian.") }
+                } else {
+                    itemsIndexed(topCharts, key = { i, t -> "lib_chart_${i}_${t.id}" }) { idx, track ->
+                        TrackRowItem(
+                            track = track,
+                            isCurrent = playerState.currentTrack?.id == track.id,
+                            isPlaying = playerState.isPlaying && playerState.currentTrack?.id == track.id,
+                            isLiked = likedTracks.any { it.id == track.id },
+                            rank = idx + 1,
+                            compact = compactRows,
+                            onClick = { onPlayTrack(track, topCharts) },
                             onLikeClick = { onLikeTrack(track) },
                             onAddClick = { onAddToPlaylist(track) },
                             modifier = Modifier.padding(horizontal = 16.dp)
@@ -507,7 +541,9 @@ fun MusicLibraryScreen(
                         playlists = playlists,
                         localTracks = localTracks,
                         historyTracks = historyTracks,
-                        followedArtists = followedArtists
+                        followedArtists = followedArtists,
+                        dailyStreakDays = dailyStreakDays,
+                        onShareTastePassport = onShareTastePassport
                     )
                 }
             }
@@ -644,9 +680,13 @@ private fun RichLibraryStatsDashboard(
     playlists: List<MusicPlaylist>,
     localTracks: List<MusicTrack>,
     historyTracks: List<MusicTrack>,
-    followedArtists: List<MusicArtist>
+    followedArtists: List<MusicArtist>,
+    dailyStreakDays: Int = 1,
+    onShareTastePassport: (String) -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
+    val clipboard = LocalClipboardManager.current
+    val streakTier = resolveDailyStreakTier(dailyStreakDays)
     val allTracks = remember(likedTracks, historyTracks, localTracks) {
         (likedTracks + historyTracks + localTracks).distinctBy { it.id }
     }
@@ -728,6 +768,79 @@ private fun RichLibraryStatsDashboard(
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant
                 )
+            }
+        }
+
+        // Koraka Music Taste Passport Card (Copy / Share Summary)
+        val topGenreLabel = topGenres.firstOrNull()?.key ?: "Pop"
+        val topArtistLabel = topArtists.firstOrNull()?.key ?: (followedArtists.firstOrNull()?.name ?: "Artis Pilihan")
+        val passportText = buildString {
+            appendLine("Paspor Musik Koraka")
+            appendLine("• Streak Dengar: $dailyStreakDays hari (${formatDailyStreakBracket(dailyStreakDays)} · ${streakTier.title})")
+            appendLine("• Waktu Dengar: $timeHeadline (${allTracks.size} lagu)")
+            appendLine("• Genre Favorit: $topGenreLabel")
+            appendLine("• Artis Teratas: $topArtistLabel")
+        }.trim()
+        Surface(
+            color = cs.surfaceVariant.copy(alpha = 0.8f),
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(0.9.dp, streakTier.colors.last().copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        KorakaTieredFlame(
+                            colors = streakTier.colors,
+                            level = streakTier.level,
+                            size = 30.dp,
+                            animated = true
+                        )
+                        Column {
+                            Text(
+                                text = "Paspor Selera Musik",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Streak $dailyStreakDays hari · Top: $topArtistLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = streakTier.colors.last(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IconButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(passportText))
+                                onShareTastePassport("Salin:${passportText}")
+                            },
+                            modifier = Modifier.testTag("passport_copy_btn")
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Salin Paspor", tint = cs.primary)
+                        }
+                        IconButton(
+                            onClick = { onShareTastePassport(passportText) },
+                            modifier = Modifier.testTag("passport_share_btn")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Bagikan Paspor", tint = cs.primary)
+                        }
+                    }
+                }
             }
         }
 

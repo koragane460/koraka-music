@@ -72,6 +72,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -90,6 +91,7 @@ data class MusicHomeUiState(
     val fullAudioTracks: List<MusicTrack> = emptyList(),
     val regionalChart: List<MusicTrack> = emptyList(),
     val globalChart: List<MusicTrack> = emptyList(),
+    val topAlbums: List<MusicAlbum> = emptyList(),
     val topArtists: List<MusicArtist> = emptyList(),
     val moodTracks: List<MusicTrack> = emptyList()
 )
@@ -297,6 +299,21 @@ class MusicViewModel(
     private val _socialNotice = MutableStateFlow<String?>(null)
     val socialNotice: StateFlow<String?> = _socialNotice.asStateFlow()
 
+    private val _liveFriendStreaks = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val friendStreaks: StateFlow<Map<String, Int>> = combine(
+        audioSettings,
+        _liveFriendStreaks
+    ) { settings, live ->
+        val merged = settings.friendStreaksMap.toMutableMap()
+        live.forEach { (uid, days) ->
+            merged[uid] = maxOf(merged[uid] ?: 0, days)
+        }
+        merged
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    private val _focusMinutesRemaining = MutableStateFlow<Int?>(null)
+    val focusMinutesRemaining: StateFlow<Int?> = _focusMinutesRemaining.asStateFlow()
+
     // Interactive Genre Detail
     private val _genreDetailState = MutableStateFlow(GenreDetailState())
     val genreDetailState: StateFlow<GenreDetailState> = _genreDetailState.asStateFlow()
@@ -308,6 +325,7 @@ class MusicViewModel(
     private var searchJob: Job? = null
     private var lyricsHubJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var focusTimerJob: Job? = null
     private var playlistTracksJob: Job? = null
     private var lyricsJob: Job? = null
     private var translateJob: Job? = null
@@ -339,6 +357,9 @@ class MusicViewModel(
         startProgressTicker()
         loadHomeFeed()
         loadPersistedStories()
+        viewModelScope.launch {
+            audioSettingsRepository.recordDailyListeningStreak()
+        }
         safeCurrentUser()?.uid?.let { uid ->
             startSocialObservers(uid)
         }
@@ -769,12 +790,14 @@ class MusicViewModel(
             val fullAudioDef = async { repository.fetchAudiusTrending() }
             val regionalDef = async { repository.fetchRegionalTrendingTracks(regionQuery) }
             val globalDef = async { repository.fetchDeezerGlobalChart() }
+            val albumsDef = async { repository.fetchTrendingAlbums() }
             val artistsDef = async { repository.fetchDeezerTopArtists() }
             val moodDef = async { repository.fetchGenreTracks(_homeState.value.selectedMood) }
 
             val fullAudio = fullAudioDef.await().getOrDefault(emptyList())
             val regional = regionalDef.await().getOrDefault(emptyList())
             val global = globalDef.await().getOrDefault(emptyList())
+            val albums = albumsDef.await().getOrDefault(emptyList())
             val artists = artistsDef.await().getOrDefault(emptyList())
             val mood = moodDef.await().getOrDefault(emptyList())
 
@@ -790,6 +813,7 @@ class MusicViewModel(
                     fullAudioTracks = if (saver) fullAudio.take(6) else fullAudio,
                     regionalChart = if (saver) regional.take(6) else regional,
                     globalChart = if (saver) global.take(5) else global,
+                    topAlbums = if (saver) albums.take(6) else albums,
                     topArtists = if (saver) artists.take(6) else artists,
                     moodTracks = if (saver) mood.take(5) else mood
                 )
@@ -1307,6 +1331,15 @@ class MusicViewModel(
         chatMessagesJob = viewModelScope.launch {
             socialChatRepository.observeMessages(friend.chatId, uid).collect { msgs ->
                 _activeChatMessages.value = msgs
+                val streak = com.example.ui.components.calculateConsecutiveChatDaysStreak(msgs.map { it.createdAtMs })
+                if (streak > 0) {
+                    _liveFriendStreaks.update { it + (friend.friendUid to streak) }
+                    audioSettingsRepository.updateFriendStreakIfHigher(
+                        friendUid = friend.friendUid,
+                        streakDays = streak,
+                        lastMessageMs = msgs.maxOfOrNull { it.createdAtMs } ?: System.currentTimeMillis()
+                    )
+                }
             }
         }
         peerProfileJob = viewModelScope.launch {
@@ -1354,7 +1387,13 @@ class MusicViewModel(
                 recipientUid = friend.friendUid,
                 text = body,
                 sharedTrack = sharedTrack
-            ).onFailure { err ->
+            ).onSuccess {
+                val cur = _liveFriendStreaks.value[friend.friendUid] ?: audioSettings.value.friendStreaksMap[friend.friendUid] ?: 0
+                if (cur == 0) {
+                    _liveFriendStreaks.update { it + (friend.friendUid to 1) }
+                    audioSettingsRepository.updateFriendStreakIfHigher(friend.friendUid, 1)
+                }
+            }.onFailure { err ->
                 _socialNotice.value = err.message ?: "Message failed to send."
             }
         }
@@ -2044,6 +2083,9 @@ class MusicViewModel(
             )
         }
         syncBridgeFromState()
+        viewModelScope.launch {
+            audioSettingsRepository.recordDailyListeningStreak()
+        }
         val isDirectYtTrack = !track.youtubeVideoId.isNullOrBlank() && track.previewUrl.isNullOrBlank()
         val wantYtFull = (isDirectYtTrack || (!track.isFullTrack && repository.isYouTubeApiConfigured())) &&
             audioSettings.value.inAppYoutubePlayer &&
@@ -2506,7 +2548,78 @@ class MusicViewModel(
             sleepTimerJob = viewModelScope.launch {
                 delay(minutes * 60_000L)
                 exoPlayer.pause()
+                if (isYouTubeActive) KorakaYouTubeBridge.pause()
                 _playerState.update { it.copy(sleepTimerMinutes = null, isLyricClockRunning = false) }
+            }
+        }
+    }
+
+    fun setFocusTimer(minutes: Int?) {
+        focusTimerJob?.cancel()
+        if (minutes == null || minutes <= 0) {
+            _focusMinutesRemaining.value = null
+            return
+        }
+        _focusMinutesRemaining.value = minutes
+        _socialNotice.value = "Mode Fokus aktif ($minutes menit). Semangat!"
+        focusTimerJob = viewModelScope.launch {
+            var remaining = minutes
+            while (remaining > 0) {
+                delay(60_000L)
+                remaining--
+                _focusMinutesRemaining.value = if (remaining > 0) remaining else null
+            }
+            _socialNotice.value = "Sesi Fokus selesai! Waktunya istirahat sejenak."
+        }
+    }
+
+    fun queueSimilarTracks(track: MusicTrack) {
+        viewModelScope.launch {
+            _socialNotice.value = "Mencari lagu serupa untuk ${track.title}..."
+            val similar = repository.fetchSimilarTracks(track).getOrDefault(emptyList())
+            if (similar.isEmpty()) {
+                _socialNotice.value = "Belum ditemukan lagu serupa yang cocok saat ini."
+                return@launch
+            }
+            var addedCount = 0
+            _playerState.update { st ->
+                val existingIds = st.queue.map { it.id }.toSet()
+                val toAdd = similar.filter { it.id !in existingIds }
+                addedCount = toAdd.size
+                st.copy(queue = st.queue + toAdd)
+            }
+            _socialNotice.value = if (addedCount > 0) {
+                "Ditambahkan $addedCount lagu serupa ke antrean"
+            } else {
+                "Semua lagu serupa sudah ada di antrean"
+            }
+        }
+    }
+
+    fun openArtistFromTrack(track: MusicTrack) {
+        playlistTracksJob?.cancel()
+        val cleanArtist = track.artist.ifBlank { "Artis" }
+        _collectionDetail.value = CollectionDetailState(
+            title = cleanArtist,
+            subtitle = "Memuat profil artis...",
+            imageUrl = track.artworkUrl,
+            isLoading = true,
+            isArtist = true
+        )
+        viewModelScope.launch {
+            val resolved = repository.resolveArtistForTrack(track)
+            if (resolved != null) {
+                openArtistDetail(resolved)
+            } else {
+                val tracks = repository.searchSongs(cleanArtist).getOrDefault(emptyList())
+                _collectionDetail.update {
+                    it.copy(
+                        isLoading = false,
+                        subtitle = "Artis Koraka",
+                        tracks = tracks.ifEmpty { listOf(track) },
+                        metaLine = "${tracks.size.coerceAtLeast(1)} Lagu"
+                    )
+                }
             }
         }
     }
@@ -2689,6 +2802,7 @@ class MusicViewModel(
     override fun onCleared() {
         autoRetryJob?.cancel()
         sleepTimerJob?.cancel()
+        focusTimerJob?.cancel()
         lyricsJob?.cancel()
         releaseAudioEffects()
         exoPlayer.release()

@@ -27,6 +27,9 @@ import com.example.data.remote.LyricsOvhApiService
 import com.example.data.remote.LyricsTranslator
 import com.example.data.remote.YouTubeDataApiService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -235,9 +238,10 @@ class MusicRepository(
                     .map { it.toDomain() }
             }.getOrDefault(emptyList())
         } else emptyList()
-        (ytTracks + audiusTracks + deezerTracks)
+        val merged = (ytTracks + audiusTracks + deezerTracks)
             .distinctBy { "${cleanSongTitle(it.title).lowercase()}_${cleanArtistName(it.artist).lowercase()}" }
             .take(24)
+        enrichTracksWithOfficialMetadata(merged, maxLookups = 12)
     }
 
     suspend fun fetchDeezerGlobalChart(): Result<List<MusicTrack>> = runCatching {
@@ -254,9 +258,10 @@ class MusicRepository(
                     .map { it.toDomain() }
             }.getOrDefault(emptyList())
         } else emptyList()
-        (ytTracks + deezerTracks + audiusTracks)
+        val merged = (ytTracks + deezerTracks + audiusTracks)
             .distinctBy { "${cleanSongTitle(it.title).lowercase()}_${cleanArtistName(it.artist).lowercase()}" }
             .take(26)
+        enrichTracksWithOfficialMetadata(merged, maxLookups = 12)
     }
 
     suspend fun fetchDeezerTopArtists(): Result<List<MusicArtist>> = runCatching {
@@ -308,7 +313,7 @@ class MusicRepository(
         } else emptyList()
 
         val qLower = cleanQuery.lowercase()
-        (ytMatches + audiusMatches + deezerMatches)
+        val ranked = (ytMatches + audiusMatches + deezerMatches)
             .distinctBy { "${cleanSongTitle(it.title).lowercase()}_${cleanArtistName(it.artist).lowercase()}" }
             .sortedByDescending { track ->
                 val t = track.title.lowercase()
@@ -330,6 +335,7 @@ class MusicRepository(
                 score
             }
             .take(30)
+        enrichTracksWithOfficialMetadata(ranked, maxLookups = 14)
     }
 
     private suspend fun searchYouTubeFullTracks(query: String, limit: Int = 16): List<MusicTrack> {
@@ -344,19 +350,19 @@ class MusicRepository(
                 maxResults = limit.coerceIn(5, 25)
             ).items.mapNotNull { item ->
                 val vid = item.id?.videoId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val rawTitle = item.snippet?.title.orEmpty().trim()
+                val rawTitle = decodeHtmlEntities(item.snippet?.title.orEmpty().trim())
                 if (rawTitle.isBlank()) return@mapNotNull null
-                val channel = item.snippet?.channelTitle.orEmpty()
-                    .replace(" - Topic", "", ignoreCase = true)
-                    .trim()
-                    .ifBlank { "YouTube Music" }
+                val channel = sanitizeArtistDisplay(
+                    decodeHtmlEntities(item.snippet?.channelTitle.orEmpty())
+                ).ifBlank { "Artis" }
                 val thumb = item.snippet?.thumbnails?.high?.url
                     ?: item.snippet?.thumbnails?.medium?.url
                     ?: item.snippet?.thumbnails?.default?.url
                     ?: "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
                 val parsedParts = rawTitle.split(" - ", limit = 2)
-                val artist = if (parsedParts.size == 2 && !channel.equals(parsedParts[0].trim(), ignoreCase = true)) {
-                    parsedParts[0].trim()
+                val parsedArtistCandidate = if (parsedParts.size == 2) sanitizeArtistDisplay(parsedParts[0]) else ""
+                val artist = if (parsedParts.size == 2 && parsedArtistCandidate.isNotBlank() && !channel.equals(parsedArtistCandidate, ignoreCase = true)) {
+                    parsedArtistCandidate
                 } else channel
                 val title = if (parsedParts.size == 2) {
                     cleanSongTitle(parsedParts[1].trim())
@@ -381,6 +387,123 @@ class MusicRepository(
                 )
             }
         }.getOrDefault(emptyList())
+    }
+
+    suspend fun fetchTrendingAlbums(): Result<List<MusicAlbum>> = runCatching {
+        val chartAlbums = runCatching {
+            deezerApi.getGlobalChart(limit = 18).albums?.data.orEmpty().map { dto ->
+                MusicAlbum(
+                    id = dto.id.toString(),
+                    title = dto.title,
+                    artist = dto.artist?.name.orEmpty(),
+                    artworkUrl = dto.coverXl ?: dto.coverBig ?: dto.coverMedium.orEmpty(),
+                    trackCount = dto.nbTracks,
+                    releaseDate = "",
+                    genre = "Populer",
+                    sourceLabel = "Deezer"
+                )
+            }
+        }.getOrDefault(emptyList())
+        if (chartAlbums.isNotEmpty()) {
+            chartAlbums.distinctBy { it.id }.take(16)
+        } else {
+            searchAlbums("top hits").getOrDefault(emptyList()).take(16)
+        }
+    }
+
+    suspend fun fetchSimilarTracks(track: MusicTrack): Result<List<MusicTrack>> = runCatching {
+        val primaryArtist = cleanArtistName(track.artist)
+        val fromArtist = if (!track.artistId.isNullOrBlank()) {
+            runCatching { fetchArtistTopTracks(track.artistId).getOrDefault(emptyList()) }.getOrDefault(emptyList())
+        } else emptyList()
+        val query = listOf(track.genre.trim(), primaryArtist).filter { it.isNotBlank() }.joinToString(" ")
+            .ifBlank { cleanSongTitle(track.title) }
+        val byQuery = runCatching {
+            deezerApi.searchTracks(query = query, limit = 15).data.map { it.toDomain() }
+        }.getOrDefault(emptyList())
+        val merged = (fromArtist + byQuery)
+            .filter {
+                it.id != track.id &&
+                    !cleanSongTitle(it.title).equals(cleanSongTitle(track.title), ignoreCase = true)
+            }
+            .distinctBy { "${cleanSongTitle(it.title).lowercase()}_${cleanArtistName(it.artist).lowercase()}" }
+            .take(12)
+        enrichTracksWithOfficialMetadata(merged, maxLookups = 4)
+    }
+
+    suspend fun resolveArtistForTrack(track: MusicTrack): MusicArtist? {
+        if (!track.artistId.isNullOrBlank()) {
+            fetchArtistDetail(track.artistId).getOrNull()?.let { return it }
+        }
+        val cleaned = cleanArtistName(sanitizeArtistDisplay(track.artist))
+        if (cleaned.isBlank()) return null
+        return searchArtists(cleaned).getOrNull()?.firstOrNull()
+    }
+
+    private suspend fun enrichTracksWithOfficialMetadata(
+        tracks: List<MusicTrack>,
+        maxLookups: Int = 12
+    ): List<MusicTrack> = coroutineScope {
+        if (tracks.isEmpty()) return@coroutineScope emptyList()
+        var lookupsRemaining = maxLookups
+        tracks.map { track ->
+            val needsOfficial = track.sourceLabel != "File HP" && (
+                track.artworkUrl.isBlank() ||
+                    track.artworkUrl.contains("ytimg.com", ignoreCase = true) ||
+                    track.artistId.isNullOrBlank()
+                )
+            if (needsOfficial && lookupsRemaining > 0) {
+                lookupsRemaining--
+                async(Dispatchers.IO) {
+                    val qTitle = cleanSongTitle(track.title)
+                    val qArtist = cleanArtistName(sanitizeArtistDisplay(track.artist))
+                    val match = runCatching {
+                        val candidates = deezerApi.searchTracks(
+                            query = "$qTitle $qArtist".trim(),
+                            limit = 4
+                        ).data
+                        candidates.firstOrNull { dto ->
+                            val dt = dto.title.lowercase()
+                            val da = dto.artist?.name.orEmpty().lowercase()
+                            val qt = qTitle.lowercase()
+                            val qa = qArtist.lowercase()
+                            (dt.contains(qt) || qt.contains(dt)) && (qa.length < 2 || da.contains(qa) || qa.contains(da) || dt.contains(qa))
+                        } ?: candidates.firstOrNull { dto ->
+                            val dt = dto.title.lowercase()
+                            val qt = qTitle.lowercase()
+                            dt.contains(qt) || qt.contains(dt)
+                        }
+                    }.getOrNull()
+
+                    val sanitizedArtist = sanitizeArtistDisplay(track.artist)
+                    if (match != null) {
+                        val officialArt = match.album?.coverXl
+                            ?: match.album?.coverBig
+                            ?: match.album?.coverMedium
+                        val officialArtist = match.artist?.name?.takeIf { it.isNotBlank() } ?: sanitizedArtist
+                        track.copy(
+                            title = cleanSongTitle(track.title),
+                            artist = officialArtist,
+                            album = track.album.ifBlank { match.album?.title.orEmpty() },
+                            artworkUrl = if (!officialArt.isNullOrBlank()) officialArt else track.artworkUrl,
+                            durationMs = if (track.durationMs > 0L) track.durationMs else match.duration * 1000L,
+                            artistId = track.artistId ?: match.artist?.id?.toString(),
+                            albumId = track.albumId ?: match.album?.id?.toString()
+                        )
+                    } else {
+                        track.copy(
+                            title = cleanSongTitle(track.title),
+                            artist = sanitizedArtist
+                        )
+                    }
+                }
+            } else {
+                async {
+                    if (track.sourceLabel == "File HP") track
+                    else track.copy(artist = sanitizeArtistDisplay(track.artist))
+                }
+            }
+        }.awaitAll()
     }
 
     suspend fun searchAlbums(query: String): Result<List<MusicAlbum>> = runCatching {
@@ -579,14 +702,19 @@ class MusicRepository(
             val officialArt = deezerMatch.album?.coverXl
                 ?: deezerMatch.album?.coverBig
                 ?: deezerMatch.album?.coverMedium
+            val officialArtist = deezerMatch.artist?.name?.takeIf { it.isNotBlank() }
+                ?: sanitizeArtistDisplay(track.artist)
             return track.copy(
+                artist = officialArtist,
+                artistId = track.artistId ?: deezerMatch.artist?.id?.toString(),
+                albumId = track.albumId ?: deezerMatch.album?.id?.toString(),
                 previewUrl = track.previewUrl ?: deezerMatch.preview,
                 artworkUrl = if (!officialArt.isNullOrBlank() && (track.artworkUrl.isBlank() || track.artworkUrl.contains("ytimg.com", ignoreCase = true))) {
                     officialArt
                 } else track.artworkUrl,
                 album = track.album.ifBlank { deezerMatch.album?.title.orEmpty() },
                 durationMs = if (track.durationMs > 0L) track.durationMs else (deezerMatch.duration * 1000L),
-                ytMusicSearchUrl = track.ytMusicSearchUrl.ifBlank { buildYtMusicSearchUrl(track.title, track.artist) }
+                ytMusicSearchUrl = track.ytMusicSearchUrl.ifBlank { buildYtMusicSearchUrl(track.title, officialArtist) }
             )
         }
 
@@ -824,14 +952,43 @@ class MusicRepository(
         return score
     }
 
-    private fun cleanSongTitle(raw: String): String {
+    private fun decodeHtmlEntities(raw: String): String {
         return raw
-            .replace(Regex("\\((?:feat\\.|ft\\.|with|prod\\.|remix|live|acoustic|remaster|radio edit|official.*|lyrics?|audio|mv).*?\\)", RegexOption.IGNORE_CASE), "")
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+    }
+
+    private fun sanitizeArtistDisplay(raw: String): String {
+        val decoded = decodeHtmlEntities(raw)
+        return decoded
+            .replace(Regex("\\s*-\\s*Topic\\b", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\bVEVO\\b", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\bOfficial(?:\\s+Channel|\\s+Music|\\s+Artist|\\s+Audio)?\\b", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\bChannel\\b", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\bRecords?\\b", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\bEntertainment\\b", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\bLyrics?\\b", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\(.*?\\)"), "")
             .replace(Regex("\\[.*?]"), "")
-            .replace(Regex("\\s+-\\s+(?:single|remaster.*|live.*|acoustic.*|radio edit.*|from .*|ver\\.?.*|version.*)", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("[|\\u2022]+.*$"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
-            .ifBlank { raw.trim() }
+            .ifBlank { decoded.trim() }
+    }
+
+    private fun cleanSongTitle(raw: String): String {
+        val decoded = decodeHtmlEntities(raw)
+        return decoded
+            .replace(Regex("\\((?:feat\\.|ft\\.|with|prod\\.|remix|live|acoustic|remaster|radio edit|official.*|lyrics?|lirik|audio|mv|hd|4k).*?\\)", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\[.*?]"), "")
+            .replace(Regex("\\s+-\\s+(?:single|remaster.*|live.*|acoustic.*|radio edit.*|from .*|ver\\.?.*|version.*|official.*)", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .ifBlank { decoded.trim() }
     }
 
     private fun cleanArtistName(raw: String): String {

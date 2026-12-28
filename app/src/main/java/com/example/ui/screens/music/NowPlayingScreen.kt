@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -62,7 +63,9 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -179,7 +182,11 @@ fun NowPlayingScreen(
     onRetryPlayback: () -> Unit = onPlayPause,
     onRemoveFromQueue: (Int) -> Unit = {},
     onSwitchProvider: (String) -> Unit = {},
-    onTryNextYtCandidate: () -> Unit = {}
+    onTryNextYtCandidate: () -> Unit = {},
+    focusMinutesRemaining: Int? = null,
+    onArtistClick: (MusicTrack) -> Unit = {},
+    onQueueSimilarTracks: (MusicTrack) -> Unit = {},
+    onSetFocusTimer: (Int?) -> Unit = {}
 ) {
     BackHandler(onBack = onClose)
     val track = playerState.currentTrack ?: return
@@ -585,13 +592,35 @@ fun NowPlayingScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" • "),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = KorakaTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = track.sourceLabel != "File HP") {
+                                onArtistClick(track)
+                            }
+                            .padding(vertical = 3.dp)
+                            .testTag("player_artist_btn")
+                    ) {
+                        Text(
+                            text = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" • "),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = KorakaTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (track.sourceLabel != "File HP") {
+                            Icon(
+                                imageVector = Icons.Rounded.Verified,
+                                contentDescription = "Artis Terverifikasi",
+                                tint = Color(0xFF3897F0),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
                 IconButton(onClick = { onToggleLike(track) }, modifier = Modifier.testTag("player_like_btn")) {
                     Icon(
@@ -850,8 +879,9 @@ fun NowPlayingScreen(
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
                 ) {
                     ActionPill(
                         icon = Icons.Rounded.QueueMusic,
@@ -859,10 +889,20 @@ fun NowPlayingScreen(
                         active = showQueueSheet,
                         onClick = { showQueueSheet = true }
                     )
+                    if (track.sourceLabel != "File HP") {
+                        ActionPill(
+                            icon = Icons.Rounded.Radio,
+                            label = "Serupa",
+                            active = false,
+                            onClick = { onQueueSimilarTracks(track) }
+                        )
+                    }
                     ActionPill(
-                        icon = Icons.Rounded.Bedtime,
-                        label = playerState.sleepTimerMinutes?.let { "${it}m" } ?: strings.actionTimer,
-                        active = playerState.sleepTimerMinutes != null,
+                        icon = if (focusMinutesRemaining != null) Icons.Rounded.Timer else Icons.Rounded.Bedtime,
+                        label = playerState.sleepTimerMinutes?.let { "${it}m" }
+                            ?: focusMinutesRemaining?.let { "Fokus ${it}m" }
+                            ?: strings.actionTimer,
+                        active = playerState.sleepTimerMinutes != null || focusMinutesRemaining != null,
                         onClick = { showTimerSheet = true }
                     )
                 }
@@ -908,8 +948,13 @@ fun NowPlayingScreen(
     if (showTimerSheet) {
         SleepTimerSheet(
             selectedMinutes = playerState.sleepTimerMinutes,
+            focusMinutes = focusMinutesRemaining,
             onSelect = {
                 onSetSleepTimer(it)
+                showTimerSheet = false
+            },
+            onSelectFocus = {
+                onSetFocusTimer(it)
                 showTimerSheet = false
             },
             onDismiss = { showTimerSheet = false }
@@ -1830,11 +1875,14 @@ private fun QueueBottomSheet(
 @Composable
 private fun SleepTimerSheet(
     selectedMinutes: Int?,
+    focusMinutes: Int? = null,
     onSelect: (Int?) -> Unit,
+    onSelectFocus: (Int?) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val strings = com.example.ui.theme.LocalKorakaStrings.current
     val options = listOf(null to strings.playerSleepOff, 10 to "10 min", 15 to "15 min", 30 to "30 min", 60 to "60 min")
+    val focusOptions = listOf(null to "Matikan Mode Fokus", 25 to "Pomodoro Fokus • 25 min", 45 to "Deep Work • 45 min")
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = KorakaCardSurface
@@ -1849,7 +1897,7 @@ private fun SleepTimerSheet(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { onSelect(mins) }
-                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1859,6 +1907,28 @@ private fun SleepTimerSheet(
                         color = if (selected) KorakaCyan else KorakaTextPrimary
                     )
                     if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = KorakaCyan)
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Text("Mode Fokus & Belajar", style = MaterialTheme.typography.titleMedium, color = KorakaTextPrimary, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(6.dp))
+            focusOptions.forEach { (mins, label) ->
+                val selected = focusMinutes == mins
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onSelectFocus(mins) }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (selected && mins != null) KorakaCoral else KorakaTextPrimary
+                    )
+                    if (selected && mins != null) Icon(Icons.Rounded.Check, contentDescription = null, tint = KorakaCoral)
                 }
             }
         }

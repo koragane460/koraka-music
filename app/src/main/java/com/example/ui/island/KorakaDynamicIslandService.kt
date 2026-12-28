@@ -69,34 +69,48 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
 
     override fun onCreate() {
         super.onCreate()
-        savedStateRegistryController.performRestore(null)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        runCatching { savedStateRegistryController.performRestore(null) }
+        moveLifecycleTo(Lifecycle.State.CREATED)
         windowManager = getSystemService(WINDOW_SERVICE) as? WindowManager
         restY = dpToPx(12f)
         ensureNotificationChannel()
     }
 
+    private fun moveLifecycleTo(target: Lifecycle.State) {
+        runCatching {
+            if (lifecycleRegistry.currentState != target) {
+                lifecycleRegistry.currentState = target
+            }
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_HIDE) {
             removeOverlay()
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf()
             return START_NOT_STICKY
         }
 
         val notif = buildForegroundNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(NOTIF_ID, notif)
+        val fgStarted = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+        }.isSuccess
+        if (!fgStarted) {
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         val snap = KorakaPlaybackBridge.snapshot.value
         if (snap.hasTrack && snap.style.enabled && KorakaPlaybackBridge.canDrawOverlay(this)) {
             showOverlay()
-            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            moveLifecycleTo(Lifecycle.State.RESUMED)
         } else if (!snap.hasTrack || !snap.isPlaying) {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf()
         }
         return START_NOT_STICKY
@@ -292,9 +306,7 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
 
     override fun onDestroy() {
         removeOverlay()
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        moveLifecycleTo(Lifecycle.State.DESTROYED)
         super.onDestroy()
     }
 

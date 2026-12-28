@@ -55,10 +55,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.model.MusicAlbum
 import com.example.data.model.MusicArtist
 import com.example.data.model.MusicTrack
 import com.example.data.model.PlayerState
 import com.example.ui.components.ArtistCircleCard
+import com.example.ui.components.DailyStreakHomeBanner
 import com.example.ui.components.ErrorStateBanner
 import com.example.ui.components.KorakaEditorialGenreCard
 import com.example.ui.components.KorakaFullBleedHeroHeader
@@ -69,6 +71,9 @@ import com.example.ui.components.TrackSquareCard
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalKorakaStrings
 import com.example.ui.viewmodel.MusicHomeUiState
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.foundation.layout.aspectRatio
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.util.Calendar
 
@@ -120,6 +125,11 @@ fun MusicHomeScreen(
     regionLabel: String = "Global",
     onOpenAccount: () -> Unit = {},
     onScrollCollapsedChange: (Boolean) -> Unit = {},
+    dailyStreakDays: Int = 1,
+    focusMinutesRemaining: Int? = null,
+    onOpenDailyStreakGuide: () -> Unit = {},
+    onAlbumClick: (MusicAlbum) -> Unit = {},
+    onToggleFocusTimer: (Int?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -267,6 +277,14 @@ fun MusicHomeScreen(
             )
         }
 
+        // Daily Listening Streak Banner (weekly bracket + multi-tier color flame + info guide)
+        item {
+            DailyStreakHomeBanner(
+                streakDays = dailyStreakDays,
+                onOpenGuide = onOpenDailyStreakGuide
+            )
+        }
+
         // Loading / Error States
         if (uiState.isLoading && uiState.regionalChart.isEmpty() && uiState.globalChart.isEmpty()) {
             item {
@@ -378,7 +396,7 @@ fun MusicHomeScreen(
             }
         }
 
-        // Featured Spotlight Editorial Carousel
+        // Featured Official Square Releases (replaced 16:9 YouTube thumbnail box with clean 1:1 album artwork)
         if (spotlightTracks.isNotEmpty()) {
             item {
                 SectionHeader(
@@ -391,70 +409,85 @@ fun MusicHomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(spotlightTracks, key = { "spot_${it.id}" }) { track ->
-                        Box(
-                            modifier = Modifier
-                                .width(272.dp)
-                                .height(156.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(cs.surfaceVariant)
-                                .border(0.8.dp, cs.outlineVariant, RoundedCornerShape(16.dp))
-                                .clickable { onPlayTrack(track, spotlightTracks) }
-                        ) {
-                            AsyncImage(
-                                model = track.artworkUrl,
-                                contentDescription = track.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                        TrackSquareCard(
+                            track = track,
+                            isCurrent = playerState.currentTrack?.id == track.id,
+                            isPlaying = playerState.isPlaying && playerState.currentTrack?.id == track.id,
+                            onClick = { onPlayTrack(track, spotlightTracks) },
+                            badgeText = "Pilihan"
+                        )
+                    }
+                }
+            }
+        }
+
+        // Quick Focus / Pomodoro Timer Bar
+        item {
+            Surface(
+                color = cs.surfaceVariant.copy(alpha = 0.68f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(0.75.dp, cs.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Timer,
+                            contentDescription = null,
+                            tint = if (focusMinutesRemaining != null) cs.primary else cs.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Mode Fokus & Belajar",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
                             )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            0f to Color.Transparent,
-                                            0.45f to Color.Black.copy(alpha = 0.15f),
-                                            1f to Color.Black.copy(alpha = 0.82f)
-                                        )
-                                    )
+                            Text(
+                                text = focusMinutesRemaining?.let { "Sisa ${it}m aktif" } ?: "Timer Pomodoro sambil dengar musik",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (focusMinutesRemaining != null) cs.primary else cs.onSurfaceVariant,
+                                maxLines = 1
                             )
-                            Row(
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(25 to "25m", 45 to "45m").forEach { (mins, lbl) ->
+                            val active = focusMinutesRemaining != null && focusMinutesRemaining in (mins - 24)..mins
+                            Surface(
+                                color = if (active) cs.primary else cs.surface,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(0.7.dp, if (active) cs.primary else cs.outlineVariant),
                                 modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        onToggleFocusTimer(if (focusMinutesRemaining != null) null else mins)
+                                    }
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = track.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = track.artist,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color.White.copy(alpha = 0.78f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
                                 Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(cs.primary),
-                                    contentAlignment = Alignment.Center
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 11.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = strings.actionPlay,
-                                        tint = cs.onPrimary,
-                                        modifier = Modifier.size(21.dp)
+                                    Text(
+                                        text = if (focusMinutesRemaining != null && active) "Stop" else lbl,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                                        color = if (active) cs.onPrimary else cs.onSurface,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }
@@ -531,6 +564,73 @@ fun MusicHomeScreen(
                             isPlaying = playerState.isPlaying && playerState.currentTrack?.id == track.id,
                             onClick = { onPlayTrack(track, uiState.regionalChart) }
                         )
+                    }
+                }
+            }
+        }
+
+        // Top Albums Shelf
+        if (uiState.topAlbums.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "Album Pilihan & Rilis Artis",
+                    subtitle = "Album terkurasi dari artis populer"
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(uiState.topAlbums.take(14), key = { "alb_${it.id}" }) { album ->
+                        Column(
+                            modifier = Modifier
+                                .width(146.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onAlbumClick(album) }
+                                .testTag("home_album_${album.id}")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(cs.surfaceVariant)
+                                    .border(0.75.dp, cs.outlineVariant, RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (album.artworkUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = album.artworkUrl,
+                                        contentDescription = album.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Album,
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(7.dp))
+                            Text(
+                                text = album.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onBackground,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = album.artist.ifBlank { "Album Pilihan" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

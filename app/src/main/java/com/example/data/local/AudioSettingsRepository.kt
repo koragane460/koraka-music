@@ -97,7 +97,11 @@ data class AudioSettings(
     // Utilities
     val hapticFeedbackEnabled: Boolean = true,
     val stopAfterCurrentTrack: Boolean = false,
-    val lastSyncTimeMs: Long = 0L
+    val lastSyncTimeMs: Long = 0L,
+    // Streaks (Daily Listening & Friend Chat)
+    val dailyStreakDays: Int = 1,
+    val lastStreakEpochDay: Long = 0L,
+    val friendStreaksMap: Map<String, Int> = emptyMap()
 )
 
 class AudioSettingsRepository(private val context: Context) {
@@ -155,6 +159,9 @@ class AudioSettingsRepository(private val context: Context) {
         val DI_SPIN_SPEED = stringPreferencesKey("di_spin_speed")
         val DI_SHOW_TIME = booleanPreferencesKey("di_show_time")
         val DI_OPACITY = floatPreferencesKey("di_opacity")
+        val DAILY_STREAK_DAYS = intPreferencesKey("daily_streak_days")
+        val LAST_STREAK_EPOCH_DAY = stringPreferencesKey("last_streak_epoch_day")
+        val FRIEND_STREAKS_JSON = stringPreferencesKey("friend_streaks_json")
     }
 
     val settingsFlow: Flow<AudioSettings> = context.audioDataStore.data.map { prefs ->
@@ -211,7 +218,10 @@ class AudioSettingsRepository(private val context: Context) {
             dynamicIslandSize = prefs[Keys.DI_SIZE] ?: "Normal",
             dynamicIslandSpinSpeed = prefs[Keys.DI_SPIN_SPEED] ?: "Normal",
             dynamicIslandShowTime = prefs[Keys.DI_SHOW_TIME] ?: true,
-            dynamicIslandOpacity = (prefs[Keys.DI_OPACITY] ?: 0.99f).coerceIn(0.80f, 1.0f)
+            dynamicIslandOpacity = (prefs[Keys.DI_OPACITY] ?: 0.99f).coerceIn(0.80f, 1.0f),
+            dailyStreakDays = (prefs[Keys.DAILY_STREAK_DAYS] ?: 1).coerceAtLeast(1),
+            lastStreakEpochDay = prefs[Keys.LAST_STREAK_EPOCH_DAY]?.toLongOrNull() ?: 0L,
+            friendStreaksMap = parseFriendStreaks(prefs[Keys.FRIEND_STREAKS_JSON].orEmpty())
         )
     }
 
@@ -364,6 +374,79 @@ class AudioSettingsRepository(private val context: Context) {
             it[Keys.BASS_BOOST] = bassBoostStrength.coerceIn(0, 1000)
             it[Keys.EQ_PRESET] = equalizerPreset.ifBlank { "Flat" }
         }
+    }
+
+    private fun currentLocalEpochDay(): Long {
+        val cal = java.util.Calendar.getInstance()
+        val offset = cal.timeZone.getOffset(cal.timeInMillis)
+        return (cal.timeInMillis + offset) / 86_400_000L
+    }
+
+    suspend fun recordDailyListeningStreak() {
+        val today = currentLocalEpochDay()
+        context.audioDataStore.edit { prefs ->
+            val lastDay = prefs[Keys.LAST_STREAK_EPOCH_DAY]?.toLongOrNull() ?: 0L
+            val prevDays = (prefs[Keys.DAILY_STREAK_DAYS] ?: 0).coerceAtLeast(0)
+            val newDays = when {
+                lastDay <= 0L -> 1
+                lastDay == today -> prevDays.coerceAtLeast(1)
+                lastDay == today - 1L -> prevDays.coerceAtLeast(1) + 1
+                else -> 1
+            }
+            prefs[Keys.DAILY_STREAK_DAYS] = newDays
+            prefs[Keys.LAST_STREAK_EPOCH_DAY] = today.toString()
+        }
+    }
+
+    suspend fun updateFriendStreakIfHigher(friendUid: String, streakDays: Int, lastMessageMs: Long = System.currentTimeMillis()) {
+        if (friendUid.isBlank() || streakDays <= 0) return
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = lastMessageMs }
+        val msgDay = (cal.timeInMillis + cal.timeZone.getOffset(cal.timeInMillis)) / 86_400_000L
+        val today = currentLocalEpochDay()
+        context.audioDataStore.edit { prefs ->
+            val obj = runCatching {
+                val raw = prefs[Keys.FRIEND_STREAKS_JSON].orEmpty()
+                if (raw.isBlank()) JSONObject() else JSONObject(raw)
+            }.getOrDefault(JSONObject())
+
+            val existing = obj.optJSONObject(friendUid)
+            val existingDays = existing?.optInt("days", 0) ?: 0
+            val existingDay = existing?.optLong("lastDay", 0L) ?: 0L
+
+            val effectiveDays = if (today - msgDay > 1L) 0 else maxOf(streakDays, if (today - existingDay <= 1L) existingDays else 0)
+            if (effectiveDays > 0) {
+                obj.put(
+                    friendUid,
+                    JSONObject().apply {
+                        put("days", effectiveDays)
+                        put("lastDay", maxOf(msgDay, existingDay))
+                    }
+                )
+            } else {
+                obj.remove(friendUid)
+            }
+            prefs[Keys.FRIEND_STREAKS_JSON] = obj.toString()
+        }
+    }
+
+    private fun parseFriendStreaks(raw: String): Map<String, Int> {
+        if (raw.isBlank()) return emptyMap()
+        val today = currentLocalEpochDay()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val result = mutableMapOf<String, Int>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val uid = keys.next()
+                val entry = obj.optJSONObject(uid) ?: continue
+                val days = entry.optInt("days", 0)
+                val lastDay = entry.optLong("lastDay", 0L)
+                if (days > 0 && today - lastDay <= 1L) {
+                    result[uid] = days
+                }
+            }
+            result
+        }.getOrDefault(emptyMap())
     }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {

@@ -421,16 +421,20 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                 mainHandler.post {
                     val wv = webViewRef ?: return@post
                     loadedInPlayer = vid
-                    wv.resumeTimers()
-                    wv.onResume()
-                    wv.evaluateJavascript("if(window.__korakaLoad) window.__korakaLoad('$vid');", null)
+                    runCatching {
+                        wv.resumeTimers()
+                        wv.onResume()
+                        wv.evaluateJavascript("if(window.__korakaLoad) window.__korakaLoad('$vid');", null)
+                    }
                 }
             },
             onCommand = { js ->
                 mainHandler.post {
                     val wv = webViewRef ?: return@post
-                    wv.resumeTimers()
-                    wv.evaluateJavascript(js, null)
+                    runCatching {
+                        wv.resumeTimers()
+                        wv.evaluateJavascript(js, null)
+                    }
                 }
             }
         )
@@ -444,7 +448,9 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
         if (isShellReady && st.activeVideoId.isNotBlank() && st.shouldPlay && loadedInPlayer != st.activeVideoId) {
             val wv = webViewRef ?: return@LaunchedEffect
             loadedInPlayer = st.activeVideoId
-            wv.evaluateJavascript("if(window.__korakaLoad) window.__korakaLoad('${st.activeVideoId}');", null)
+            runCatching {
+                wv.evaluateJavascript("if(window.__korakaLoad) window.__korakaLoad('${st.activeVideoId}');", null)
+            }
         }
     }
 
@@ -469,78 +475,92 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
 
     LaunchedEffect(showVisible) {
         val wv = webViewRef ?: return@LaunchedEffect
-        wv.evaluateJavascript("if(window.__korakaSetBg) window.__korakaSetBg(${!showVisible});", null)
+        runCatching {
+            wv.evaluateJavascript("if(window.__korakaSetBg) window.__korakaSetBg(${!showVisible});", null)
+        }
     }
 
     Box(modifier = boxModifier) {
         AndroidView(
             factory = { ctx ->
-                KeepAliveWebView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    setBackgroundColor(android.graphics.Color.BLACK)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-                    }
-                    val currentWebView = this
-                    runCatching {
-                        CookieManager.getInstance().apply {
-                            setAcceptCookie(true)
-                            setAcceptThirdPartyCookies(currentWebView, true)
-                        }
-                    }
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.databaseEnabled = false
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    settings.setSupportMultipleWindows(false)
-                    settings.javaScriptCanOpenWindowsAutomatically = false
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    settings.cacheMode = WebSettings.LOAD_DEFAULT
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                    webChromeClient = WebChromeClient()
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?
-                        ): Boolean {
-                            val url = request?.url?.toString().orEmpty()
-                            return !(url.contains("youtube.com") ||
-                                url.contains("youtube-nocookie.com") ||
-                                url.contains("googlevideo.com") ||
-                                url.contains("accounts.google.com"))
-                        }
-
-                        override fun onRenderProcessGone(
-                            view: WebView?,
-                            detail: RenderProcessGoneDetail?
-                        ): Boolean {
-                            KorakaWebViewHealth.rendererCrashed = true
-                            mainHandler.post { KorakaYouTubeBridge.onAllCandidatesFailed?.invoke() }
-                            return true
-                        }
-                    }
-                    addJavascriptInterface(jsBridge, "KorakaYT")
-                    loadDataWithBaseURL(KORAKA_PERSIST_ORIGIN, shellHtml, "text/html", "utf-8", null)
-                    webViewRef = this
-                }
-            },
-            update = { wv ->
-                wv.resumeTimers()
-                wv.onResume()
-            },
-            onRelease = { wv ->
                 runCatching {
-                    wv.removeJavascriptInterface("KorakaYT")
-                    wv.stopLoading()
-                    wv.loadUrl("about:blank")
-                    (wv.parent as? ViewGroup)?.removeView(wv)
-                    wv.destroy()
+                    KeepAliveWebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        setBackgroundColor(android.graphics.Color.BLACK)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                        }
+                        val currentWebView = this
+                        runCatching {
+                            CookieManager.getInstance().apply {
+                                setAcceptCookie(true)
+                                setAcceptThirdPartyCookies(currentWebView, true)
+                            }
+                        }
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.databaseEnabled = false
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.setSupportMultipleWindows(false)
+                        settings.javaScriptCanOpenWindowsAutomatically = false
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        webChromeClient = WebChromeClient()
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean {
+                                val url = request?.url?.toString().orEmpty()
+                                return !(url.contains("youtube.com") ||
+                                    url.contains("youtube-nocookie.com") ||
+                                    url.contains("googlevideo.com") ||
+                                    url.contains("accounts.google.com"))
+                            }
+
+                            override fun onRenderProcessGone(
+                                view: WebView?,
+                                detail: RenderProcessGoneDetail?
+                            ): Boolean {
+                                KorakaWebViewHealth.rendererCrashed = true
+                                mainHandler.post { KorakaYouTubeBridge.onAllCandidatesFailed?.invoke() }
+                                return true
+                            }
+                        }
+                        addJavascriptInterface(jsBridge, "KorakaYT")
+                        loadDataWithBaseURL(KORAKA_PERSIST_ORIGIN, shellHtml, "text/html", "utf-8", null)
+                        webViewRef = this
+                    }
+                }.getOrElse {
+                    KorakaWebViewHealth.rendererCrashed = true
+                    mainHandler.post { KorakaYouTubeBridge.onAllCandidatesFailed?.invoke() }
+                    View(ctx)
                 }
-                if (webViewRef === wv) webViewRef = null
+            },
+            update = { v ->
+                (v as? WebView)?.let { wv ->
+                    runCatching {
+                        wv.resumeTimers()
+                        wv.onResume()
+                    }
+                }
+            },
+            onRelease = { v ->
+                (v as? WebView)?.let { wv ->
+                    runCatching {
+                        wv.removeJavascriptInterface("KorakaYT")
+                        wv.stopLoading()
+                        wv.loadUrl("about:blank")
+                        (wv.parent as? ViewGroup)?.removeView(wv)
+                        wv.destroy()
+                    }
+                    if (webViewRef === wv) webViewRef = null
+                }
             },
             modifier = Modifier.fillMaxSize()
         )

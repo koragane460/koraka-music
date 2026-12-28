@@ -89,6 +89,7 @@ import com.example.data.repository.FriendRequestItem
 import com.example.data.repository.KorakaUserProfile
 import com.example.data.repository.MessageTickStatus
 import com.example.ui.components.ErrorStateBanner
+import com.example.ui.components.FriendStreakBadgePill
 import com.example.ui.components.KorakaFullBleedHeroHeader
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalKorakaStrings
@@ -117,6 +118,8 @@ fun FriendsHubScreen(
     stories: List<KorakaStoryItem> = emptyList(),
     onAddStory: () -> Unit = {},
     onOpenAuthorStories: (String) -> Unit = {},
+    friendStreaks: Map<String, Int> = emptyMap(),
+    onOpenFriendStreakGuide: (FriendListItem, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -524,6 +527,12 @@ fun FriendsHubScreen(
                                     if (friend.friendKorakaId.isNotBlank()) {
                                         KorakaIdBadge(korakaId = friend.friendKorakaId, isOwner = false)
                                     }
+                                    val streakDays = friendStreaks[friend.friendUid] ?: 0
+                                    FriendStreakBadgePill(
+                                        days = streakDays,
+                                        showStarterProgress = false,
+                                        onClick = { onOpenFriendStreakGuide(friend, streakDays) }
+                                    )
                                 }
                                 if (friend.lastMessageAtMs > 0L) {
                                     Spacer(modifier = Modifier.width(8.dp))
@@ -1081,7 +1090,9 @@ fun ChatConversationScreen(
     onBack: () -> Unit,
     onSendMessage: (text: String, sharedTrack: MusicTrack?) -> Unit,
     onTypingChange: (Boolean) -> Unit,
-    onPlaySharedTrack: (MusicTrack) -> Unit
+    onPlaySharedTrack: (MusicTrack) -> Unit,
+    friendStreakDays: Int = 0,
+    onOpenFriendStreakGuide: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val cs = MaterialTheme.colorScheme
@@ -1171,6 +1182,11 @@ fun ChatConversationScreen(
                         if (friend.friendKorakaId.isNotBlank()) {
                             KorakaIdBadge(korakaId = friend.friendKorakaId, isOwner = false)
                         }
+                        FriendStreakBadgePill(
+                            days = friendStreakDays,
+                            showStarterProgress = true,
+                            onClick = onOpenFriendStreakGuide
+                        )
                     }
                     Text(
                         text = statusText,

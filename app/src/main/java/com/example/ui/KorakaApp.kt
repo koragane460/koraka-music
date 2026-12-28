@@ -116,6 +116,8 @@ import com.example.data.repository.CloudSyncRepository
 import com.example.data.repository.MusicRepository
 import com.example.data.repository.SocialChatRepository
 import com.example.ui.components.CompactMiniPlayerPill
+import com.example.ui.components.DailyStreakGuideSheet
+import com.example.ui.components.FriendStreakGuideSheet
 import com.example.ui.components.KorakaPersistentYouTubeHost
 import com.example.ui.components.KorakaSplashOverlay
 import com.example.ui.components.MiniPlayerBar
@@ -215,7 +217,11 @@ fun KorakaApp(
     val activeChatRoom by viewModel.activeChatRoom.collectAsStateWithLifecycle()
     val activeChatMessages by viewModel.activeChatMessages.collectAsStateWithLifecycle()
     val socialNotice by viewModel.socialNotice.collectAsStateWithLifecycle()
+    val friendStreaks by viewModel.friendStreaks.collectAsStateWithLifecycle()
+    val focusMinutesRemaining by viewModel.focusMinutesRemaining.collectAsStateWithLifecycle()
 
+    var showDailyStreakGuide by remember { mutableStateOf(false) }
+    var friendStreakGuideTarget by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var showStoryComposer by remember { mutableStateOf(false) }
     var activeStoryAuthorUid by remember { mutableStateOf<String?>(null) }
     var showSplash by remember { mutableStateOf(true) }
@@ -528,7 +534,15 @@ fun KorakaApp(
                                 if (audioSettings.collapseNavOnScroll) {
                                     isHomeScrollCollapsed = collapsed
                                 }
-                            }
+                            },
+                            dailyStreakDays = audioSettings.dailyStreakDays,
+                            focusMinutesRemaining = focusMinutesRemaining,
+                            onOpenDailyStreakGuide = { showDailyStreakGuide = true },
+                            onAlbumClick = { album ->
+                                viewModel.openAlbumDetail(album)
+                                showDetail = true
+                            },
+                            onToggleFocusTimer = viewModel::setFocusTimer
                         )
 
                         MusicTab.SEARCH -> {
@@ -590,53 +604,78 @@ fun KorakaApp(
                             onDeclineRequest = viewModel::declineFriendRequest,
                             stories = stories,
                             onAddStory = { showStoryComposer = true },
-                            onOpenAuthorStories = { authorUid -> activeStoryAuthorUid = authorUid }
+                            onOpenAuthorStories = { authorUid -> activeStoryAuthorUid = authorUid },
+                            friendStreaks = friendStreaks,
+                            onOpenFriendStreakGuide = { friend, days ->
+                                val label = friend.friendName.ifBlank { friend.friendKorakaId }
+                                friendStreakGuideTarget = label to days
+                            }
                         )
 
-                        MusicTab.LIBRARY -> MusicLibraryScreen(
-                            likedTracks = likedTracks,
-                            playlists = playlists,
-                            localTracks = localTracks,
-                            historyTracks = historyTracks,
-                            followedArtists = followedArtists,
-                            playerState = playerState,
-                            compactRows = audioSettings.compactTrackDensity,
-                            onExploreClick = { activeTab = MusicTab.SEARCH },
-                            onOpenAiCurator = { showAiCurator = true },
-                            onImportLocalAudio = { uris ->
-                                viewModel.importLocalAudioFiles(uris)
-                                showToast("${strings.libImportLocal}: ${uris.size}")
-                            },
-                            onShuffleFavorites = viewModel::playShuffleFavorites,
-                            onPlayTrack = playAndMaybeOpen,
-                            onLikeTrack = viewModel::toggleLike,
-                            onAddToPlaylist = { pendingPlaylistTrack = it },
-                            onCreatePlaylist = { name, desc ->
-                                viewModel.createPlaylist(name, desc)
-                                showToast("${strings.libNewPlaylist}: $name")
-                            },
-                            onOpenPlaylist = { playlist ->
-                                viewModel.openPlaylistDetail(playlist)
-                                showDetail = true
-                            },
-                            onDeletePlaylist = { id ->
-                                viewModel.deletePlaylist(id)
-                                showToast(strings.actionDone)
-                            },
-                            onClearHistory = {
-                                viewModel.clearHistory()
-                                showToast(strings.actionClear)
-                            },
-                            onArtistClick = { artist ->
-                                viewModel.openArtistDetail(artist)
-                                showDetail = true
-                            },
-                            onUnfollowArtist = { artist ->
-                                viewModel.toggleFollowArtist(artist)
-                                showToast("${strings.actionUnfollow}: ${artist.name}")
-                            },
-                            onOpenStudio = { openStudio(playerState.currentTrack, null) }
-                        )
+                        MusicTab.LIBRARY -> {
+                            val combinedCharts = remember(homeState.regionalChart, homeState.globalChart) {
+                                (homeState.regionalChart + homeState.globalChart).distinctBy { it.id }.take(25)
+                            }
+                            MusicLibraryScreen(
+                                likedTracks = likedTracks,
+                                playlists = playlists,
+                                localTracks = localTracks,
+                                historyTracks = historyTracks,
+                                followedArtists = followedArtists,
+                                playerState = playerState,
+                                compactRows = audioSettings.compactTrackDensity,
+                                onExploreClick = { activeTab = MusicTab.SEARCH },
+                                onOpenAiCurator = { showAiCurator = true },
+                                onImportLocalAudio = { uris ->
+                                    viewModel.importLocalAudioFiles(uris)
+                                    showToast("${strings.libImportLocal}: ${uris.size}")
+                                },
+                                onShuffleFavorites = viewModel::playShuffleFavorites,
+                                onPlayTrack = playAndMaybeOpen,
+                                onLikeTrack = viewModel::toggleLike,
+                                onAddToPlaylist = { pendingPlaylistTrack = it },
+                                onCreatePlaylist = { name, desc ->
+                                    viewModel.createPlaylist(name, desc)
+                                    showToast("${strings.libNewPlaylist}: $name")
+                                },
+                                onOpenPlaylist = { playlist ->
+                                    viewModel.openPlaylistDetail(playlist)
+                                    showDetail = true
+                                },
+                                onDeletePlaylist = { id ->
+                                    viewModel.deletePlaylist(id)
+                                    showToast(strings.actionDone)
+                                },
+                                onClearHistory = {
+                                    viewModel.clearHistory()
+                                    showToast(strings.actionClear)
+                                },
+                                onArtistClick = { artist ->
+                                    viewModel.openArtistDetail(artist)
+                                    showDetail = true
+                                },
+                                onUnfollowArtist = { artist ->
+                                    viewModel.toggleFollowArtist(artist)
+                                    showToast("${strings.actionUnfollow}: ${artist.name}")
+                                },
+                                onOpenStudio = { openStudio(playerState.currentTrack, null) },
+                                topCharts = combinedCharts,
+                                dailyStreakDays = audioSettings.dailyStreakDays,
+                                onShareTastePassport = { payload ->
+                                    if (payload.startsWith("Salin:")) {
+                                        showToast("Paspor Musik berhasil disalin")
+                                    } else {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, payload)
+                                        }
+                                        runCatching {
+                                            context.startActivity(Intent.createChooser(shareIntent, "Bagikan Paspor Koraka"))
+                                        }
+                                    }
+                                }
+                            )
+                        }
 
                         MusicTab.ACCOUNT -> AccountScreen(
                             accountState = accountState,
@@ -871,6 +910,7 @@ fun KorakaApp(
                     exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
                 ) {
                     activeChatFriend?.let { friend ->
+                    val chatStreakDays = friendStreaks[friend.friendUid] ?: 0
                     ChatConversationScreen(
                         currentUid = accountState.user?.uid.orEmpty(),
                         friend = friend,
@@ -895,6 +935,11 @@ fun KorakaApp(
                                 useRemix = false
                             )
                             showToast("${strings.actionPlay}: ${shared.title}")
+                        },
+                        friendStreakDays = chatStreakDays,
+                        onOpenFriendStreakGuide = {
+                            val label = friend.friendName.ifBlank { friend.friendKorakaId }
+                            friendStreakGuideTarget = label to chatStreakDays
                         }
                     )
                 }
@@ -956,7 +1001,16 @@ fun KorakaApp(
                     onRetryPlayback = viewModel::retryCurrentTrack,
                     onRemoveFromQueue = viewModel::removeFromQueue,
                     onSwitchProvider = viewModel::switchPlaybackProvider,
-                    onTryNextYtCandidate = viewModel::tryNextYouTubeCandidate
+                    onTryNextYtCandidate = viewModel::tryNextYouTubeCandidate,
+                    focusMinutesRemaining = focusMinutesRemaining,
+                    onArtistClick = { tr ->
+                        com.example.ui.components.KorakaYouTubeBridge.updateSlot(null, false)
+                        viewModel.openArtistFromTrack(tr)
+                        showNowPlaying = false
+                        showDetail = true
+                    },
+                    onQueueSimilarTracks = viewModel::queueSimilarTracks,
+                    onSetFocusTimer = viewModel::setFocusTimer
                 )
             }
 
@@ -1122,6 +1176,21 @@ fun KorakaApp(
                     showToast("${strings.libNewPlaylist}: $name")
                 },
                 onDismiss = { pendingPlaylistTrack = null }
+            )
+        }
+
+        if (showDailyStreakGuide) {
+            DailyStreakGuideSheet(
+                currentDays = audioSettings.dailyStreakDays,
+                onDismiss = { showDailyStreakGuide = false }
+            )
+        }
+
+        friendStreakGuideTarget?.let { (friendName, streakDays) ->
+            FriendStreakGuideSheet(
+                friendName = friendName,
+                currentDays = streakDays,
+                onDismiss = { friendStreakGuideTarget = null }
             )
         }
     }

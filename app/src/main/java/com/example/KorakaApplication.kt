@@ -9,7 +9,6 @@ class KorakaApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        configureAppCheck(this, null)
         container = AppContainer(this)
     }
 }
