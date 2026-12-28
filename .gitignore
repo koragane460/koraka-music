@@ -28,3 +28,9 @@ app/release/
 .android-preview/
 *-debug.log
 
+# User attachments & secrets
+/public/
+/public/**
+*google-services*.json
+app/google-services.json
+
