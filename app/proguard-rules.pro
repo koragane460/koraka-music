@@ -36,6 +36,7 @@
 -dontwarn androidx.credentials.**
 -keep class com.google.firebase.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
+-keep class androidx.credentials.** { *; }
 
 # Media3 / ExoPlayer
 -dontwarn androidx.media3.**

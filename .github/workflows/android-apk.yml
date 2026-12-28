@@ -66,6 +66,40 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
 
+          if [ -f app/google-services.json ]; then
+            python3 - <<'PY'
+          import json, sys
+          path = "app/google-services.json"
+          try:
+              with open(path, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+          except Exception as e:
+              print(f"::error::app/google-services.json bukan JSON valid: {e}")
+              sys.exit(1)
+
+          clients = data.get("client", [])
+          target = next(
+              (c for c in clients if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.aistudio.koraka.anmhdx"),
+              None,
+          )
+          if target is None:
+              print("::error::app/google-services.json tidak memiliki package_name com.aistudio.koraka.anmhdx")
+              sys.exit(1)
+
+          oauth = target.get("oauth_client", [])
+          has_web = any(o.get("client_type") == 3 and o.get("client_id") for o in oauth)
+          has_android = any(o.get("client_type") == 1 for o in oauth)
+          print(f"google-services.json OK | web_oauth_client(type=3): {has_web} | android_sha1_client(type=1): {has_android}")
+          if not has_web:
+              print("::error::oauth_client type 3 (Web Client ID) kosong di GOOGLE_SERVICES_JSON. Aktifkan Google Sign-In di Firebase Console lalu perbarui secret GOOGLE_SERVICES_JSON.")
+              sys.exit(1)
+          if not has_android:
+              print("::warning::oauth_client type 1 (Android SHA-1) belum ada di google-services.json. Tambahkan SHA-1 keystore ke Firebase Console agar Google Sign-In tidak gagal DEVELOPER_ERROR.")
+          PY
+          else
+            echo "::warning::app/google-services.json tidak ditemukan dan secret GOOGLE_SERVICES_JSON kosong."
+          fi
+
           KEYSTORE_FILE="${GITHUB_WORKSPACE}/my-upload-key.jks"
           STORE_PASS="${RELEASE_STORE_PASSWORD:-koraka-release-key}"
           KEY_PASS="${RELEASE_KEY_PASSWORD:-$STORE_PASS}"
@@ -82,6 +116,16 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Koraka Music,O=Koraka,C=ID"
+          fi
+
+          SHA1_FP="$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASS" -alias upload 2>/dev/null | grep -i 'SHA1:' | head -n 1 | sed 's/.*SHA1: *//' || true)"
+          if [ -n "$SHA1_FP" ]; then
+            echo "Signing keystore SHA-1: $SHA1_FP"
+            {
+              echo "### APK Signing Info"
+              echo "- **Package Name:** \`com.aistudio.koraka.anmhdx\`"
+              echo "- **SHA-1 Fingerprint:** \`$SHA1_FP\`"
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
           echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"

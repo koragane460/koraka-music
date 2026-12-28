@@ -87,9 +87,14 @@ suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
 suspend fun signInWithGoogleInteractive(context: Context): Result<FirebaseUser> {
     val activity = context.findActivity()
         ?: return Result.failure(IllegalStateException("Activity tidak ditemukan."))
+    if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+        return Result.failure(
+            IllegalStateException("Konfigurasi Firebase (google-services.json) tidak ditemukan di build ini.")
+        )
+    }
     val serverClientId = resolveDefaultWebClientId(context)
         ?: return Result.failure(
-            IllegalStateException("Google Sign-In belum aktif di Firebase Console. Buka Firebase Console > Authentication > Sign-in method, aktifkan 'Google', lalu unduh ulang google-services.json.")
+            IllegalStateException("default_web_client_id tidak ditemukan di build ini. Pastikan GOOGLE_SERVICES_JSON di GitHub Secrets sudah memakai file terbaru dengan oauth_client tipe 3.")
         )
 
     val credentialManager = CredentialManager.create(activity)
@@ -123,11 +128,24 @@ suspend fun signInWithGoogleInteractive(context: Context): Result<FirebaseUser> 
         Log.w("Auth", "Tidak ada akun Google tersedia: ${e.message}")
         Result.failure(IllegalStateException("Tidak ada akun Google aktif di perangkat ini."))
     } catch (e: GetCredentialException) {
-        Log.e("Auth", "CredentialManager error: ${e.message}", e)
-        Result.failure(IllegalStateException("Gagal membuka pemilih akun Google."))
+        Log.e("Auth", "CredentialManager error (${e.type}): ${e.message}", e)
+        val detail = e.message.orEmpty()
+        val msg = when {
+            detail.contains("28444") || detail.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+                detail.contains("10:") || detail.contains("reauth", ignoreCase = true) ->
+                "Konfigurasi SHA-1 keystore belum terdaftar di Firebase Console (Project Settings > Your apps > Add fingerprint), lalu unduh ulang google-services.json."
+            else -> "Gagal membuka pemilih akun Google (${e.type.substringAfterLast('.')})."
+        }
+        Result.failure(IllegalStateException(msg))
     } catch (e: Exception) {
         Log.e("Auth", "Firebase auth error: ${e.message}", e)
-        Result.failure(IllegalStateException("Login Google gagal. Periksa koneksi internet."))
+        val detail = e.message.orEmpty()
+        val msg = if (detail.contains("DEVELOPER_ERROR", ignoreCase = true)) {
+            "Konfigurasi SHA-1 di Firebase Console tidak cocok dengan APK ini."
+        } else {
+            "Login Google gagal. Periksa koneksi internet dan konfigurasi Firebase."
+        }
+        Result.failure(IllegalStateException(msg))
     }
 }
 
