@@ -19,7 +19,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,7 +57,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -71,7 +72,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -80,17 +80,19 @@ import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PlusJakartaSansFamily
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
- * Sleek iPhone-inspired Dynamic Island capsule shared by the real system overlay
- * service and the live interactive Settings preview.
+ * Dimensional iPhone-inspired Dynamic Island capsule shared by the floating overlay
+ * service and the interactive Settings preview.
  *
- * - Single continuously morphing Surface (spring-animated width, height, and corner radius)
- * - Clean rounded-square album poster (zero center hole)
- * - Expanded card: live quoted synced lyric line with smooth fade+slide-up transition,
- *   slim progress bar, and 3 centered transport buttons (NO X button)
- * - Swipe UP from bottom-to-top in either state to stop playback & dismiss with bounce
+ * - Compact: Rounded-square poster + 1-line title + timer + live equalizer wave
+ * - Expanded: Ambient tinted album artwork backdrop, glowing rim highlight, large poster,
+ *   live waveform badge, elevated quoted synced lyric line (fade + slide-up), sleek
+ *   progress bar with live dot thumb, and tactile centered Prev / Play-Pause / Next controls
+ * - Free 2D dragging:
+ *   • Pull UP past threshold -> bounce dismiss & stop total
+ *   • Pull DOWN generously -> smooth elastic room; while compact, expands smoothly!
+ *   • Drag LEFT / RIGHT -> slides freely horizontally across screen; hard flick stops & dismisses
  */
 @Composable
 fun KorakaDynamicIslandCard(
@@ -103,17 +105,18 @@ fun KorakaDynamicIslandCard(
     onPrevious: () -> Unit,
     onStopTotal: () -> Unit,
     onOpenApp: () -> Unit = {},
+    onDragDelta: ((dx: Float, dy: Float) -> Unit)? = null,
+    onDragRelease: ((totalDx: Float, totalDy: Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val style = snapshot.style
-    val rawBg = remember(style.backgroundHex) { parseSafeColor(style.backgroundHex, Color(0xFF08090B)) }
-    val bgColor = rawBg
+    val bgColor = remember(style.backgroundHex) { parseSafeColor(style.backgroundHex, Color(0xFF08090B)) }
     val accentColor = remember(style.accentHex) { parseSafeColor(style.accentHex, Color(0xFF6FA888)) }
     val isLightBg = bgColor.luminance() > 0.58f
     val fgPrimary = if (isLightBg) Color(0xFF0E1014) else Color.White
-    val fgMuted = if (isLightBg) Color(0xFF525864) else Color.White.copy(alpha = 0.62f)
-    val rimColor = if (isLightBg) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.12f)
-    val solidAlpha = style.opacity.coerceIn(0.84f, 1.0f)
+    val fgMuted = if (isLightBg) Color(0xFF525864) else Color.White.copy(alpha = 0.65f)
+    val rimColor = if (isLightBg) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.18f)
+    val solidAlpha = style.opacity.coerceIn(0.86f, 1.0f)
 
     val sizeScale = when (style.sizePreset) {
         "Kecil" -> 0.90f
@@ -122,89 +125,147 @@ fun KorakaDynamicIslandCard(
     }
 
     val morphSpring = spring<Dp>(
-        dampingRatio = 0.80f,
+        dampingRatio = 0.78f,
         stiffness = 380f
     )
 
-    val targetWidth = if (expanded) (328f * sizeScale.coerceAtMost(1.04f)).dp else (248f * sizeScale).dp
     val hasLyricContent = snapshot.currentLyricLine.isNotBlank()
+    val targetWidth = if (expanded) (340f * sizeScale.coerceAtMost(1.04f)).dp else (252f * sizeScale).dp
     val targetHeight = if (expanded) {
-        if (hasLyricContent) (198f * sizeScale.coerceAtMost(1.05f)).dp else (172f * sizeScale.coerceAtMost(1.05f)).dp
+        if (hasLyricContent) (226f * sizeScale.coerceAtMost(1.04f)).dp else (188f * sizeScale.coerceAtMost(1.04f)).dp
     } else {
-        (44f * sizeScale).dp
+        (46f * sizeScale).dp
     }
-    val targetCorner = if (expanded) 30.dp else 22.dp
+    val targetCorner = if (expanded) 34.dp else 23.dp
 
     val animatedWidth by animateDpAsState(targetValue = targetWidth, animationSpec = morphSpring, label = "di_w")
     val animatedHeight by animateDpAsState(targetValue = targetHeight, animationSpec = morphSpring, label = "di_h")
     val animatedCorner by animateDpAsState(targetValue = targetCorner, animationSpec = morphSpring, label = "di_c")
 
     val scope = rememberCoroutineScope()
-    val dragOffsetY = remember { Animatable(0f) }
+    val localDragX = remember { Animatable(0f) }
+    val localDragY = remember { Animatable(0f) }
+    var totalDragX by remember { mutableStateOf(0f) }
+    var totalDragY by remember { mutableStateOf(0f) }
     var dismissed by remember { mutableStateOf(false) }
 
     LaunchedEffect(snapshot.trackId, snapshot.hasTrack) {
         if (snapshot.hasTrack) {
             dismissed = false
-            dragOffsetY.snapTo(0f)
+            localDragX.snapTo(0f)
+            localDragY.snapTo(0f)
+            totalDragX = 0f
+            totalDragY = 0f
         }
     }
 
-    val dismissThresholdPx = -120f
-    val dragProgress = (abs(dragOffsetY.value.coerceAtMost(0f)) / abs(dismissThresholdPx)).coerceIn(0f, 1f)
-    val cardAlpha = (1f - dragProgress * 0.65f).coerceIn(0.25f, 1f)
+    val dismissUpPx = -125f
+    val dismissSidePx = 220f
+    val expandDownPx = 64f
+    val useWindowDrag = onDragDelta != null
+
+    val effX = if (useWindowDrag) totalDragX else localDragX.value
+    val effY = if (useWindowDrag) totalDragY else localDragY.value
+
+    val upProgress = (abs(effY.coerceAtMost(0f)) / abs(dismissUpPx)).coerceIn(0f, 1f)
+    val sideProgress = (abs(effX) / dismissSidePx).coerceIn(0f, 1f)
+    val dismissProgress = maxOf(upProgress, sideProgress)
+    val cardAlpha = (1f - dismissProgress * 0.62f).coerceIn(0.28f, 1f)
 
     if (dismissed) return
 
     Column(
         modifier = modifier
-            .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
             .graphicsLayer {
+                if (!useWindowDrag) {
+                    translationX = localDragX.value
+                    translationY = localDragY.value
+                }
                 alpha = cardAlpha
-                val shrink = 1f - (dragProgress * 0.06f)
+                val shrink = 1f - (dismissProgress * 0.06f)
                 scaleX = shrink
                 scaleY = shrink
             }
-            .pointerInput(expanded) {
+            .pointerInput(expanded, useWindowDrag) {
+                var accumX = 0f
                 var accumY = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { accumY = 0f },
-                    onVerticalDrag = { change, dragAmount ->
+                detectDragGestures(
+                    onDragStart = {
+                        accumX = 0f
+                        accumY = 0f
+                        totalDragX = 0f
+                        totalDragY = 0f
+                    },
+                    onDrag = { change, dragAmount ->
                         change.consume()
-                        accumY = (accumY + dragAmount).coerceIn(-360f, 20f)
-                        scope.launch { dragOffsetY.snapTo(accumY) }
+                        accumX += dragAmount.x
+                        accumY += dragAmount.y
+                        if (useWindowDrag) {
+                            totalDragX = accumX
+                            totalDragY = accumY
+                            onDragDelta?.invoke(dragAmount.x, dragAmount.y)
+                        } else {
+                            val clampedX = accumX.coerceIn(-260f, 260f)
+                            val clampedY = accumY.coerceIn(-260f, 200f)
+                            scope.launch {
+                                localDragX.snapTo(clampedX)
+                                localDragY.snapTo(clampedY)
+                            }
+                        }
                     },
                     onDragEnd = {
-                        if (accumY <= dismissThresholdPx) {
-                            scope.launch {
-                                dragOffsetY.animateTo(
-                                    targetValue = -420f,
-                                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 500f)
-                                )
-                                dismissed = true
-                                onStopTotal()
+                        val shouldDismiss = accumY <= dismissUpPx || abs(accumX) >= dismissSidePx
+                        val shouldExpandFromPull = !expanded && accumY >= expandDownPx && abs(accumX) < 100f
+                        totalDragX = 0f
+                        totalDragY = 0f
+                        if (useWindowDrag) {
+                            onDragRelease?.invoke(accumX, accumY)
+                        }
+                        when {
+                            shouldDismiss -> {
+                                if (!useWindowDrag) {
+                                    scope.launch {
+                                        if (accumY <= dismissUpPx) {
+                                            localDragY.animateTo(-360f, spring(dampingRatio = 0.8f, stiffness = 480f))
+                                        } else {
+                                            localDragX.animateTo(if (accumX > 0) 420f else -420f, spring(dampingRatio = 0.8f, stiffness = 480f))
+                                        }
+                                        dismissed = true
+                                        onStopTotal()
+                                    }
+                                } else {
+                                    dismissed = true
+                                    onStopTotal()
+                                }
                             }
-                        } else {
-                            scope.launch {
-                                dragOffsetY.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                )
+                            shouldExpandFromPull -> {
+                                onExpandedChange(true)
+                                if (!useWindowDrag) {
+                                    scope.launch {
+                                        localDragX.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                                        localDragY.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                                    }
+                                }
+                            }
+                            else -> {
+                                if (!useWindowDrag) {
+                                    scope.launch {
+                                        localDragX.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                                        localDragY.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                                    }
+                                }
                             }
                         }
                     },
                     onDragCancel = {
-                        scope.launch {
-                            dragOffsetY.animateTo(
-                                targetValue = 0f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            )
+                        totalDragX = 0f
+                        totalDragY = 0f
+                        onDragRelease?.invoke(0f, 0f)
+                        if (!useWindowDrag) {
+                            scope.launch {
+                                localDragX.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                                localDragY.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                            }
                         }
                     }
                 )
@@ -219,13 +280,27 @@ fun KorakaDynamicIslandCard(
                 .width(animatedWidth)
                 .height(animatedHeight)
                 .shadow(
-                    elevation = if (expanded) 20.dp else 12.dp,
+                    elevation = if (expanded) 26.dp else 14.dp,
                     shape = pillShape,
                     clip = false,
-                    ambientColor = Color.Black,
+                    ambientColor = accentColor.copy(alpha = 0.35f),
                     spotColor = Color.Black
                 )
-                .border(0.75.dp, rimColor, pillShape)
+                .border(
+                    width = if (expanded) 1.dp else 0.75.dp,
+                    brush = if (expanded) {
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (isLightBg) 0.35f else 0.24f),
+                                accentColor.copy(alpha = 0.42f),
+                                Color.White.copy(alpha = 0.08f)
+                            )
+                        )
+                    } else {
+                        Brush.linearGradient(listOf(rimColor, rimColor))
+                    },
+                    shape = pillShape
+                )
                 .clip(pillShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -233,19 +308,39 @@ fun KorakaDynamicIslandCard(
                     enabled = !expanded
                 ) { onExpandedChange(true) }
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            if (isLightBg) {
-                                listOf(Color.White.copy(alpha = 0.25f), Color.Transparent)
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Rich blurred ambient album backdrop inside expanded card for premium depth
+                if (expanded && snapshot.artworkUrl.isNotBlank() && !isLightBg) {
+                    AsyncImage(
+                        model = snapshot.artworkUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alpha = 0.26f,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .scale(1.18f)
+                            .blur(24.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            if (expanded && !isLightBg) {
+                                Brush.verticalGradient(
+                                    0f to bgColor.copy(alpha = 0.56f),
+                                    0.55f to bgColor.copy(alpha = 0.78f),
+                                    1f to bgColor.copy(alpha = 0.94f)
+                                )
                             } else {
-                                listOf(Color.White.copy(alpha = 0.055f), Color.Transparent)
+                                Brush.verticalGradient(
+                                    if (isLightBg) listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)
+                                    else listOf(Color.White.copy(alpha = 0.06f), Color.Transparent)
+                                )
                             }
                         )
-                    )
-            ) {
+                )
+
                 AnimatedContent(
                     targetState = expanded,
                     transitionSpec = {
@@ -255,21 +350,20 @@ fun KorakaDynamicIslandCard(
                     label = "di_content_crossfade"
                 ) { isExpanded ->
                     if (!isExpanded) {
-                        // COMPACT PILL: Rounded-square poster (no hole) + 1-line title + timer + sleek waveform
+                        // COMPACT PILL
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(start = 7.dp, end = 12.dp),
+                                .padding(start = 8.dp, end = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
                             DynamicIslandPoster(
                                 artworkUrl = snapshot.artworkUrl,
                                 accentColor = accentColor,
-                                size = (29f * sizeScale).dp,
-                                cornerRadius = (8f * sizeScale).dp
+                                size = (30f * sizeScale).dp,
+                                cornerRadius = (9f * sizeScale).dp
                             )
-
                             Text(
                                 text = snapshot.title.ifBlank { "Koraka" },
                                 color = fgPrimary,
@@ -280,7 +374,6 @@ fun KorakaDynamicIslandCard(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-
                             if (style.showTime) {
                                 Text(
                                     text = formatShortTime(snapshot.positionMs),
@@ -291,7 +384,6 @@ fun KorakaDynamicIslandCard(
                                     maxLines = 1
                                 )
                             }
-
                             if (snapshot.hasError) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
@@ -300,18 +392,11 @@ fun KorakaDynamicIslandCard(
                                     modifier = Modifier.size((16f * sizeScale).dp)
                                 )
                             } else {
-                                MiniEqualizerWave(
-                                    isPlaying = snapshot.isPlaying,
-                                    color = accentColor
-                                )
+                                MiniEqualizerWave(isPlaying = snapshot.isPlaying, color = accentColor)
                             }
                         }
                     } else {
-                        // EXPANDED iPhone-STYLE ISLAND:
-                        // Top: Rounded-square poster (no hole) + Title/Artist + Collapse chevron
-                        // Mid: Animated quoted synced lyric line (fade + slide up from bottom)
-                        // Bar: Slim progress bar + mm:ss timestamps
-                        // Controls: 3 centered buttons (Prev | Play/Pause/Retry | Next) — NO X button!
+                        // EXPANDED DIMENSIONAL iPhone-STYLE ISLAND
                         val progress = if (snapshot.durationMs > 0L) {
                             (snapshot.positionMs.toFloat() / snapshot.durationMs.toFloat()).coerceIn(0f, 1f)
                         } else 0f
@@ -319,10 +404,10 @@ fun KorakaDynamicIslandCard(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+                                .padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 10.dp),
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
-                            // Header Row
+                            // Top Row: Elevated Poster + Title/Artist + Wave + Collapse
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -332,71 +417,89 @@ fun KorakaDynamicIslandCard(
                                     ) { onOpenApp() },
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                DynamicIslandPoster(
-                                    artworkUrl = snapshot.artworkUrl,
-                                    accentColor = accentColor,
-                                    size = 46.dp,
-                                    cornerRadius = 12.dp
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .shadow(
+                                            elevation = 10.dp,
+                                            shape = RoundedCornerShape(14.dp),
+                                            ambientColor = accentColor.copy(alpha = 0.5f),
+                                            spotColor = Color.Black
+                                        )
+                                ) {
+                                    DynamicIslandPoster(
+                                        artworkUrl = snapshot.artworkUrl,
+                                        accentColor = accentColor,
+                                        size = 54.dp,
+                                        cornerRadius = 14.dp
+                                    )
+                                }
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
                                     Text(
                                         text = snapshot.title.ifBlank { "Koraka Music" },
                                         color = fgPrimary,
                                         fontFamily = PlusJakartaSansFamily,
-                                        fontSize = 14.5.sp,
+                                        fontSize = 15.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = snapshot.artist.ifBlank { "Sedang diputar" },
-                                        color = fgMuted,
-                                        fontFamily = InterFamily,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MiniEqualizerWave(isPlaying = snapshot.isPlaying, color = accentColor)
+                                        Text(
+                                            text = snapshot.artist.ifBlank { "Sedang diputar" },
+                                            color = fgMuted,
+                                            fontFamily = InterFamily,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                                 IconButton(
                                     onClick = { onExpandedChange(false) },
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(fgPrimary.copy(alpha = 0.08f))
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.KeyboardArrowUp,
                                         contentDescription = "Perkecil Dynamic Island",
-                                        tint = fgMuted,
+                                        tint = fgPrimary,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
 
-                            // Quoted Live Synced Lyric Line (smooth fade + slide up from bottom)
+                            // Elevated Lyric Pill Zone
                             if (hasLyricContent) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(end = 4.dp),
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(fgPrimary.copy(alpha = if (isLightBg) 0.06f else 0.08f))
+                                        .border(0.6.dp, fgPrimary.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     AnimatedContent(
                                         targetState = snapshot.currentLyricLine.trim(),
                                         transitionSpec = {
-                                            (slideInVertically(
-                                                animationSpec = tween(320),
-                                                initialOffsetY = { (it * 0.65f).toInt() }
-                                            ) + fadeIn(tween(300))) togetherWith
-                                                (slideOutVertically(
-                                                    animationSpec = tween(220),
-                                                    targetOffsetY = { -(it * 0.55f).toInt() }
-                                                ) + fadeOut(tween(180)))
+                                            (slideInVertically(tween(300)) { (it * 0.6f).toInt() } + fadeIn(tween(280))) togetherWith
+                                                (slideOutVertically(tween(200)) { -(it * 0.5f).toInt() } + fadeOut(tween(160)))
                                         },
                                         label = "di_lyric_line"
                                     ) { line ->
                                         Text(
                                             text = "\"$line\"",
-                                            color = fgPrimary.copy(alpha = 0.92f),
+                                            color = fgPrimary.copy(alpha = 0.94f),
                                             fontFamily = InterFamily,
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.Medium,
@@ -404,33 +507,41 @@ fun KorakaDynamicIslandCard(
                                             textAlign = TextAlign.Center,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
-                                            lineHeight = 16.sp,
+                                            lineHeight = 16.5.sp,
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                     }
                                 }
                             }
 
-                            // Slim Progress Bar + Timestamps
+                            // Glowing Slim Progress Bar with Dot Thumb
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(end = 4.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(3.5.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(fgPrimary.copy(alpha = 0.14f))
+                                        .height(6.dp),
+                                    contentAlignment = Alignment.CenterStart
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth(progress)
-                                            .height(3.5.dp)
+                                            .fillMaxWidth()
+                                            .height(4.dp)
                                             .clip(RoundedCornerShape(50))
-                                            .background(accentColor)
+                                            .background(fgPrimary.copy(alpha = 0.16f))
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(progress)
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    listOf(accentColor.copy(alpha = 0.75f), accentColor)
+                                                )
+                                            )
                                     )
                                 }
                                 if (style.showTime) {
@@ -454,108 +565,104 @@ fun KorakaDynamicIslandCard(
                                 }
                             }
 
-                            // Centered 3 Transport Buttons (Prev | Play/Pause/Retry | Next) — NO X button
+                            // Tactile Elevated Transport Controls
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(end = 4.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 IconButton(
                                     onClick = onPrevious,
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(fgPrimary.copy(alpha = 0.08f))
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.SkipPrevious,
                                         contentDescription = "Sebelumnya",
                                         tint = fgPrimary,
-                                        modifier = Modifier.size(28.dp)
+                                        modifier = Modifier.size(26.dp)
                                     )
                                 }
-
-                                Spacer(modifier = Modifier.width(18.dp))
-
+                                Spacer(modifier = Modifier.width(20.dp))
                                 IconButton(
                                     onClick = if (snapshot.hasError) onRetry else onPlayPause,
                                     modifier = Modifier
-                                        .size(48.dp)
+                                        .size(52.dp)
+                                        .shadow(
+                                            elevation = 10.dp,
+                                            shape = CircleShape,
+                                            ambientColor = accentColor.copy(alpha = 0.55f),
+                                            spotColor = accentColor.copy(alpha = 0.45f)
+                                        )
                                         .clip(CircleShape)
                                         .background(if (snapshot.hasError) Color(0xFFFF6B6B) else accentColor)
                                 ) {
                                     when {
                                         snapshot.isBuffering -> CircularProgressIndicator(
                                             color = if (accentColor.luminance() > 0.55f) Color(0xFF08090B) else Color.White,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(20.dp)
+                                            strokeWidth = 2.2.dp,
+                                            modifier = Modifier.size(22.dp)
                                         )
                                         snapshot.hasError -> Icon(
                                             imageVector = Icons.Rounded.Refresh,
                                             contentDescription = "Coba lagi",
                                             tint = Color.White,
-                                            modifier = Modifier.size(24.dp)
+                                            modifier = Modifier.size(26.dp)
                                         )
                                         else -> Icon(
                                             imageVector = if (snapshot.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                             contentDescription = "Putar atau jeda",
                                             tint = if (accentColor.luminance() > 0.55f) Color(0xFF08090B) else Color.White,
-                                            modifier = Modifier.size(26.dp)
+                                            modifier = Modifier.size(28.dp)
                                         )
                                     }
                                 }
-
-                                Spacer(modifier = Modifier.width(18.dp))
-
+                                Spacer(modifier = Modifier.width(20.dp))
                                 IconButton(
                                     onClick = onNext,
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(fgPrimary.copy(alpha = 0.08f))
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.SkipNext,
                                         contentDescription = "Berikutnya",
                                         tint = fgPrimary,
-                                        modifier = Modifier.size(28.dp)
+                                        modifier = Modifier.size(26.dp)
                                     )
                                 }
                             }
-
-                            // Subtle swipe-up grabber bar
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.CenterHorizontally)
-                                    .padding(end = 4.dp)
-                                    .width(34.dp)
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(fgMuted.copy(alpha = 0.30f))
-                            )
                         }
                     }
                 }
             }
         }
 
-        // Hint chip appears only when user drags upward to stop music
-        if (dragProgress > 0.14f) {
+        // Dynamic gesture hint chip when dragging to dismiss
+        if (dismissProgress > 0.16f) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = if (dragProgress >= 0.90f) "Lepas untuk berhenti total" else "Tarik ke atas untuk berhenti",
+                text = when {
+                    upProgress >= 0.90f || sideProgress >= 0.90f -> "Lepas untuk berhenti total"
+                    sideProgress > upProgress -> "Geser samping untuk tutup"
+                    else -> "Tarik ke atas untuk berhenti"
+                },
                 color = Color(0xFFFF6B6B),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.85f))
+                    .background(Color.Black.copy(alpha = 0.86f))
                     .padding(horizontal = 10.dp, vertical = 3.dp)
-                    .alpha(dragProgress)
+                    .alpha(dismissProgress)
             )
         }
     }
 }
 
-/**
- * Clean rounded-square album artwork poster — ZERO center holes or vinyl cutouts.
- */
 @Composable
 fun DynamicIslandPoster(
     artworkUrl: String,
@@ -569,7 +676,7 @@ fun DynamicIslandPoster(
             .size(size)
             .clip(shape)
             .background(Color(0xFF1A1D22))
-            .border(0.6.dp, Color.White.copy(alpha = 0.16f), shape),
+            .border(0.6.dp, Color.White.copy(alpha = 0.18f), shape),
         contentAlignment = Alignment.Center
     ) {
         if (artworkUrl.isNotBlank()) {

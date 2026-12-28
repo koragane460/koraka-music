@@ -32,7 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
@@ -83,6 +85,7 @@ import com.example.data.model.UiState
 import com.example.data.repository.ChatMessageItem
 import com.example.data.repository.ChatRoomState
 import com.example.data.repository.FriendListItem
+import com.example.data.repository.FriendRequestItem
 import com.example.data.repository.KorakaUserProfile
 import com.example.data.repository.MessageTickStatus
 import com.example.ui.components.ErrorStateBanner
@@ -108,6 +111,12 @@ fun FriendsHubScreen(
     onCopyIdFeedback: (String) -> Unit,
     ownPhotoUrl: String = "",
     onRetryKorakaId: () -> Unit = {},
+    incomingRequests: List<FriendRequestItem> = emptyList(),
+    onAcceptRequest: (FriendRequestItem) -> Unit = {},
+    onDeclineRequest: (String) -> Unit = {},
+    stories: List<KorakaStoryItem> = emptyList(),
+    onAddStory: () -> Unit = {},
+    onOpenAuthorStories: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -120,16 +129,16 @@ fun FriendsHubScreen(
             .fillMaxSize()
             .background(cs.background),
         contentPadding = PaddingValues(bottom = 176.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Full-bleed edge-to-edge Hero Header with sleek circular icon-only Add Friend button
+        // Full-bleed edge-to-edge Hero Header (compact height to eliminate empty space above title)
         item {
             KorakaFullBleedHeroHeader(
                 imageRes = R.drawable.img_header_friends,
                 eyebrow = "SOCIAL",
                 title = strings.friendsTitle,
                 subtitle = strings.friendsSubtitle,
-                height = 208.dp,
+                height = 148.dp,
                 trailingContent = {
                     IconButton(
                         onClick = onOpenAddFriend,
@@ -277,6 +286,138 @@ fun FriendsHubScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Instagram / TikTok-style 24h Stories Strip
+        item {
+            KorakaStoriesStrip(
+                currentUid = accountState.user?.uid.orEmpty(),
+                ownPhotoUrl = ownPhotoUrl.ifBlank { accountState.user?.photoUrl?.toString().orEmpty() },
+                ownName = accountState.user?.displayName.orEmpty().ifBlank { "Kamu" },
+                stories = stories,
+                onAddStory = onAddStory,
+                onOpenAuthorStories = onOpenAuthorStories
+            )
+        }
+
+        // Incoming Friend Requests (Accept / Decline)
+        if (incomingRequests.isNotEmpty()) {
+            item {
+                Surface(
+                    color = cs.primaryContainer.copy(alpha = 0.42f),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(0.9.dp, cs.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Permintaan Teman",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Surface(
+                                color = cs.primary,
+                                shape = CircleShape
+                            ) {
+                                Text(
+                                    text = "${incomingRequests.size}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                                    color = cs.onPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        incomingRequests.forEach { req ->
+                            Surface(
+                                color = cs.surface.copy(alpha = 0.86f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(0.7.dp, cs.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    UserAvatarWithStatus(
+                                        photoUrl = req.fromPhotoUrl,
+                                        name = req.fromName,
+                                        isOnline = false,
+                                        sizeDp = 42
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = req.fromName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = cs.onSurface,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (req.fromKorakaId.isNotBlank()) {
+                                            KorakaIdBadge(korakaId = req.fromKorakaId, isOwner = false)
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { onDeclineRequest(req.fromUid) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("decline_req_${req.fromKorakaId}")
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(cs.surfaceVariant)
+                                                .border(0.7.dp, cs.outlineVariant, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Tolak",
+                                                tint = cs.error,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { onAcceptRequest(req) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("accept_req_${req.fromKorakaId}")
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(cs.primary),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Terima",
+                                                tint = cs.onPrimary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -470,12 +611,22 @@ fun AddFriendScreen(
     existingFriendUids: Set<String>,
     onBack: () -> Unit,
     onSearch: (String) -> Unit,
-    onAddAndChat: (KorakaUserProfile) -> Unit
+    onAddAndChat: (KorakaUserProfile) -> Unit,
+    suggestedUsers: List<KorakaUserProfile> = emptyList(),
+    onSendFriendRequest: (KorakaUserProfile) -> Unit = onAddAndChat,
+    onCopyIdFeedback: (String) -> Unit = {},
+    onRefreshSuggestions: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val cs = MaterialTheme.colorScheme
     val strings = LocalKorakaStrings.current
+    val clipboard = LocalClipboardManager.current
     var query by remember { mutableStateOf("") }
+    var sentRequestUids by remember { mutableStateOf(setOf<String>()) }
+
+    LaunchedEffect(Unit) {
+        onRefreshSuggestions()
+    }
 
     Column(
         modifier = Modifier
@@ -484,15 +635,36 @@ fun AddFriendScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
+        // Modern Floating Top Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("add_friend_back_btn")) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.actionBack, tint = cs.onBackground)
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("add_friend_back_btn")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(cs.surfaceVariant)
+                        .border(0.75.dp, cs.outlineVariant, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = strings.actionBack,
+                        tint = cs.onBackground,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
+            Spacer(modifier = Modifier.width(6.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = strings.friendsAddTitle,
@@ -500,27 +672,105 @@ fun AddFriendScreen(
                     color = cs.onBackground,
                     fontWeight = FontWeight.Bold
                 )
-                if (currentKorakaId.isNotBlank()) {
-                    Text(
-                        text = "${strings.friendsYourIdLabel}: $currentKorakaId",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                        color = cs.primary
-                    )
+                Text(
+                    text = "Cari instan lewat Koraka ID atau nama",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant
+                )
+            }
+        }
+
+        // Shareable Your Koraka ID Highlight Card
+        if (currentKorakaId.isNotBlank()) {
+            Surface(
+                color = cs.primaryContainer.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(0.9.dp, cs.primary.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(cs.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PersonAdd,
+                            contentDescription = null,
+                            tint = cs.onPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ID Koraka Kamu",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant
+                        )
+                        Text(
+                            text = currentKorakaId,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMono),
+                            color = cs.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(currentKorakaId))
+                            onCopyIdFeedback("${strings.friendsCopiedId}: $currentKorakaId")
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("add_friend_copy_my_id_btn")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(cs.surface)
+                                .border(0.75.dp, cs.outlineVariant, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = strings.friendsCopiedId,
+                                tint = cs.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        HorizontalDivider(color = cs.outlineVariant, thickness = 0.75.dp)
-
-        Column(modifier = Modifier.padding(16.dp)) {
+        // Pill Search Field
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             OutlinedTextField(
                 value = query,
                 onValueChange = {
                     query = it
                     onSearch(it)
                 },
-                placeholder = { Text(strings.friendsSearchHint, color = cs.onSurfaceVariant) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = cs.onSurfaceVariant) },
+                placeholder = {
+                    Text(
+                        "Contoh: KR-1 atau nama teman...",
+                        color = cs.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = cs.primary)
+                },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
                         IconButton(onClick = {
@@ -532,12 +782,12 @@ fun AddFriendScreen(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = CircleShape,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = cs.surfaceVariant,
-                    unfocusedContainerColor = cs.surfaceVariant,
+                    focusedContainerColor = cs.surfaceVariant.copy(alpha = 0.85f),
+                    unfocusedContainerColor = cs.surfaceVariant.copy(alpha = 0.65f),
                     focusedBorderColor = cs.primary,
                     unfocusedBorderColor = cs.outlineVariant
                 ),
@@ -545,27 +795,104 @@ fun AddFriendScreen(
                     .fillMaxWidth()
                     .testTag("add_friend_search_input")
             )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Quick Search Prefix Chips
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("KR-1", "KR-", "Online").forEach { chip ->
+                    Surface(
+                        color = cs.surfaceVariant.copy(alpha = 0.7f),
+                        shape = CircleShape,
+                        border = BorderStroke(0.75.dp, cs.outlineVariant),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                val nextQuery = if (chip == "Online") "" else chip
+                                query = nextQuery
+                                onSearch(nextQuery)
+                            }
+                    ) {
+                        Text(
+                            text = chip,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                            color = cs.onSurface,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
         }
 
+        // Scrollable Results & Discovery Section
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (query.isBlank()) {
-                item {
-                    Surface(
-                        color = cs.surfaceVariant.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(0.75.dp, cs.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                if (suggestedUsers.isNotEmpty()) {
+                    item {
                         Text(
-                            text = strings.friendsSearchPrompt,
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = "Pengguna Koraka",
+                            style = MaterialTheme.typography.titleSmall,
                             color = cs.onSurfaceVariant,
-                            modifier = Modifier.padding(18.dp)
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 2.dp)
                         )
+                    }
+                    items(suggestedUsers, key = { "sug_${it.userId}" }) { profile ->
+                        RedesignedUserResultCard(
+                            profile = profile,
+                            alreadyAdded = profile.userId in existingFriendUids,
+                            requestSent = profile.userId in sentRequestUids,
+                            onPrimaryAction = {
+                                if (profile.userId in existingFriendUids) {
+                                    onAddAndChat(profile)
+                                } else {
+                                    sentRequestUids = sentRequestUids + profile.userId
+                                    onSendFriendRequest(profile)
+                                }
+                            },
+                            onChatNow = { onAddAndChat(profile) }
+                        )
+                    }
+                } else {
+                    item {
+                        Surface(
+                            color = cs.surfaceVariant.copy(alpha = 0.52f),
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(0.75.dp, cs.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(cs.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = cs.primary
+                                    )
+                                }
+                                Text(
+                                    text = strings.friendsSearchPrompt,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             } else {
@@ -586,70 +913,159 @@ fun AddFriendScreen(
                     is UiState.Success -> {
                         if (searchResults.data.isEmpty()) {
                             item {
-                                Text(
-                                    text = strings.friendsSearchEmpty,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = cs.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 20.dp)
-                                )
-                            }
-                        } else {
-                            items(searchResults.data, key = { it.userId }) { profile ->
-                                val alreadyAdded = profile.userId in existingFriendUids
                                 Surface(
-                                    color = cs.surfaceVariant,
-                                    shape = RoundedCornerShape(14.dp),
+                                    color = cs.surfaceVariant.copy(alpha = 0.5f),
+                                    shape = RoundedCornerShape(16.dp),
                                     border = BorderStroke(0.75.dp, cs.outlineVariant),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        UserAvatarWithStatus(
-                                            photoUrl = profile.photoUrl,
-                                            name = profile.displayName,
-                                            isOnline = profile.isOnline,
-                                            sizeDp = 46
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = profile.displayName,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = cs.onSurface,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            KorakaIdBadge(korakaId = profile.korakaId, isOwner = profile.isOwner)
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Button(
-                                            onClick = { onAddAndChat(profile) },
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = cs.primary,
-                                                contentColor = cs.onPrimary
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                            modifier = Modifier
-                                                .height(48.dp)
-                                                .testTag("add_user_${profile.korakaId}")
-                                        ) {
-                                            Text(
-                                                text = if (alreadyAdded) strings.friendsAddedLabel else strings.friendsAddBtn,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        text = strings.friendsSearchEmpty,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = cs.onSurfaceVariant,
+                                        modifier = Modifier.padding(18.dp)
+                                    )
                                 }
+                            }
+                        } else {
+                            items(searchResults.data, key = { it.userId }) { profile ->
+                                RedesignedUserResultCard(
+                                    profile = profile,
+                                    alreadyAdded = profile.userId in existingFriendUids,
+                                    requestSent = profile.userId in sentRequestUids,
+                                    onPrimaryAction = {
+                                        if (profile.userId in existingFriendUids) {
+                                            onAddAndChat(profile)
+                                        } else {
+                                            sentRequestUids = sentRequestUids + profile.userId
+                                            onSendFriendRequest(profile)
+                                        }
+                                    },
+                                    onChatNow = { onAddAndChat(profile) }
+                                )
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RedesignedUserResultCard(
+    profile: KorakaUserProfile,
+    alreadyAdded: Boolean,
+    requestSent: Boolean,
+    onPrimaryAction: () -> Unit,
+    onChatNow: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        color = cs.surfaceVariant.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(
+            width = if (profile.isOnline) 1.dp else 0.75.dp,
+            color = if (profile.isOnline) OnlineGreen.copy(alpha = 0.55f) else cs.outlineVariant
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onChatNow)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            UserAvatarWithStatus(
+                photoUrl = profile.photoUrl,
+                name = profile.displayName,
+                isOnline = profile.isOnline,
+                sizeDp = 50
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = profile.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = cs.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (profile.isOwner) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = "Owner",
+                            tint = cs.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    KorakaIdBadge(korakaId = profile.korakaId, isOwner = profile.isOwner)
+                    Text(
+                        text = if (profile.isOnline) "Online" else "Offline",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (profile.isOnline) OnlineGreen else cs.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = onPrimaryAction,
+                enabled = !requestSent || alreadyAdded,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = when {
+                        alreadyAdded -> cs.primaryContainer
+                        requestSent -> cs.surface
+                        else -> cs.primary
+                    },
+                    contentColor = when {
+                        alreadyAdded -> cs.primary
+                        requestSent -> cs.onSurfaceVariant
+                        else -> cs.onPrimary
+                    }
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("add_user_${profile.korakaId}")
+            ) {
+                Icon(
+                    imageVector = when {
+                        alreadyAdded -> Icons.Rounded.ChatBubbleOutline
+                        requestSent -> Icons.Rounded.Check
+                        else -> Icons.Rounded.PersonAdd
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = when {
+                        alreadyAdded -> "Chat"
+                        requestSent -> "Terkirim"
+                        else -> "Undang"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
             }
         }
     }

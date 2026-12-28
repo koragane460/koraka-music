@@ -53,6 +53,14 @@ data class FriendListItem(
     val isAddedFriend: Boolean = true
 )
 
+data class FriendRequestItem(
+    val fromUid: String,
+    val fromKorakaId: String,
+    val fromName: String,
+    val fromPhotoUrl: String,
+    val createdAtMs: Long = 0L
+)
+
 data class ChatRoomState(
     val chatId: String = "",
     val participantUids: List<String> = emptyList(),
@@ -98,6 +106,13 @@ class SocialChatRepository(context: Context) {
 
     private val firestore: FirebaseFirestore
         get() = korakaFirestoreInstance(appContext)
+
+    @Volatile
+    private var cachedUsers: List<KorakaUserProfile> = emptyList()
+
+    @Volatile
+    private var cachedUsersAtMs: Long = 0L
+    private val userCacheTtlMs = 30_000L
 
     private fun safeAuthUser() =
         if (com.google.firebase.FirebaseApp.getApps(appContext).isNotEmpty()) {
@@ -214,6 +229,7 @@ class SocialChatRepository(context: Context) {
                         lastActiveAtMs = System.currentTimeMillis()
                     )
                 }.await()
+                cachedUsersAtMs = 0L
                 Result.success(allocated)
             }
         } catch (e: CancellationException) {
@@ -281,6 +297,36 @@ class SocialChatRepository(context: Context) {
         emit(null)
     }
 
+    suspend fun loadSuggestedUsers(limitCount: Int = 20): Result<List<KorakaUserProfile>> {
+        val uid = safeAuthUser()?.uid
+            ?: return Result.failure(IllegalStateException("Not signed in"))
+        return try {
+            val all = loadDirectoryUsersCached()
+            Result.success(all.filter { it.userId != uid }.take(limitCount))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Suggested users failed: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun loadDirectoryUsersCached(forceRefresh: Boolean = false): List<KorakaUserProfile> {
+        val now = System.currentTimeMillis()
+        val existing = cachedUsers
+        if (!forceRefresh && existing.isNotEmpty() && (now - cachedUsersAtMs) < userCacheTtlMs) {
+            return existing
+        }
+        val docs = firestore.collection("users")
+            .limit(100)
+            .get()
+            .await()
+        val parsed = docs.documents.mapNotNull { it.toKorakaUserProfile() }
+        cachedUsers = parsed
+        cachedUsersAtMs = now
+        return parsed
+    }
+
     suspend fun searchUsersByIdOrName(rawQuery: String): Result<List<KorakaUserProfile>> {
         val uid = safeAuthUser()?.uid
             ?: return Result.failure(IllegalStateException("Not signed in"))
@@ -297,10 +343,21 @@ class SocialChatRepository(context: Context) {
                 else -> trimmed.uppercase()
             }
 
+            // Fast in-memory match against cached directory (instant keystroke feedback)
+            val directory = loadDirectoryUsersCached()
             val results = linkedMapOf<String, KorakaUserProfile>()
+            directory
+                .filter {
+                    it.userId != uid && (
+                        it.korakaId.equals(normalizedId, ignoreCase = true) ||
+                            it.korakaId.contains(trimmed, ignoreCase = true) ||
+                            it.displayName.contains(trimmed, ignoreCase = true)
+                        )
+                }
+                .forEach { results[it.userId] = it }
 
-            // 1. Exact Koraka ID lookup
-            if (normalizedId.startsWith("KR-")) {
+            // Fallback exact Firestore lookup if directory cache didn't contain an exact KR-ID
+            if (results.isEmpty() && normalizedId.startsWith("KR-")) {
                 val idDocs = firestore.collection("users")
                     .whereEqualTo("korakaId", normalizedId)
                     .limit(10)
@@ -308,33 +365,6 @@ class SocialChatRepository(context: Context) {
                     .await()
                 idDocs.documents.mapNotNull { it.toKorakaUserProfile() }
                     .filter { it.userId != uid }
-                    .forEach { results[it.userId] = it }
-            }
-
-            // 2. Display name prefix & substring scan over registered profiles
-            val lower = trimmed.lowercase()
-            val prefixDocs = firestore.collection("users")
-                .whereGreaterThanOrEqualTo("displayNameLower", lower)
-                .whereLessThanOrEqualTo("displayNameLower", "$lower\uf8ff")
-                .limit(20)
-                .get()
-                .await()
-            prefixDocs.documents.mapNotNull { it.toKorakaUserProfile() }
-                .filter { it.userId != uid }
-                .forEach { results[it.userId] = it }
-
-            if (results.isEmpty()) {
-                val recentDocs = firestore.collection("users")
-                    .limit(40)
-                    .get()
-                    .await()
-                recentDocs.documents.mapNotNull { it.toKorakaUserProfile() }
-                    .filter {
-                        it.userId != uid && (
-                            it.displayName.contains(trimmed, ignoreCase = true) ||
-                                it.korakaId.equals(normalizedId, ignoreCase = true)
-                            )
-                    }
                     .forEach { results[it.userId] = it }
             }
 
@@ -496,6 +526,101 @@ class SocialChatRepository(context: Context) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed adding friend", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendFriendRequest(
+        target: KorakaUserProfile,
+        myProfile: KorakaUserProfile?
+    ): Result<Unit> {
+        val authUser = safeAuthUser()
+            ?: return Result.failure(IllegalStateException("Not signed in"))
+        val uid = authUser.uid
+        if (target.userId.isBlank() || target.userId == uid) {
+            return Result.failure(IllegalArgumentException("Invalid target user"))
+        }
+        return try {
+            val myName = myProfile?.displayName?.ifBlank { null }
+                ?: authUser.displayName?.trim().orEmpty().ifBlank { "Koraka Listener" }
+            val myKorakaId = myProfile?.korakaId?.ifBlank { null } ?: "KR-1"
+            val myPhoto = myProfile?.photoUrl?.ifBlank { null }
+                ?: authUser.photoUrl?.toString().orEmpty()
+            val reqRef = firestore.collection("users").document(target.userId)
+                .collection("friendRequests").document(uid)
+            val payload = linkedMapOf<String, Any?>(
+                "fromUid" to uid,
+                "fromKorakaId" to myKorakaId,
+                "fromName" to myName.take(80),
+                "fromPhotoUrl" to myPhoto.take(1000).ifBlank { null },
+                "createdAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            reqRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed sending friend request", e)
+            Result.failure(e)
+        }
+    }
+
+    fun observeIncomingFriendRequests(uid: String): Flow<List<FriendRequestItem>> = callbackFlow {
+        val reg = firestore.collection("users").document(uid)
+            .collection("friendRequests")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(50)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    close(err)
+                    return@addSnapshotListener
+                }
+                val list = snap?.documents?.mapNotNull { doc ->
+                    val fromUid = doc.getString("fromUid") ?: doc.id
+                    if (fromUid.isBlank()) return@mapNotNull null
+                    val ts = doc.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    FriendRequestItem(
+                        fromUid = fromUid,
+                        fromKorakaId = doc.getString("fromKorakaId").orEmpty(),
+                        fromName = doc.getString("fromName").orEmpty().ifBlank { "Koraka Listener" },
+                        fromPhotoUrl = doc.getString("fromPhotoUrl").orEmpty(),
+                        createdAtMs = ts?.toDate()?.time ?: 0L
+                    )
+                }.orEmpty()
+                trySend(list)
+            }
+        awaitClose { reg.remove() }
+    }.catch { err ->
+        if (err is CancellationException) throw err
+        emit(emptyList())
+    }
+
+    suspend fun acceptFriendRequest(req: FriendRequestItem): Result<String> {
+        val profile = KorakaUserProfile(
+            userId = req.fromUid,
+            korakaId = req.fromKorakaId.ifBlank { "KR-1" },
+            displayName = req.fromName,
+            photoUrl = req.fromPhotoUrl
+        )
+        val addRes = addFriend(profile)
+        return addRes.onSuccess {
+            declineFriendRequest(req.fromUid)
+        }
+    }
+
+    suspend fun declineFriendRequest(fromUid: String): Result<Unit> {
+        val uid = safeAuthUser()?.uid
+            ?: return Result.failure(IllegalStateException("Not signed in"))
+        return try {
+            firestore.collection("users").document(uid)
+                .collection("friendRequests").document(fromUid)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed declining friend request", e)
             Result.failure(e)
         }
     }

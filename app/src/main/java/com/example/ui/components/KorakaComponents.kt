@@ -173,7 +173,7 @@ fun KorakaFullBleedHeroHeader(
     eyebrow: String,
     title: String,
     subtitle: String? = null,
-    height: Dp = 216.dp,
+    height: Dp = 164.dp,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     topOverlay: (@Composable BoxScope.() -> Unit)? = null,
@@ -197,7 +197,7 @@ fun KorakaFullBleedHeroHeader(
             placeholder = previewPainter,
             error = previewPainter,
             contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
+            alignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
                 .offset(y = (-1).dp)
@@ -209,8 +209,8 @@ fun KorakaFullBleedHeroHeader(
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Black.copy(alpha = 0.62f),
-                        0.32f to Color.Black.copy(alpha = 0.20f),
-                        0.56f to Color.Transparent
+                        0.36f to Color.Black.copy(alpha = 0.18f),
+                        0.62f to Color.Transparent
                     )
                 )
         )
@@ -220,9 +220,9 @@ fun KorakaFullBleedHeroHeader(
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        0f to Color.Black.copy(alpha = 0.56f),
-                        0.55f to Color.Black.copy(alpha = 0.22f),
-                        1f to Color.Black.copy(alpha = 0.14f)
+                        0f to Color.Black.copy(alpha = 0.54f),
+                        0.55f to Color.Black.copy(alpha = 0.20f),
+                        1f to Color.Black.copy(alpha = 0.12f)
                     )
                 )
         )
@@ -233,9 +233,9 @@ fun KorakaFullBleedHeroHeader(
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
-                        0.48f to bg.copy(alpha = 0.20f),
-                        0.76f to bg.copy(alpha = 0.72f),
-                        0.92f to bg.copy(alpha = 0.94f),
+                        0.42f to bg.copy(alpha = 0.16f),
+                        0.72f to bg.copy(alpha = 0.68f),
+                        0.90f to bg.copy(alpha = 0.92f),
                         1f to bg
                     )
                 )
@@ -247,7 +247,7 @@ fun KorakaFullBleedHeroHeader(
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 content = topOverlay
             )
         }
@@ -256,7 +256,7 @@ fun KorakaFullBleedHeroHeader(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth(if (trailingContent != null) 0.76f else 1f)
-                .padding(start = 18.dp, end = 18.dp, bottom = 14.dp)
+                .padding(start = 18.dp, end = 18.dp, bottom = 10.dp)
         ) {
             Text(
                 text = eyebrow.uppercase(),

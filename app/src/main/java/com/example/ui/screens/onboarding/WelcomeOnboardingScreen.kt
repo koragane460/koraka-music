@@ -49,16 +49,26 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SettingsBrightness
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import com.example.ui.auth.PuzzleSlideCaptcha
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -110,6 +120,7 @@ fun WelcomeOnboardingScreen(
     onSurfaceSelect: (String) -> Unit,
     onAccentSelect: (String) -> Unit,
     onGoogleSignIn: () -> Unit,
+    onEmailSignIn: (email: String, password: String, isRegister: Boolean) -> Unit = { _, _, _ -> },
     onComplete: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -244,6 +255,7 @@ fun WelcomeOnboardingScreen(
                         accountState = accountState,
                         ctaEnterLabel = strings.onboardingSkipHome,
                         onGoogleSignIn = onGoogleSignIn,
+                        onEmailSignIn = onEmailSignIn,
                         onEnterApp = onComplete
                     )
                 }
@@ -903,12 +915,14 @@ private fun CenteredGoogleSignInStep(
     accountState: AccountUiState,
     ctaEnterLabel: String,
     onGoogleSignIn: () -> Unit,
+    onEmailSignIn: (email: String, password: String, isRegister: Boolean) -> Unit,
     onEnterApp: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsKorakaDark.current
     val user = accountState.user
     var activeLegalDoc by remember { mutableStateOf<KorakaLegalDoc?>(null) }
+    var showEmailDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -1098,6 +1112,39 @@ private fun CenteredGoogleSignInStep(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // SHA-1-free alternative: Email/Password guarded by interactive Puzzle Slide CAPTCHA
+                OutlinedButton(
+                    onClick = { showEmailDialog = true },
+                    enabled = !accountState.isAuthLoading,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, cs.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("onboarding_email_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Email,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Masuk Email + Puzzle (Tanpa SHA-1)",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = DmSansFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        ),
+                        color = cs.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             if (accountState.isError && !accountState.syncMessage.isNullOrBlank()) {
@@ -1150,6 +1197,145 @@ private fun CenteredGoogleSignInStep(
     activeLegalDoc?.let { doc ->
         KorakaLegalDialog(doc = doc, onDismiss = { activeLegalDoc = null })
     }
+
+    if (showEmailDialog) {
+        EmailPuzzleAuthDialog(
+            isLoading = accountState.isAuthLoading,
+            onDismiss = { showEmailDialog = false },
+            onSubmit = { email, password, isRegister ->
+                onEmailSignIn(email, password, isRegister)
+                showEmailDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun EmailPuzzleAuthDialog(
+    isLoading: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (email: String, password: String, isRegister: Boolean) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    var isRegister by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var puzzleVerified by remember { mutableStateOf(false) }
+
+    val canSubmit = email.contains("@") && password.length >= 6 && puzzleVerified && !isLoading
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = cs.surface,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (isRegister) "Daftar Akun Koraka" else "Masuk dengan Email",
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Aman tanpa sidik jari SHA-1 — selesaikan puzzle dulu.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(false to "Masuk", true to "Daftar Baru").forEach { (regMode, label) ->
+                        val active = isRegister == regMode
+                        Surface(
+                            color = if (active) cs.primary else cs.surfaceVariant,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .clickable { isRegister = regMode }
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (active) cs.onPrimary else cs.onSurfaceVariant,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Email") },
+                    leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("email_auth_email_input")
+                )
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Kata sandi (min. 6 karakter)") },
+                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(
+                                imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showPassword) "Sembunyikan sandi" else "Lihat sandi"
+                            )
+                        }
+                    },
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("email_auth_password_input")
+                )
+
+                PuzzleSlideCaptcha(
+                    verified = puzzleVerified,
+                    onVerifiedChange = { puzzleVerified = it }
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(email.trim(), password, isRegister) },
+                enabled = canSubmit,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = cs.primary,
+                    contentColor = cs.onPrimary
+                ),
+                modifier = Modifier.testTag("email_auth_submit_btn")
+            ) {
+                Text(if (isRegister) "Daftar & Masuk" else "Masuk")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal")
+            }
+        }
+    )
 }
 
 /**

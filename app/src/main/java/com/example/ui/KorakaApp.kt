@@ -133,6 +133,8 @@ import com.example.ui.screens.onboarding.WelcomeOnboardingScreen
 import com.example.ui.screens.social.AddFriendScreen
 import com.example.ui.screens.social.ChatConversationScreen
 import com.example.ui.screens.social.FriendsHubScreen
+import com.example.ui.screens.social.KorakaStoryComposerSheet
+import com.example.ui.screens.social.KorakaStoryViewerOverlay
 import com.example.ui.screens.studio.PosterStudioScreen
 import com.example.ui.theme.KorakaSurfaceStyle
 import com.example.ui.theme.KorakaTheme
@@ -205,12 +207,17 @@ fun KorakaApp(
     val genreDetailState by viewModel.genreDetailState.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val friendsList by viewModel.friendsList.collectAsStateWithLifecycle()
+    val incomingFriendRequests by viewModel.incomingFriendRequests.collectAsStateWithLifecycle()
+    val suggestedUsers by viewModel.suggestedUsers.collectAsStateWithLifecycle()
+    val stories by viewModel.stories.collectAsStateWithLifecycle()
     val userSearchResults by viewModel.userSearchResults.collectAsStateWithLifecycle()
     val activeChatFriend by viewModel.activeChatFriend.collectAsStateWithLifecycle()
     val activeChatRoom by viewModel.activeChatRoom.collectAsStateWithLifecycle()
     val activeChatMessages by viewModel.activeChatMessages.collectAsStateWithLifecycle()
     val socialNotice by viewModel.socialNotice.collectAsStateWithLifecycle()
 
+    var showStoryComposer by remember { mutableStateOf(false) }
+    var activeStoryAuthorUid by remember { mutableStateOf<String?>(null) }
     var showSplash by remember { mutableStateOf(true) }
     var hasPromptedNotifications by remember { mutableStateOf(false) }
 
@@ -577,7 +584,13 @@ fun KorakaApp(
                                 showToast(strings.friendsRemove)
                             },
                             onCopyIdFeedback = ::showToast,
-                            onRetryKorakaId = viewModel::retryEnsureKorakaId
+                            onRetryKorakaId = viewModel::retryEnsureKorakaId,
+                            incomingRequests = incomingFriendRequests,
+                            onAcceptRequest = viewModel::acceptFriendRequest,
+                            onDeclineRequest = viewModel::declineFriendRequest,
+                            stories = stories,
+                            onAddStory = { showStoryComposer = true },
+                            onOpenAuthorStories = { authorUid -> activeStoryAuthorUid = authorUid }
                         )
 
                         MusicTab.LIBRARY -> MusicLibraryScreen(
@@ -843,7 +856,11 @@ fun KorakaApp(
                         onAddAndChat = { profile ->
                             showAddFriend = false
                             viewModel.addFriendAndOpenChat(profile)
-                        }
+                        },
+                        suggestedUsers = suggestedUsers,
+                        onSendFriendRequest = viewModel::sendFriendRequest,
+                        onCopyIdFeedback = ::showToast,
+                        onRefreshSuggestions = viewModel::loadSuggestedUsers
                     )
                 }
 
@@ -1032,7 +1049,34 @@ fun KorakaApp(
                     onSurfaceSelect = viewModel::setUiSurfaceStyle,
                     onAccentSelect = viewModel::setAccentPalette,
                     onGoogleSignIn = { viewModel.signInWithGoogle(context) },
+                    onEmailSignIn = { email, pass, isReg -> viewModel.signInWithEmail(email, pass, isReg) },
                     onComplete = { viewModel.setOnboardingCompleted(true) }
+                )
+            }
+
+            // 24h Story Composer Sheet
+            if (showStoryComposer) {
+                KorakaStoryComposerSheet(
+                    currentTrack = playerState.currentTrack,
+                    onPublish = { text, bgStart, bgEnd, mediaUri, isVideo, attachTrack ->
+                        viewModel.publishStory(text, bgStart, bgEnd, mediaUri, isVideo, attachTrack)
+                        showStoryComposer = false
+                    },
+                    onDismiss = { showStoryComposer = false }
+                )
+            }
+
+            // Full-Screen 24h Story Viewer Overlay (1/N smooth segmented progress)
+            activeStoryAuthorUid?.let { authorUid ->
+                val authorStories = remember(stories, authorUid) {
+                    stories.filter { it.authorUid == authorUid && it.isActive() }
+                        .sortedBy { it.createdAtMs }
+                }
+                KorakaStoryViewerOverlay(
+                    stories = authorStories,
+                    currentUid = accountState.user?.uid.orEmpty().ifBlank { "local_user" },
+                    onClose = { activeStoryAuthorUid = null },
+                    onDeleteStory = { id -> viewModel.deleteStory(id) }
                 )
             }
 

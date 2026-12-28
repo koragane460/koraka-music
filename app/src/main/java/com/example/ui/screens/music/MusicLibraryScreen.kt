@@ -135,7 +135,7 @@ fun MusicLibraryScreen(
                 eyebrow = "KOLEKSI PRIBADI",
                 title = strings.libTitle,
                 subtitle = "${likedTracks.size} ${strings.songsUnit} · ${playlists.size} ${strings.libPlaylists.lowercase()} · ${followedArtists.size} ${strings.libArtists.lowercase()}",
-                height = 204.dp,
+                height = 146.dp,
                 trailingContent = {
                     IconButton(
                         onClick = { showCreatePlaylistDialog = true },
@@ -502,16 +502,13 @@ fun MusicLibraryScreen(
 
             LibraryTab.STATS -> {
                 item {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        StatLine(strings.libLikedSongs, "${likedTracks.size}")
-                        StatLine(strings.libPlaylists, "${playlists.size}")
-                        StatLine(strings.libArtists, "${followedArtists.size}")
-                        StatLine(strings.libHistory, "${historyTracks.size}")
-                        StatLine(strings.libLocal, "${localTracks.size}")
-                    }
+                    RichLibraryStatsDashboard(
+                        likedTracks = likedTracks,
+                        playlists = playlists,
+                        localTracks = localTracks,
+                        historyTracks = historyTracks,
+                        followedArtists = followedArtists
+                    )
                 }
             }
         }
@@ -640,3 +637,333 @@ private fun CreatePlaylistDialog(
         }
     )
 }
+
+@Composable
+private fun RichLibraryStatsDashboard(
+    likedTracks: List<MusicTrack>,
+    playlists: List<MusicPlaylist>,
+    localTracks: List<MusicTrack>,
+    historyTracks: List<MusicTrack>,
+    followedArtists: List<MusicArtist>
+) {
+    val cs = MaterialTheme.colorScheme
+    val allTracks = remember(likedTracks, historyTracks, localTracks) {
+        (likedTracks + historyTracks + localTracks).distinctBy { it.id }
+    }
+    val totalDurationMs = remember(allTracks) {
+        allTracks.sumOf { if (it.durationMs > 0L) it.durationMs else 210_000L }
+    }
+    val totalMinutes = remember(totalDurationMs) { (totalDurationMs / 60_000L).toInt() }
+    val hours = totalMinutes / 60
+    val remMinutes = totalMinutes % 60
+    val timeHeadline = if (hours > 0) "${hours}j ${remMinutes}m" else "${totalMinutes}m"
+
+    val topGenres = remember(allTracks) {
+        allTracks
+            .map { it.genre.trim().ifBlank { "Pop & Umum" } }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .take(5)
+    }
+    val topArtists = remember(allTracks) {
+        allTracks
+            .filter { it.artist.isNotBlank() }
+            .groupingBy { it.artist.trim() }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .take(5)
+    }
+    val sourceBreakdown = remember(allTracks) {
+        val total = allTracks.size.coerceAtLeast(1)
+        allTracks
+            .map { tr ->
+                when {
+                    tr.id.startsWith("local_") || tr.sourceLabel.contains("HP", ignoreCase = true) || tr.sourceLabel.contains("Local", ignoreCase = true) -> "File HP"
+                    tr.sourceLabel.contains("YouTube", ignoreCase = true) || tr.sourceLabel.contains("YT", ignoreCase = true) -> "YouTube Music"
+                    tr.sourceLabel.contains("Deezer", ignoreCase = true) -> "Deezer"
+                    else -> "Apple Music / Lainnya"
+                }
+            }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { Triple(it.key, it.value, it.value.toFloat() / total.toFloat()) }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Hero Listening Time Card
+        Surface(
+            color = cs.primaryContainer.copy(alpha = 0.72f),
+            shape = RoundedCornerShape(22.dp),
+            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "ESTIMASI WAKTU DENGAR",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                    color = cs.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = timeHeadline,
+                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMono),
+                    color = cs.onSurface,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Dari ${allTracks.size} lagu unik di suka, riwayat, & file lokal kamu",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+            }
+        }
+
+        // 2x2 Bento Stat Grid
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            StatBentoCard("Lagu Disukai", "${likedTracks.size}", "Tersimpan", Modifier.weight(1f))
+            StatBentoCard("Playlist", "${playlists.size}", "Koleksi", Modifier.weight(1f))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            StatBentoCard("Riwayat Putar", "${historyTracks.size}", "Terakhir", Modifier.weight(1f))
+            StatBentoCard("Artis & File HP", "${followedArtists.size}/${localTracks.size}", "Ikuti / Lokal", Modifier.weight(1f))
+        }
+
+        // Top Genres Horizontal Bar Chart
+        if (topGenres.isNotEmpty()) {
+            val maxGenreCount = topGenres.first().value.coerceAtLeast(1)
+            Surface(
+                color = cs.surfaceVariant.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(0.75.dp, cs.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Genre Teratas",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = cs.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                    topGenres.forEach { (genre, count) ->
+                        val ratio = (count.toFloat() / maxGenreCount.toFloat()).coerceIn(0.08f, 1f)
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = genre,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurface,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "$count lagu",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                                    color = cs.primary
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(CircleShape)
+                                    .background(cs.background.copy(alpha = 0.7f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(ratio)
+                                        .height(8.dp)
+                                        .clip(CircleShape)
+                                        .background(cs.primary)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Top Artists Ranked List
+        if (topArtists.isNotEmpty()) {
+            Surface(
+                color = cs.surfaceVariant.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(0.75.dp, cs.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Artis Teratas",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = cs.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                    topArtists.forEachIndexed { idx, (artist, count) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(if (idx == 0) cs.primary else cs.background),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                                    color = if (idx == 0) cs.onPrimary else cs.onSurfaceVariant,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = artist,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = cs.onSurface,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${count}x",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                                color = cs.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Audio Source Breakdown
+        if (sourceBreakdown.isNotEmpty()) {
+            Surface(
+                color = cs.surfaceVariant.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(0.75.dp, cs.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Sumber Audio",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = cs.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                    sourceBreakdown.forEach { (source, count, ratio) ->
+                        val pct = (ratio * 100f).toInt()
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(source, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+                                Text(
+                                    text = "$pct% ($count)",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(CircleShape)
+                                    .background(cs.background.copy(alpha = 0.7f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(ratio.coerceIn(0.05f, 1f))
+                                        .height(7.dp)
+                                        .clip(CircleShape)
+                                        .background(cs.secondary)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (allTracks.isEmpty()) {
+            EmptyLibraryNote("Mulai putar atau sukai beberapa lagu untuk melihat statistik musik lengkapmu di sini.")
+        }
+    }
+}
+
+@Composable
+private fun StatBentoCard(
+    label: String,
+    value: String,
+    caption: String,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        color = cs.surfaceVariant.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(0.75.dp, cs.outlineVariant),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = JetBrainsMono),
+                color = cs.onSurface,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.primary
+            )
+        }
+    }
+}
+

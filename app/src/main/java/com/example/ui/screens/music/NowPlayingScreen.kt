@@ -83,16 +83,22 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -190,9 +196,8 @@ fun NowPlayingScreen(
 
     var showLyrics by remember(startOnLyrics) { mutableStateOf(startOnLyrics) }
     val canShowYtVideo = inAppYoutubePlayer && !track.youtubeVideoId.isNullOrBlank() && !KorakaWebViewHealth.rendererCrashed
-    var showVideoPlayer by remember(track.id) {
-        mutableStateOf(canShowYtVideo && (isCurrentYtActive || !track.isFullTrack || track.previewUrl.isNullOrBlank()))
-    }
+    // Always open fullscreen NowPlaying on the official Poster first; user can switch to Video YT anytime.
+    var showVideoPlayer by remember(track.id) { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
@@ -1267,10 +1272,25 @@ private fun AutoFollowLyricsPanel(
                     Text("♪ Musik Instrumental ♪", style = MaterialTheme.typography.headlineSmall, color = Color.White)
                 }
                 else -> {
-                    val playbackStarted = playerState.lyricPositionMs > 0L
+                    // 60fps smooth clock interpolator between player ticks so lyric sweep never stutters
+                    var smoothLyricPosMs by remember(track.id) { mutableLongStateOf(playerState.lyricPositionMs) }
+                    LaunchedEffect(track.id, playerState.lyricPositionMs, playerState.isPlaying) {
+                        val anchorPos = playerState.lyricPositionMs
+                        smoothLyricPosMs = anchorPos
+                        if (playerState.isPlaying && anchorPos > 0L) {
+                            val startNanos = withFrameNanos { it }
+                            while (true) {
+                                val nowNanos = withFrameNanos { it }
+                                val deltaMs = ((nowNanos - startNanos) / 1_000_000L).coerceIn(0L, 1_500L)
+                                smoothLyricPosMs = anchorPos + deltaMs
+                            }
+                        }
+                    }
+
+                    val playbackStarted = smoothLyricPosMs > 0L
                     val activeIdx = if (playbackStarted) {
                         lyrics.syncedLines
-                            .indexOfLast { it.timestampMs <= playerState.lyricPositionMs }
+                            .indexOfLast { it.timestampMs <= smoothLyricPosMs }
                             .coerceAtLeast(0)
                     } else -1
                     val listState = rememberLazyListState()
@@ -1293,7 +1313,7 @@ private fun AutoFollowLyricsPanel(
                             val lineDuration = (nextTs - line.timestampMs).coerceAtLeast(800L)
                             val lineProgress = when {
                                 isPast -> 1f
-                                isActive -> ((playerState.lyricPositionMs - line.timestampMs).toFloat() / lineDuration.toFloat()).coerceIn(0.02f, 1f)
+                                isActive -> ((smoothLyricPosMs - line.timestampMs).toFloat() / lineDuration.toFloat()).coerceIn(0f, 1f)
                                 else -> 0f
                             }
                             val translatedLine = if (showTranslation) {
@@ -1306,16 +1326,6 @@ private fun AutoFollowLyricsPanel(
                                 "Besar" -> if (isActive) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall
                                 else -> if (isActive) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge
                             }
-
-                            val lyricBrush = if (isActive && sweepEffect) {
-                                val edge = (lineProgress + 0.08f).coerceAtMost(1f)
-                                Brush.horizontalGradient(
-                                    0f to Color.White,
-                                    lineProgress.coerceIn(0f, 0.99f) to Color.White,
-                                    edge to Color.White.copy(alpha = 0.4f),
-                                    1f to Color.White.copy(alpha = 0.4f)
-                                )
-                            } else null
 
                             val scale by animateFloatAsState(
                                 targetValue = if (isActive) 1.03f else 1f,
@@ -1335,18 +1345,26 @@ private fun AutoFollowLyricsPanel(
                                     modifier = Modifier.weight(1f),
                                     horizontalAlignment = colAlign
                                 ) {
-                                    Text(
-                                        text = line.text,
-                                        style = if (lyricBrush != null) activeStyle.copy(brush = lyricBrush) else activeStyle,
-                                        color = when {
-                                            lyricBrush != null -> Color.Unspecified
-                                            isActive -> Color.White
-                                            isPast -> Color.White.copy(alpha = 0.34f)
-                                            else -> Color.White.copy(alpha = 0.48f)
-                                        },
-                                        fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
-                                        textAlign = textAlign
-                                    )
+                                    if (isActive && sweepEffect) {
+                                        MultiLineSweepLyricText(
+                                            text = line.text,
+                                            style = activeStyle.copy(fontWeight = FontWeight.ExtraBold),
+                                            textAlign = textAlign,
+                                            progress = lineProgress
+                                        )
+                                    } else {
+                                        Text(
+                                            text = line.text,
+                                            style = activeStyle,
+                                            color = when {
+                                                isActive -> Color.White
+                                                isPast -> Color.White.copy(alpha = 0.34f)
+                                                else -> Color.White.copy(alpha = 0.48f)
+                                            },
+                                            fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
+                                            textAlign = textAlign
+                                        )
+                                    }
                                     if (!translatedLine.isNullOrBlank()) {
                                         Text(
                                             text = translatedLine,
@@ -1381,6 +1399,72 @@ private fun AutoFollowLyricsPanel(
                 }
             }
         }
+    }
+}
+
+/**
+ * Apple Music / Spotify-style sequential multi-line lyric sweep:
+ * Sweeps bright white smoothly left-to-right on line 1 while keeping line 1 solid white,
+ * then continues smoothly onto line 2, line 3, etc. without erasing earlier lines.
+ */
+@Composable
+private fun MultiLineSweepLyricText(
+    text: String,
+    style: TextStyle,
+    textAlign: TextAlign,
+    progress: Float
+) {
+    var layoutResult by remember(text, style) { mutableStateOf<TextLayoutResult?>(null) }
+    val clamped = progress.coerceIn(0f, 1f)
+
+    Box {
+        // Dimmed base lyric text
+        Text(
+            text = text,
+            style = style,
+            color = Color.White.copy(alpha = 0.36f),
+            textAlign = textAlign,
+            onTextLayout = { layoutResult = it }
+        )
+        // Solid bright white overlay revealed smoothly line-by-line (keeps previous lines lit!)
+        Text(
+            text = text,
+            style = style,
+            color = Color.White,
+            textAlign = textAlign,
+            modifier = Modifier.drawWithContent {
+                val layout = layoutResult
+                if (layout == null || layout.lineCount <= 0) {
+                    clipRect(right = size.width * clamped) {
+                        this@drawWithContent.drawContent()
+                    }
+                    return@drawWithContent
+                }
+                val lineWidths = FloatArray(layout.lineCount) { i ->
+                    (layout.getLineRight(i) - layout.getLineLeft(i)).coerceAtLeast(1f)
+                }
+                val totalWidth = lineWidths.sum().coerceAtLeast(1f)
+                var remainingPx = clamped * totalWidth
+
+                for (i in 0 until layout.lineCount) {
+                    if (remainingPx <= 0f) break
+                    val lineLeft = layout.getLineLeft(i)
+                    val lineTop = layout.getLineTop(i)
+                    val lineBottom = layout.getLineBottom(i)
+                    val lineW = lineWidths[i]
+                    val sweepW = remainingPx.coerceIn(0f, lineW)
+                    clipRect(
+                        left = (lineLeft - 2f).coerceAtLeast(0f),
+                        top = (lineTop - 2f).coerceAtLeast(0f),
+                        right = lineLeft + sweepW + 2f,
+                        bottom = lineBottom + 2f
+                    ) {
+                        this@drawWithContent.drawContent()
+                    }
+                    remainingPx -= lineW
+                }
+            }
+        )
     }
 }
 

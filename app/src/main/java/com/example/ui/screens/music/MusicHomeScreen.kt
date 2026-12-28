@@ -175,7 +175,7 @@ fun MusicHomeScreen(
                 eyebrow = "KORAKA · ${regionLabel.uppercase()}",
                 title = strings.homePopular,
                 subtitle = strings.homeFullAudioSub,
-                height = 248.dp,
+                height = 192.dp,
                 onClick = onOpenAiCurator,
                 topOverlay = {
                     Row(

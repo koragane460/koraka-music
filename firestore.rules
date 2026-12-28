@@ -310,6 +310,19 @@ service cloud.firestore {
           request.resource.data.createdAt == resource.data.createdAt;
         allow delete: if isOwner(userId);
       }
+
+      match /friendRequests/{requesterUid} {
+        allow read, delete: if isOwner(userId) || isOwner(requesterUid);
+        allow create, update: if isOwner(requesterUid) &&
+          requesterUid != userId &&
+          isValidId(requesterUid) &&
+          request.resource.data.keys().hasOnly(['fromUid', 'fromKorakaId', 'fromName', 'fromPhotoUrl', 'createdAt']) &&
+          request.resource.data.fromUid == requesterUid &&
+          isValidKorakaId(request.resource.data.fromKorakaId) &&
+          isValidString(request.resource.data.fromName, 1, 80) &&
+          isOptionalString(request.resource.data, 'fromPhotoUrl', 1000) &&
+          isValidTimestamp(request.resource.data.createdAt);
+      }
     }
 
     match /chats/{chatId} {

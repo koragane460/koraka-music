@@ -11,6 +11,8 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.content.Context
+import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -268,6 +270,8 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                 var pendingVideoId = "";
                 var lastErrId = "";
 
+                var tickIntervalMs = 260;
+
                 function startTicker() {
                   if (tickTimer) clearInterval(tickTimer);
                   tickTimer = setInterval(function() {
@@ -281,8 +285,16 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                         );
                       }
                     } catch (_) {}
-                  }, 320);
+                  }, tickIntervalMs);
                 }
+
+                window.__korakaSetBg = function(isBg) {
+                  var nextMs = isBg ? 680 : 260;
+                  if (nextMs !== tickIntervalMs) {
+                    tickIntervalMs = nextMs;
+                    if (tickTimer) startTicker();
+                  }
+                };
 
                 window.__korakaLoad = function(videoId) {
                   if (!videoId) return;
@@ -455,10 +467,15 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
             .alpha(0.01f)
     }
 
+    LaunchedEffect(showVisible) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        wv.evaluateJavascript("if(window.__korakaSetBg) window.__korakaSetBg(${!showVisible});", null)
+    }
+
     Box(modifier = boxModifier) {
         AndroidView(
             factory = { ctx ->
-                WebView(ctx).apply {
+                KeepAliveWebView(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -529,3 +546,21 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
         )
     }
 }
+
+/**
+ * Custom WebView that keeps audio & JS timers running smoothly when the user exits
+ * Koraka to the home screen or other apps (no extra background permission prompt needed).
+ */
+private class KeepAliveWebView(context: Context) : WebView(context) {
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        // Report VISIBLE to Chromium while audio is active so background YouTube playback never freezes
+        val active = KorakaYouTubeBridge.state.value.shouldPlay &&
+            KorakaYouTubeBridge.state.value.activeVideoId.isNotBlank()
+        if (active && visibility != View.VISIBLE) {
+            super.onWindowVisibilityChanged(View.VISIBLE)
+        } else {
+            super.onWindowVisibilityChanged(visibility)
+        }
+    }
+}
+

@@ -77,8 +77,7 @@ object KorakaPlaybackBridge {
         val snap = _snapshot.value
         val shouldShow = showWhenBackgrounded &&
             snap.hasTrack &&
-            snap.style.enabled &&
-            canDrawOverlay(context)
+            (snap.isPlaying || (snap.style.enabled && canDrawOverlay(context)))
 
         val intent = Intent(context, KorakaDynamicIslandService::class.java).apply {
             action = if (shouldShow) KorakaDynamicIslandService.ACTION_SHOW else KorakaDynamicIslandService.ACTION_HIDE

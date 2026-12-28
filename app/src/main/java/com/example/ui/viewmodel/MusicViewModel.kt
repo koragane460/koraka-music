@@ -40,9 +40,14 @@ import com.example.data.repository.ChatMessageItem
 import com.example.data.repository.ChatRoomState
 import com.example.data.repository.CloudSyncRepository
 import com.example.data.repository.FriendListItem
+import com.example.data.repository.FriendRequestItem
 import com.example.data.repository.KorakaUserProfile
 import com.example.data.repository.MusicRepository
 import com.example.data.repository.SocialChatRepository
+import com.example.ui.screens.social.KorakaStoryItem
+import com.example.ui.screens.social.STORY_TTL_MS
+import org.json.JSONArray
+import org.json.JSONObject
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.signInWithGoogleInteractive
 import com.example.ui.auth.signOutGoogle
@@ -62,6 +67,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -267,6 +273,15 @@ class MusicViewModel(
     private val _friendsList = MutableStateFlow<List<FriendListItem>>(emptyList())
     val friendsList: StateFlow<List<FriendListItem>> = _friendsList.asStateFlow()
 
+    private val _incomingFriendRequests = MutableStateFlow<List<FriendRequestItem>>(emptyList())
+    val incomingFriendRequests: StateFlow<List<FriendRequestItem>> = _incomingFriendRequests.asStateFlow()
+
+    private val _suggestedUsers = MutableStateFlow<List<KorakaUserProfile>>(emptyList())
+    val suggestedUsers: StateFlow<List<KorakaUserProfile>> = _suggestedUsers.asStateFlow()
+
+    private val _stories = MutableStateFlow<List<KorakaStoryItem>>(emptyList())
+    val stories: StateFlow<List<KorakaStoryItem>> = _stories.asStateFlow()
+
     private val _userSearchResults = MutableStateFlow<UiState<List<KorakaUserProfile>>>(UiState.Success(emptyList()))
     val userSearchResults: StateFlow<UiState<List<KorakaUserProfile>>> = _userSearchResults.asStateFlow()
 
@@ -300,6 +315,7 @@ class MusicViewModel(
     private var genreJob: Job? = null
     private var profileJob: Job? = null
     private var friendsJob: Job? = null
+    private var friendRequestsJob: Job? = null
     private var appConfigJob: Job? = null
     private var chatRoomJob: Job? = null
     private var chatMessagesJob: Job? = null
@@ -322,6 +338,7 @@ class MusicViewModel(
         observeAudioSettings()
         startProgressTicker()
         loadHomeFeed()
+        loadPersistedStories()
         safeCurrentUser()?.uid?.let { uid ->
             startSocialObservers(uid)
         }
@@ -784,6 +801,7 @@ class MusicViewModel(
         if (!isFirebaseReady()) return
         profileJob?.cancel()
         friendsJob?.cancel()
+        friendRequestsJob?.cancel()
         appConfigJob?.cancel()
 
         _accountState.update { it.copy(isKorakaIdLoading = true, korakaIdError = null) }
@@ -877,6 +895,12 @@ class MusicViewModel(
             }
         }
 
+        friendRequestsJob = viewModelScope.launch {
+            socialChatRepository.observeIncomingFriendRequests(uid).collect { list ->
+                _incomingFriendRequests.value = list
+            }
+        }
+
         appConfigJob = viewModelScope.launch {
             socialChatRepository.observeAppUpdateConfig().collect { cfg ->
                 if (cfg != null) {
@@ -935,10 +959,73 @@ class MusicViewModel(
         }
     }
 
+    fun signInWithEmail(email: String, password: String, isRegister: Boolean) {
+        if (_accountState.value.isAuthLoading || !isFirebaseReady()) return
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank() || password.length < 6) {
+            _accountState.update {
+                it.copy(
+                    isError = true,
+                    syncMessage = "Masukkan email valid & kata sandi minimal 6 karakter."
+                )
+            }
+            return
+        }
+        silentSignInJob?.cancel()
+        silentSignInJob = null
+        viewModelScope.launch {
+            _accountState.update { it.copy(isAuthLoading = true, syncMessage = null, isError = false) }
+            runCatching {
+                val auth = Firebase.auth
+                val result = if (isRegister) {
+                    auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+                } else {
+                    auth.signInWithEmailAndPassword(cleanEmail, password).await()
+                }
+                result.user ?: error("Autentikasi email gagal.")
+            }.fold(
+                onSuccess = { user ->
+                    _accountState.update {
+                        it.copy(
+                            user = user,
+                            isAuthLoading = false,
+                            syncMessage = user.displayName ?: user.email,
+                            isError = false
+                        )
+                    }
+                    startSocialObservers(user.uid)
+                    syncWithCloud()
+                },
+                onFailure = { err ->
+                    val raw = err.message.orEmpty()
+                    val friendly = when {
+                        raw.contains("already in use", ignoreCase = true) ->
+                            "Email sudah terdaftar. Silakan pilih tab Masuk."
+                        raw.contains("INVALID_LOGIN_CREDENTIALS", ignoreCase = true) ||
+                            raw.contains("wrong-password", ignoreCase = true) ||
+                            raw.contains("user-not-found", ignoreCase = true) ->
+                            "Email atau kata sandi salah. Jika belum punya akun, pilih Daftar Baru."
+                        raw.contains("operation-not-allowed", ignoreCase = true) ->
+                            "Aktifkan Email/Password di Firebase Console → Authentication → Sign-in method."
+                        else -> raw.ifBlank { "Gagal masuk dengan email." }
+                    }
+                    _accountState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            syncMessage = friendly,
+                            isError = true
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     fun signOut(context: Context) {
         viewModelScope.launch {
             profileJob?.cancel()
             friendsJob?.cancel()
+            friendRequestsJob?.cancel()
             appConfigJob?.cancel()
             chatRoomJob?.cancel()
             chatMessagesJob?.cancel()
@@ -956,6 +1043,8 @@ class MusicViewModel(
             hasSeededFriendsForNotif = false
             knownFriendMessageTimestamps.clear()
             _friendsList.value = emptyList()
+            _incomingFriendRequests.value = emptyList()
+            _suggestedUsers.value = emptyList()
             _userSearchResults.value = UiState.Success(emptyList())
             _activeChatFriend.value = null
             _activeChatRoom.value = null
@@ -1026,6 +1115,166 @@ class MusicViewModel(
                 }
             )
         }
+    }
+
+    fun loadSuggestedUsers() {
+        viewModelScope.launch {
+            socialChatRepository.loadSuggestedUsers().onSuccess { list ->
+                _suggestedUsers.value = list
+            }
+        }
+    }
+
+    fun sendFriendRequest(profile: KorakaUserProfile) {
+        val acc = _accountState.value
+        val myUser = acc.user
+        val myProfile = myUser?.let {
+            KorakaUserProfile(
+                userId = it.uid,
+                korakaId = acc.korakaId.ifBlank { "KR-1" },
+                displayName = it.displayName.orEmpty().ifBlank { it.email?.substringBefore("@").orEmpty() }.ifBlank { "Koraka Listener" },
+                photoUrl = it.photoUrl?.toString().orEmpty()
+            )
+        }
+        viewModelScope.launch {
+            socialChatRepository.sendFriendRequest(profile, myProfile).fold(
+                onSuccess = {
+                    _socialNotice.value = "Permintaan teman dikirim ke ${profile.displayName}"
+                },
+                onFailure = { err ->
+                    _socialNotice.value = err.message ?: "Gagal mengirim permintaan teman."
+                }
+            )
+        }
+    }
+
+    fun acceptFriendRequest(req: FriendRequestItem) {
+        viewModelScope.launch {
+            socialChatRepository.acceptFriendRequest(req).fold(
+                onSuccess = {
+                    _socialNotice.value = "${req.fromName} sekarang jadi temanmu!"
+                },
+                onFailure = { err ->
+                    _socialNotice.value = err.message ?: "Gagal menerima permintaan teman."
+                }
+            )
+        }
+    }
+
+    fun declineFriendRequest(fromUid: String) {
+        viewModelScope.launch {
+            socialChatRepository.declineFriendRequest(fromUid)
+        }
+    }
+
+    private val storiesPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("koraka_stories_v1", Context.MODE_PRIVATE)
+    }
+
+    private fun loadPersistedStories() {
+        val raw = storiesPrefs.getString("items_json", null) ?: return
+        val now = System.currentTimeMillis()
+        val parsed = runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val expiresAt = o.optLong("expiresAtMs", 0L)
+                    if (expiresAt <= now) continue
+                    add(
+                        KorakaStoryItem(
+                            id = o.optString("id"),
+                            authorUid = o.optString("authorUid"),
+                            authorName = o.optString("authorName"),
+                            authorPhotoUrl = o.optString("authorPhotoUrl"),
+                            text = o.optString("text"),
+                            bgHexStart = o.optString("bgHexStart", "#0F2027"),
+                            bgHexEnd = o.optString("bgHexEnd", "#2C5364"),
+                            mediaUri = o.optString("mediaUri").ifBlank { null },
+                            isVideo = o.optBoolean("isVideo", false),
+                            songTitle = o.optString("songTitle").ifBlank { null },
+                            songArtist = o.optString("songArtist").ifBlank { null },
+                            songArtworkUrl = o.optString("songArtworkUrl").ifBlank { null },
+                            createdAtMs = o.optLong("createdAtMs", now),
+                            expiresAtMs = expiresAt
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+        _stories.value = parsed
+        persistStories(parsed)
+    }
+
+    private fun persistStories(list: List<KorakaStoryItem>) {
+        val arr = JSONArray()
+        list.forEach { s ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("authorUid", s.authorUid)
+                    put("authorName", s.authorName)
+                    put("authorPhotoUrl", s.authorPhotoUrl)
+                    put("text", s.text)
+                    put("bgHexStart", s.bgHexStart)
+                    put("bgHexEnd", s.bgHexEnd)
+                    put("mediaUri", s.mediaUri.orEmpty())
+                    put("isVideo", s.isVideo)
+                    put("songTitle", s.songTitle.orEmpty())
+                    put("songArtist", s.songArtist.orEmpty())
+                    put("songArtworkUrl", s.songArtworkUrl.orEmpty())
+                    put("createdAtMs", s.createdAtMs)
+                    put("expiresAtMs", s.expiresAtMs)
+                }
+            )
+        }
+        storiesPrefs.edit().putString("items_json", arr.toString()).apply()
+    }
+
+    fun publishStory(
+        text: String,
+        bgStart: String,
+        bgEnd: String,
+        mediaUri: String?,
+        isVideo: Boolean,
+        attachTrack: Boolean
+    ) {
+        val user = _accountState.value.user
+        val uid = user?.uid.orEmpty().ifBlank { "local_user" }
+        val name = audioSettings.value.customGreetingName.ifBlank {
+            user?.displayName.orEmpty().ifBlank { "Kamu" }
+        }
+        val photo = audioSettings.value.customAvatarUri.ifBlank {
+            user?.photoUrl?.toString().orEmpty()
+        }
+        val track = if (attachTrack) _playerState.value.currentTrack else null
+        val now = System.currentTimeMillis()
+        val item = KorakaStoryItem(
+            id = "story_${now}_${(100..999).random()}",
+            authorUid = uid,
+            authorName = name,
+            authorPhotoUrl = photo,
+            text = text.trim(),
+            bgHexStart = bgStart,
+            bgHexEnd = bgEnd,
+            mediaUri = mediaUri,
+            isVideo = isVideo,
+            songTitle = track?.title,
+            songArtist = track?.artist,
+            songArtworkUrl = track?.artworkUrl,
+            createdAtMs = now,
+            expiresAtMs = now + STORY_TTL_MS
+        )
+        val updated = (listOf(item) + _stories.value).filter { it.isActive(now) }
+        _stories.value = updated
+        persistStories(updated)
+        _socialNotice.value = "Story tayang 24 jam!"
+    }
+
+    fun deleteStory(storyId: String) {
+        val updated = _stories.value.filterNot { it.id == storyId }
+        _stories.value = updated
+        persistStories(updated)
     }
 
     fun removeFriend(friendUid: String) {

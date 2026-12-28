@@ -808,9 +808,17 @@ class MusicRepository(
         if (durationSec != null && dto.duration != null && dto.duration > 0) {
             val diff = abs(dto.duration - durationSec)
             when {
-                diff <= 3.0 -> score += 30
-                diff <= 8.0 -> score += 15
-                diff > 30.0 -> score -= 20
+                diff <= 2.0 -> score += 60
+                diff <= 5.0 -> score += 35
+                diff <= 12.0 -> score += 10
+                diff > 45.0 -> score -= 110
+                diff > 20.0 -> score -= 65
+            }
+        }
+        val unwantedVariants = listOf("live", "remix", "sped up", "slowed", "reverb", "cover", "karaoke", "acoustic", "instrumental", "8d")
+        for (variant in unwantedVariants) {
+            if (t.contains(variant) && !qt.contains(variant)) {
+                score -= 45
             }
         }
         return score
