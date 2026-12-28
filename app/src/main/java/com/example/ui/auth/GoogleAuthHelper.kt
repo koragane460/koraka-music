@@ -11,7 +11,6 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -33,12 +32,17 @@ fun Context?.findActivity(): Activity? {
     return null
 }
 
+private fun resolveDefaultWebClientId(context: Context): String? {
+    val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+    if (resId == 0) return null
+    return runCatching { context.getString(resId) }.getOrNull()?.takeIf { it.isNotBlank() }
+}
+
 suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
     val existing = Firebase.auth.currentUser
     if (existing != null) return existing
     val activity = context.findActivity() ?: return null
-    val serverClientId = runCatching { context.getString(R.string.default_web_client_id) }.getOrNull()
-        ?.takeIf { it.isNotBlank() } ?: return null
+    val serverClientId = resolveDefaultWebClientId(context) ?: return null
 
     val credentialManager = CredentialManager.create(activity)
     val googleIdOption = GetGoogleIdOption.Builder()
@@ -82,9 +86,8 @@ suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
 suspend fun signInWithGoogleInteractive(context: Context): Result<FirebaseUser> {
     val activity = context.findActivity()
         ?: return Result.failure(IllegalStateException("Activity tidak ditemukan."))
-    val serverClientId = runCatching { context.getString(R.string.default_web_client_id) }.getOrNull()
-        ?.takeIf { it.isNotBlank() }
-        ?: return Result.failure(IllegalStateException("Konfigurasi Google Sign-In belum siap."))
+    val serverClientId = resolveDefaultWebClientId(context)
+        ?: return Result.failure(IllegalStateException("Google Sign-In configuration is not available in this build."))
 
     val credentialManager = CredentialManager.create(activity)
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId)
