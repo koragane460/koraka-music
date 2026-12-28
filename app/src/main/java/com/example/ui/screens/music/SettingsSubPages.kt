@@ -176,7 +176,14 @@ data class SettingsActions(
     val onAutoCheckUpdatesChange: (Boolean) -> Unit = {},
     val onCheckUpdateNow: (String) -> Unit = {},
     val onUpdateCustomAvatar: (Uri) -> Unit = {},
-    val onResetCustomAvatar: () -> Unit = {}
+    val onResetCustomAvatar: () -> Unit = {},
+    val onDynamicIslandEnabledChange: (Boolean) -> Unit = {},
+    val onDynamicIslandColorChange: (String) -> Unit = {},
+    val onDynamicIslandAccentChange: (String) -> Unit = {},
+    val onDynamicIslandSizeChange: (String) -> Unit = {},
+    val onDynamicIslandSpinSpeedChange: (String) -> Unit = {},
+    val onDynamicIslandShowTimeChange: (Boolean) -> Unit = {},
+    val onDynamicIslandOpacityChange: (Float) -> Unit = {}
 )
 
 @Composable

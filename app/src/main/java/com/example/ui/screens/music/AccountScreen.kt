@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.Palette
@@ -82,6 +83,7 @@ private enum class SettingsPage {
     AUDIO,
     LYRICS,
     DISPLAY,
+    DYNAMIC_ISLAND,
     LANGUAGE,
     CATALOG,
     TIMER,
@@ -115,6 +117,7 @@ fun AccountScreen(
         SettingsPage.AUDIO -> strings.settingsAudio
         SettingsPage.LYRICS -> strings.settingsLyrics
         SettingsPage.DISPLAY -> strings.settingsDisplay
+        SettingsPage.DYNAMIC_ISLAND -> "Dynamic Island"
         SettingsPage.LANGUAGE -> strings.settingsLanguage
         SettingsPage.CATALOG -> strings.settingsCatalog
         SettingsPage.TIMER -> strings.settingsTimer
@@ -210,6 +213,11 @@ fun AccountScreen(
                 )
 
                 SettingsPage.DISPLAY -> DisplaySubPage(
+                    audioSettings = audioSettings,
+                    actions = actions
+                )
+
+                SettingsPage.DYNAMIC_ISLAND -> DynamicIslandSubPage(
                     audioSettings = audioSettings,
                     actions = actions
                 )
@@ -406,6 +414,15 @@ private fun SettingsMainHub(
                     subtitle = "${audioSettings.themeMode} · ${audioSettings.uiSurfaceStyle} · ${audioSettings.accentPalette}",
                     onClick = { onOpenPage(SettingsPage.DISPLAY) },
                     testTag = "settings_row_display"
+                )
+                GroupDivider()
+                SettingsNavRow(
+                    icon = Icons.Rounded.Layers,
+                    badgeColor = Color(0xFF4ECDC4),
+                    title = "Dynamic Island",
+                    subtitle = "${if (audioSettings.dynamicIslandEnabled) "Aktif" else "Mati"} · ${audioSettings.dynamicIslandSize}",
+                    onClick = { onOpenPage(SettingsPage.DYNAMIC_ISLAND) },
+                    testTag = "settings_row_dynamic_island"
                 )
                 GroupDivider()
                 SettingsNavRow(

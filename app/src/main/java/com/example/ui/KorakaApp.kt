@@ -448,7 +448,14 @@ fun KorakaApp(
                     onResetCustomAvatar = {
                         viewModel.clearCustomAvatar()
                         showToast(strings.settingsPhotoReset)
-                    }
+                    },
+                    onDynamicIslandEnabledChange = viewModel::setDynamicIslandEnabled,
+                    onDynamicIslandColorChange = viewModel::setDynamicIslandColorHex,
+                    onDynamicIslandAccentChange = viewModel::setDynamicIslandAccentHex,
+                    onDynamicIslandSizeChange = viewModel::setDynamicIslandSize,
+                    onDynamicIslandSpinSpeedChange = viewModel::setDynamicIslandSpinSpeed,
+                    onDynamicIslandShowTimeChange = viewModel::setDynamicIslandShowTime,
+                    onDynamicIslandOpacityChange = viewModel::setDynamicIslandOpacity
                 )
             }
 
@@ -516,16 +523,27 @@ fun KorakaApp(
                             }
                         )
 
-                        MusicTab.SEARCH -> MusicSearchScreen(
-                            query = searchQuery,
-                            activeFilter = searchFilter,
-                            recentSearches = recentSearches,
-                            songResults = songResults,
-                            albumResults = albumResults,
-                            artistResults = artistResults,
-                            likedIds = likedIds,
-                            playerState = playerState,
-                            compactRows = audioSettings.compactTrackDensity,
+                        MusicTab.SEARCH -> {
+                            val searchTrending = remember(
+                                homeState.regionalChart,
+                                homeState.fullAudioTracks,
+                                homeState.globalChart
+                            ) {
+                                (homeState.regionalChart + homeState.fullAudioTracks + homeState.globalChart)
+                                    .distinctBy { it.id }
+                                    .take(12)
+                            }
+                            MusicSearchScreen(
+                                query = searchQuery,
+                                activeFilter = searchFilter,
+                                recentSearches = recentSearches,
+                                trendingTracks = searchTrending,
+                                songResults = songResults,
+                                albumResults = albumResults,
+                                artistResults = artistResults,
+                                likedIds = likedIds,
+                                playerState = playerState,
+                                compactRows = audioSettings.compactTrackDensity,
                             onQueryChange = viewModel::onSearchQueryChange,
                             onQuickSearch = viewModel::quickSearch,
                             onOpenGenre = viewModel::openGenreDetail,
@@ -543,8 +561,9 @@ fun KorakaApp(
                                 viewModel.openArtistDetail(artist)
                                 showDetail = true
                             },
-                            showSourceBadges = audioSettings.showSourceBadges
-                        )
+                                showSourceBadges = audioSettings.showSourceBadges
+                            )
+                        }
 
                         MusicTab.FRIENDS -> FriendsHubScreen(
                             accountState = accountState,
@@ -911,7 +930,9 @@ fun KorakaApp(
                     onAdjustLyricOffset = viewModel::adjustLyricOffset,
                     onJumpLyricToChorus = viewModel::jumpLyricToChorus,
                     onResetLyricTiming = viewModel::resetLyricTiming,
-                    onOpenStudio = { tr, line -> openStudio(tr, line) }
+                    onOpenStudio = { tr, line -> openStudio(tr, line) },
+                    onRetryPlayback = viewModel::retryCurrentTrack,
+                    onRemoveFromQueue = viewModel::removeFromQueue
                 )
             }
 

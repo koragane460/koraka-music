@@ -117,7 +117,8 @@ data class PlayerState(
     val isShuffle: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val sleepTimerMinutes: Int? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val hasPlaybackError: Boolean = false
 )
 
 sealed interface UiState<out T> {

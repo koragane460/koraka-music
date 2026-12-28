@@ -7,6 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.example.ui.KorakaApp
+import com.example.ui.island.KorakaPlaybackBridge
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,5 +31,17 @@ class MainActivity : ComponentActivity() {
                 gitHubUpdateChecker = container.gitHubUpdateChecker
             )
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        KorakaPlaybackBridge.isAppInForeground = true
+        KorakaPlaybackBridge.syncOverlayService(this, showWhenBackgrounded = false)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        KorakaPlaybackBridge.isAppInForeground = false
+        KorakaPlaybackBridge.syncOverlayService(this, showWhenBackgrounded = true)
     }
 }

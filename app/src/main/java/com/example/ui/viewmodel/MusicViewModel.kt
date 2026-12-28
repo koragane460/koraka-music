@@ -46,6 +46,8 @@ import com.example.data.repository.SocialChatRepository
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.signInWithGoogleInteractive
 import com.example.ui.auth.signOutGoogle
+import com.example.ui.island.DynamicIslandStyleConfig
+import com.example.ui.island.KorakaPlaybackBridge
 import com.example.ui.notifications.KorakaNotificationHelper
 import com.example.ui.theme.korakaStringsFor
 import com.google.firebase.Firebase
@@ -307,15 +309,60 @@ class MusicViewModel(
     private var hasSeededFriendsForNotif: Boolean = false
     private val knownFriendMessageTimestamps = mutableMapOf<String, Long>()
     private var lastNotifiedUpdateTag: String? = null
+    private var autoRetryCount: Int = 0
+    private var lastRetriedTrackId: String? = null
+    private var autoRetryJob: Job? = null
+    private var lastBridgeTickKey: String = ""
 
     init {
         KorakaNotificationHelper.ensureChannels(application)
+        setupDynamicIslandBridge()
         setupPlayerListener()
         observeAudioSettings()
         startProgressTicker()
         loadHomeFeed()
         safeCurrentUser()?.uid?.let { uid ->
             startSocialObservers(uid)
+        }
+    }
+
+    private fun setupDynamicIslandBridge() {
+        KorakaPlaybackBridge.onPlayPause = { togglePlayPause() }
+        KorakaPlaybackBridge.onRetry = { retryCurrentTrack() }
+        KorakaPlaybackBridge.onNext = { skipNext() }
+        KorakaPlaybackBridge.onPrevious = { skipPrevious() }
+        KorakaPlaybackBridge.onStopTotal = { stopPlaybackTotal() }
+    }
+
+    private fun syncBridgeFromState(
+        state: PlayerState = _playerState.value,
+        settings: AudioSettings = audioSettings.value
+    ) {
+        val tr = state.currentTrack
+        val effectiveDur = maxOf(state.durationMs, state.fullDurationMs)
+        val style = DynamicIslandStyleConfig(
+            enabled = settings.dynamicIslandEnabled,
+            backgroundHex = settings.dynamicIslandColorHex,
+            accentHex = settings.dynamicIslandAccentHex,
+            sizePreset = settings.dynamicIslandSize,
+            spinSpeed = settings.dynamicIslandSpinSpeed,
+            showTime = settings.dynamicIslandShowTime,
+            opacity = settings.dynamicIslandOpacity.coerceIn(0.65f, 1.0f)
+        )
+        KorakaPlaybackBridge.updateSnapshot {
+            it.copy(
+                hasTrack = tr != null,
+                trackId = tr?.id.orEmpty(),
+                title = tr?.title.orEmpty(),
+                artist = tr?.artist.orEmpty(),
+                artworkUrl = tr?.artworkUrl.orEmpty(),
+                positionMs = state.positionMs,
+                durationMs = effectiveDur,
+                isPlaying = state.isPlaying,
+                isBuffering = state.isBuffering,
+                hasError = state.hasPlaybackError || state.errorMessage != null,
+                style = style
+            )
         }
     }
 
@@ -329,6 +376,10 @@ class MusicViewModel(
                     exoPlayer.skipSilenceEnabled = settings.skipSilence
                 }
                 applyAudioEffects(settings)
+                syncBridgeFromState(settings = settings)
+                if (!settings.dynamicIslandEnabled) {
+                    KorakaPlaybackBridge.syncOverlayService(getApplication(), showWhenBackgrounded = false)
+                }
                 if (settings.lastSyncTimeMs > 0L) {
                     val fmt = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
                     _accountState.update {
@@ -432,32 +483,68 @@ class MusicViewModel(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     ensureAudioEffectsAttached()
+                    autoRetryCount = 0
                 }
                 _playerState.update {
                     it.copy(
                         isBuffering = playbackState == Player.STATE_BUFFERING,
+                        hasPlaybackError = if (playbackState == Player.STATE_READY) false else it.hasPlaybackError,
+                        errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage,
                         durationMs = if (playbackState == Player.STATE_READY) {
                             exoPlayer.duration.coerceAtLeast(0L)
                         } else it.durationMs
                     )
                 }
+                syncBridgeFromState()
                 if (playbackState == Player.STATE_ENDED) {
                     onTrackEnded()
                 }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                _playerState.update { it.copy(isPlaying = isPlaying) }
+                _playerState.update {
+                    it.copy(
+                        isPlaying = isPlaying,
+                        hasPlaybackError = if (isPlaying) false else it.hasPlaybackError
+                    )
+                }
+                syncBridgeFromState()
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                val trackId = _playerState.value.currentTrack?.id
+                if (!trackId.isNullOrBlank() && lastRetriedTrackId == trackId && autoRetryCount < 1 && exoPlayer.mediaItemCount > 0) {
+                    autoRetryCount += 1
+                    _playerState.update {
+                        it.copy(
+                            isBuffering = true,
+                            hasPlaybackError = false,
+                            errorMessage = null
+                        )
+                    }
+                    syncBridgeFromState()
+                    autoRetryJob?.cancel()
+                    autoRetryJob = viewModelScope.launch {
+                        delay(650)
+                        if (_playerState.value.currentTrack?.id == trackId && !isYouTubeActive) {
+                            runCatching {
+                                exoPlayer.prepare()
+                                exoPlayer.playWhenReady = true
+                                exoPlayer.play()
+                            }
+                        }
+                    }
+                    return
+                }
                 _playerState.update {
                     it.copy(
                         isBuffering = false,
                         isPlaying = false,
-                        errorMessage = "Audio gagal diputar. Periksa koneksi atau coba lagu lain."
+                        hasPlaybackError = true,
+                        errorMessage = "Audio terhenti karena koneksi. Ketuk tombol ulangi."
                     )
                 }
+                syncBridgeFromState()
             }
         })
     }
@@ -512,6 +599,11 @@ class MusicViewModel(
                             lyricPositionMs = nextLyricPos,
                             isLyricClockRunning = stillRunning
                         )
+                    }
+                    val tickKey = "${current.currentTrack?.id}|${audioPos / 400}|${current.isPlaying}|${current.isBuffering}|${current.hasPlaybackError}"
+                    if (tickKey != lastBridgeTickKey) {
+                        lastBridgeTickKey = tickKey
+                        syncBridgeFromState()
                     }
                 }
                 delay(80)
@@ -570,9 +662,11 @@ class MusicViewModel(
             _playerState.update {
                 it.copy(
                     currentTrack = resolved,
+                    hasPlaybackError = false,
                     errorMessage = null
                 )
             }
+            syncBridgeFromState()
         }
     }
 
@@ -587,8 +681,15 @@ class MusicViewModel(
                 lyricPositionMs = (positionMs + current.lyricOffsetMs).coerceIn(0L, effectiveDur.coerceAtLeast(1L)),
                 isPlaying = isPlaying,
                 isBuffering = false,
+                hasPlaybackError = false,
                 errorMessage = null
             )
+        }
+        val stateNow = _playerState.value
+        val tickKey = "${stateNow.currentTrack?.id}|${positionMs / 400}|$isPlaying|false|false"
+        if (tickKey != lastBridgeTickKey) {
+            lastBridgeTickKey = tickKey
+            syncBridgeFromState(stateNow)
         }
     }
 
@@ -1261,6 +1362,34 @@ class MusicViewModel(
         viewModelScope.launch { audioSettingsRepository.setAutoCheckUpdates(enabled) }
     }
 
+    fun setDynamicIslandEnabled(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setDynamicIslandEnabled(enabled) }
+    }
+
+    fun setDynamicIslandColorHex(hex: String) {
+        viewModelScope.launch { audioSettingsRepository.setDynamicIslandColorHex(hex) }
+    }
+
+    fun setDynamicIslandAccentHex(hex: String) {
+        viewModelScope.launch { audioSettingsRepository.setDynamicIslandAccentHex(hex) }
+    }
+
+    fun setDynamicIslandSize(size: String) {
+        viewModelScope.launch { audioSettingsRepository.setDynamicIslandSize(size) }
+    }
+
+    fun setDynamicIslandSpinSpeed(speed: String) {
+        viewModelScope.launch { audioSettingsRepository.setDynamicIslandSpinSpeed(speed) }
+    }
+
+    fun setDynamicIslandShowTime(show: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setDynamicIslandShowTime(show) }
+    }
+
+    fun setDynamicIslandOpacity(opacity: Float) {
+        viewModelScope.launch { audioSettingsRepository.setDynamicIslandOpacity(opacity) }
+    }
+
     fun updateCustomAvatarFromPicker(sourceUri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             val appContext = getApplication<Application>()
@@ -1603,6 +1732,9 @@ class MusicViewModel(
             "Satu" -> RepeatMode.ONE
             else -> _playerState.value.repeatMode
         }
+        autoRetryJob?.cancel()
+        autoRetryCount = 0
+        lastRetriedTrackId = track.id
         _playerState.update {
             it.copy(
                 currentTrack = track,
@@ -1617,9 +1749,11 @@ class MusicViewModel(
                 lyricSyncMode = LyricSyncMode.FOLLOW_AUDIO,
                 isLyricClockRunning = false,
                 repeatMode = defaultRepeat,
+                hasPlaybackError = false,
                 errorMessage = null
             )
         }
+        syncBridgeFromState()
         val wantYtFull = !track.isFullTrack &&
             audioSettings.value.inAppYoutubePlayer &&
             repository.isYouTubeApiConfigured() &&
@@ -1673,9 +1807,11 @@ class MusicViewModel(
                         fullDurationMs = fullDur,
                         isBuffering = false,
                         isPlaying = false,
-                        errorMessage = if (!resolved.youtubeVideoId.isNullOrBlank()) null else "Audio preview tidak tersedia. Lirik tetap ditampilkan."
+                        hasPlaybackError = resolved.youtubeVideoId.isNullOrBlank(),
+                        errorMessage = if (!resolved.youtubeVideoId.isNullOrBlank()) null else "Audio belum tersedia. Ketuk ulangi untuk mencoba lagi."
                     )
                 }
+                syncBridgeFromState()
                 fetchLyricsForTrack(resolved)
                 return@launch
             }
@@ -1861,8 +1997,13 @@ class MusicViewModel(
     }
 
     fun togglePlayPause() {
+        val state = _playerState.value
+        if (state.hasPlaybackError || state.errorMessage != null) {
+            retryCurrentTrack()
+            return
+        }
         if (isYouTubeActive) return
-        val current = _playerState.value.currentTrack
+        val current = state.currentTrack
         if (current != null && (loadedExoTrackId != current.id || exoPlayer.mediaItemCount == 0)) {
             fallbackToAudioPreview(autoPlay = true)
             return
@@ -1871,6 +2012,76 @@ class MusicViewModel(
             exoPlayer.pause()
         } else {
             exoPlayer.play()
+        }
+    }
+
+    fun retryCurrentTrack() {
+        val state = _playerState.value
+        val current = state.currentTrack ?: return
+        autoRetryJob?.cancel()
+        autoRetryCount = 0
+        lastRetriedTrackId = current.id
+        _playerState.update {
+            it.copy(
+                isBuffering = true,
+                hasPlaybackError = false,
+                errorMessage = null
+            )
+        }
+        syncBridgeFromState()
+        if (!isYouTubeActive && loadedExoTrackId == current.id && exoPlayer.mediaItemCount > 0) {
+            val resumePos = state.positionMs.coerceAtLeast(0L)
+            runCatching {
+                exoPlayer.prepare()
+                if (resumePos > 0L) exoPlayer.seekTo(resumePos)
+                exoPlayer.playWhenReady = true
+                exoPlayer.play()
+            }.onFailure {
+                playTrack(current, state.queue)
+            }
+        } else {
+            playTrack(current, state.queue)
+        }
+    }
+
+    fun stopPlaybackTotal() {
+        autoRetryJob?.cancel()
+        sleepTimerJob?.cancel()
+        isYouTubeActive = false
+        loadedExoTrackId = null
+        runCatching {
+            exoPlayer.playWhenReady = false
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+        }
+        _playerState.update {
+            it.copy(
+                isPlaying = false,
+                isBuffering = false,
+                isLyricClockRunning = false,
+                hasPlaybackError = false,
+                errorMessage = null,
+                positionMs = 0L,
+                lyricPositionMs = 0L
+            )
+        }
+        KorakaPlaybackBridge.clearTrack()
+        KorakaPlaybackBridge.syncOverlayService(getApplication(), showWhenBackgrounded = false)
+    }
+
+    fun removeFromQueue(index: Int) {
+        _playerState.update { state ->
+            if (index !in state.queue.indices) return@update state
+            val updated = state.queue.toMutableList().apply { removeAt(index) }
+            if (updated.isEmpty()) {
+                return@update state.copy(queue = emptyList(), currentIndex = 0)
+            }
+            val newIndex = when {
+                index < state.currentIndex -> state.currentIndex - 1
+                index == state.currentIndex -> state.currentIndex.coerceAtMost(updated.lastIndex)
+                else -> state.currentIndex
+            }
+            state.copy(queue = updated, currentIndex = newIndex)
         }
     }
 
@@ -2130,6 +2341,7 @@ class MusicViewModel(
     }
 
     override fun onCleared() {
+        autoRetryJob?.cancel()
         sleepTimerJob?.cancel()
         lyricsJob?.cancel()
         releaseAudioEffects()

@@ -23,7 +23,20 @@ data class YouTubeVideoIdDto(
 @JsonClass(generateAdapter = true)
 data class YouTubeSnippetDto(
     val title: String? = null,
-    val channelTitle: String? = null
+    val channelTitle: String? = null,
+    val thumbnails: YouTubeThumbnailsDto? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class YouTubeThumbnailsDto(
+    val default: YouTubeThumbnailDto? = null,
+    val medium: YouTubeThumbnailDto? = null,
+    val high: YouTubeThumbnailDto? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class YouTubeThumbnailDto(
+    val url: String? = null
 )
 
 interface YouTubeDataApiService {

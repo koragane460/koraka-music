@@ -222,12 +222,23 @@ class MusicRepository(
     }
 
     suspend fun fetchRegionalTrendingTracks(query: String = "lagu indonesia hits"): Result<List<MusicTrack>> = runCatching {
-        deezerApi.searchTracks(query = query, limit = 18).data.map { it.toDomain() }
+        if (isYouTubeApiConfigured()) {
+            val ytTracks = searchYouTubeFullTracks(query = "$query trending official", limit = 16)
+            if (ytTracks.isNotEmpty()) return@runCatching ytTracks
+        }
+        audiusApi.searchTracks(query = query, limit = 20).data
+            .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 45 }
+            .map { it.toDomain() }
     }
 
     suspend fun fetchDeezerGlobalChart(): Result<List<MusicTrack>> = runCatching {
-        val resp = deezerApi.getGlobalChart(limit = 20)
-        resp.tracks?.data.orEmpty().map { it.toDomain() }
+        if (isYouTubeApiConfigured()) {
+            val ytTracks = searchYouTubeFullTracks(query = "global top hits music official audio 2025", limit = 18)
+            if (ytTracks.isNotEmpty()) return@runCatching ytTracks
+        }
+        audiusApi.getTrendingTracks(genre = null, limit = 20).data
+            .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 45 }
+            .map { it.toDomain() }
     }
 
     suspend fun fetchDeezerTopArtists(): Result<List<MusicArtist>> = runCatching {
@@ -239,37 +250,110 @@ class MusicRepository(
                 pictureUrl = it.pictureBig ?: it.pictureMedium.orEmpty(),
                 fanCount = it.nbFan,
                 albumCount = it.nbAlbum,
-                sourceLabel = "Deezer"
+                sourceLabel = "Koraka"
             )
         }
     }
 
     suspend fun fetchGenreTracks(term: String): Result<List<MusicTrack>> = runCatching {
+        val ytMatches = if (isYouTubeApiConfigured()) {
+            searchYouTubeFullTracks(query = "$term popular hits official audio", limit = 16)
+        } else emptyList()
         val audiusMatches = runCatching {
-            audiusApi.searchTracks(query = term, limit = 16).data
-                .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 35 }
+            audiusApi.searchTracks(query = term, limit = 18).data
+                .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 45 }
                 .map { it.toDomain() }
         }.getOrDefault(emptyList())
-        val deezerMatches = runCatching {
-            deezerApi.searchTracks(query = term, limit = 14).data.map { it.toDomain() }
-        }.getOrDefault(emptyList())
-        (audiusMatches + deezerMatches).distinctBy { "${it.title.lowercase()}_${it.artist.lowercase()}" }
+        (ytMatches + audiusMatches)
+            .distinctBy { "${it.title.lowercase().trim()}_${it.artist.lowercase().trim()}" }
     }
 
     suspend fun searchSongs(query: String): Result<List<MusicTrack>> = runCatching {
-        val audiusMatches = runCatching {
-            audiusApi.searchTracks(query = query, limit = 18).data
-                .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 30 }
-                .map { it.toDomain() }
-        }.getOrDefault(emptyList())
-        val deezerMatches = runCatching {
-            deezerApi.searchTracks(query = query, limit = 18).data.map { it.toDomain() }
-        }.getOrDefault(emptyList())
-        val combined = (audiusMatches + deezerMatches)
+        val cleanQuery = query.trim()
+        val ytMatches = if (isYouTubeApiConfigured()) {
+            searchYouTubeFullTracks(query = cleanQuery, limit = 18)
+        } else emptyList()
+        val audiusMatches = if (ytMatches.size < 12) {
+            runCatching {
+                audiusApi.searchTracks(query = cleanQuery, limit = 20).data
+                    .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 40 }
+                    .map { it.toDomain() }
+            }.getOrDefault(emptyList())
+        } else emptyList()
+
+        val qLower = cleanQuery.lowercase()
+        (ytMatches + audiusMatches)
             .distinctBy { "${it.title.lowercase().trim()}_${it.artist.lowercase().trim()}" }
-        if (combined.isEmpty() && deezerMatches.isEmpty() && audiusMatches.isEmpty()) {
-            emptyList()
-        } else combined
+            .sortedByDescending { track ->
+                val t = track.title.lowercase()
+                val a = track.artist.lowercase()
+                var score = 0
+                if (track.youtubeVideoId != null) score += 50
+                if (track.isFullTrack) score += 20
+                if (t == qLower) score += 90
+                else if (t.startsWith(qLower)) score += 60
+                else if (t.contains(qLower)) score += 35
+                if (a.contains(qLower)) score += 25
+                if (a.contains("topic")) score += 25
+                if (t.contains("official") || t.contains("audio")) score += 18
+                if (t.contains("cover") || t.contains("karaoke") || t.contains("slowed") || t.contains("sped up") || t.contains("remix")) {
+                    if (!qLower.contains("remix") && !qLower.contains("cover") && !qLower.contains("slowed")) {
+                        score -= 45
+                    }
+                }
+                score
+            }
+    }
+
+    private suspend fun searchYouTubeFullTracks(query: String, limit: Int = 16): List<MusicTrack> {
+        if (!isYouTubeApiConfigured()) return emptyList()
+        val apiKey = BuildConfig.YOUTUBE_API_KEY.trim()
+        return runCatching {
+            youTubeApi.searchVideos(
+                query = "$query official audio",
+                apiKey = apiKey,
+                videoEmbeddable = "true",
+                videoSyndicated = "true",
+                maxResults = limit.coerceIn(5, 25)
+            ).items.mapNotNull { item ->
+                val vid = item.id?.videoId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val rawTitle = item.snippet?.title.orEmpty().trim()
+                if (rawTitle.isBlank()) return@mapNotNull null
+                val channel = item.snippet?.channelTitle.orEmpty()
+                    .replace(" - Topic", "", ignoreCase = true)
+                    .trim()
+                    .ifBlank { "YouTube Music" }
+                val thumb = item.snippet?.thumbnails?.high?.url
+                    ?: item.snippet?.thumbnails?.medium?.url
+                    ?: item.snippet?.thumbnails?.default?.url
+                    ?: "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
+                val parsedParts = rawTitle.split(" - ", limit = 2)
+                val artist = if (parsedParts.size == 2 && !channel.equals(parsedParts[0].trim(), ignoreCase = true)) {
+                    parsedParts[0].trim()
+                } else channel
+                val title = if (parsedParts.size == 2) {
+                    cleanSongTitle(parsedParts[1].trim())
+                } else cleanSongTitle(rawTitle)
+
+                MusicTrack(
+                    id = "yt_$vid",
+                    title = title,
+                    artist = artist,
+                    album = "",
+                    artworkUrl = thumb,
+                    previewUrl = null,
+                    durationMs = 0L,
+                    genre = "",
+                    releaseDate = "",
+                    appleMusicUrl = null,
+                    ytMusicSearchUrl = "https://music.youtube.com/watch?v=$vid",
+                    sourceLabel = "YouTube",
+                    isFullTrack = true,
+                    youtubeVideoId = vid,
+                    youtubeFallbackIds = emptyList()
+                )
+            }
+        }.getOrDefault(emptyList())
     }
 
     suspend fun searchAlbums(query: String): Result<List<MusicAlbum>> = runCatching {

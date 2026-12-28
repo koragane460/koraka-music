@@ -38,8 +38,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Share
@@ -158,7 +161,9 @@ fun NowPlayingScreen(
     onAdjustLyricOffset: (Long) -> Unit,
     onJumpLyricToChorus: () -> Unit,
     onResetLyricTiming: () -> Unit,
-    onOpenStudio: (MusicTrack, String?) -> Unit = { _, _ -> }
+    onOpenStudio: (MusicTrack, String?) -> Unit = { _, _ -> },
+    onRetryPlayback: () -> Unit = onPlayPause,
+    onRemoveFromQueue: (Int) -> Unit = {}
 ) {
     BackHandler(onBack = onClose)
     val track = playerState.currentTrack ?: return
@@ -617,24 +622,30 @@ fun NowPlayingScreen(
                                 CircleShape
                             )
                     )
+                    val showRetry = (playerState.hasPlaybackError || playerState.errorMessage != null) && !playerState.isBuffering
                     Box(
                         modifier = Modifier
                             .size(66.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                            .border(0.9.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                            .clickable(onClick = onPlayPause)
-                            .testTag("full_play_pause_btn"),
+                            .background(if (showRetry) KorakaCoral else MaterialTheme.colorScheme.primary)
+                            .border(0.9.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                            .clickable(onClick = if (showRetry) onRetryPlayback else onPlayPause)
+                            .testTag(if (showRetry) "full_retry_btn" else "full_play_pause_btn"),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (playerState.isBuffering) {
-                            CircularProgressIndicator(
+                        when {
+                            playerState.isBuffering -> CircularProgressIndicator(
                                 color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.dp,
+                                strokeWidth = 2.5.dp,
                                 modifier = Modifier.size(26.dp)
                             )
-                        } else {
-                            Icon(
+                            showRetry -> Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Coba putar ulang",
+                                tint = Color.White,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            else -> Icon(
                                 imageVector = if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = "Putar atau jeda",
                                 tint = MaterialTheme.colorScheme.onPrimary,
@@ -676,73 +687,91 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Bottom Actions Row (scrollable on narrow screens so pills never crowd or clip)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
+            // Balanced 2-Row Centered Bottom Actions:
+            // Row 1: Lirik • Studio • Video
+            // Row 2: Antrean (N) • Timer (centered neatly underneath — no tall narrow box!)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(
-                    color = if (showLyrics) KorakaCyan.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.09f),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .border(0.8.dp, if (showLyrics) KorakaCyan.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { showLyrics = !showLyrics }
-                        .testTag("player_lyrics_pill")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp)
+                    Surface(
+                        color = if (showLyrics) KorakaCyan.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.09f),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .height(46.dp)
+                            .border(
+                                0.8.dp,
+                                if (showLyrics) KorakaCyan.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f),
+                                RoundedCornerShape(16.dp)
+                            )
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { showLyrics = !showLyrics }
+                            .testTag("player_lyrics_pill")
                     ) {
-                        KorakaLyricsIcon(
-                            tint = if (showLyrics) KorakaCyan else Color.White,
-                            size = 18.dp,
-                            active = showLyrics
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = strings.actionLyrics,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (showLyrics) KorakaCyan else KorakaTextSecondary
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        ) {
+                            KorakaLyricsIcon(
+                                tint = if (showLyrics) KorakaCyan else Color.White,
+                                size = 18.dp,
+                                active = showLyrics
+                            )
+                            Spacer(modifier = Modifier.width(7.dp))
+                            Text(
+                                text = strings.actionLyrics,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (showLyrics) KorakaCyan else KorakaTextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    ActionPill(
+                        icon = Icons.Rounded.AutoAwesome,
+                        label = strings.actionStudio,
+                        active = false,
+                        onClick = { onOpenStudio(track, lyrics?.syncedLines?.firstOrNull()?.text) }
+                    )
+                    if (track.sourceLabel != "File HP") {
+                        ActionPill(
+                            icon = Icons.Rounded.SmartDisplay,
+                            label = strings.actionVideo,
+                            active = canShowYtVideo && showVideoPlayer && !showLyrics,
+                            onClick = {
+                                if (canShowYtVideo) {
+                                    showLyrics = false
+                                    showVideoPlayer = !showVideoPlayer
+                                } else {
+                                    showVideoUnavailableSheet = true
+                                }
+                            }
                         )
                     }
                 }
-                ActionPill(
-                    icon = Icons.Rounded.AutoAwesome,
-                    label = strings.actionStudio,
-                    active = false,
-                    onClick = { onOpenStudio(track, lyrics?.syncedLines?.firstOrNull()?.text) }
-                )
-                if (track.sourceLabel != "File HP") {
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     ActionPill(
-                        icon = Icons.Rounded.SmartDisplay,
-                        label = strings.actionVideo,
-                        active = canShowYtVideo && showVideoPlayer && !showLyrics,
-                        onClick = {
-                            if (canShowYtVideo) {
-                                showLyrics = false
-                                showVideoPlayer = !showVideoPlayer
-                            } else {
-                                showVideoUnavailableSheet = true
-                            }
-                        }
+                        icon = Icons.Rounded.QueueMusic,
+                        label = "${strings.actionQueue} (${playerState.queue.size})",
+                        active = showQueueSheet,
+                        onClick = { showQueueSheet = true }
+                    )
+                    ActionPill(
+                        icon = Icons.Rounded.Bedtime,
+                        label = playerState.sleepTimerMinutes?.let { "${it}m" } ?: strings.actionTimer,
+                        active = playerState.sleepTimerMinutes != null,
+                        onClick = { showTimerSheet = true }
                     )
                 }
-                ActionPill(
-                    icon = Icons.Rounded.Bedtime,
-                    label = playerState.sleepTimerMinutes?.let { "${it}m" } ?: strings.actionTimer,
-                    active = playerState.sleepTimerMinutes != null,
-                    onClick = { showTimerSheet = true }
-                )
-                ActionPill(
-                    icon = Icons.Rounded.QueueMusic,
-                    label = strings.actionQueue,
-                    active = false,
-                    onClick = { showQueueSheet = true }
-                )
             }
         }
     }
@@ -768,6 +797,12 @@ fun NowPlayingScreen(
         QueueBottomSheet(
             queue = playerState.queue,
             currentId = track.id,
+            isPlaying = playerState.isPlaying,
+            isShuffle = playerState.isShuffle,
+            repeatMode = playerState.repeatMode,
+            onToggleShuffle = onToggleShuffle,
+            onCycleRepeat = onCycleRepeat,
+            onRemoveIndex = onRemoveFromQueue,
             onSelect = {
                 onPlayQueueItem(it)
                 showQueueSheet = false
@@ -1330,15 +1365,16 @@ private fun ActionPill(
 ) {
     Surface(
         color = if (active) KorakaCyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier
-            .border(0.8.dp, if (active) KorakaCyan.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
+            .height(46.dp)
+            .border(0.8.dp, if (active) KorakaCyan.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+            modifier = Modifier.padding(horizontal = 15.dp)
         ) {
             Icon(
                 imageVector = icon,
@@ -1350,7 +1386,8 @@ private fun ActionPill(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (active) KorakaCyan else KorakaTextSecondary
+                color = if (active) KorakaCyan else KorakaTextSecondary,
+                maxLines = 1
             )
         }
     }
@@ -1425,49 +1462,226 @@ private fun InfoRow(label: String, value: String) {
 private fun QueueBottomSheet(
     queue: List<MusicTrack>,
     currentId: String,
+    isPlaying: Boolean = false,
+    isShuffle: Boolean = false,
+    repeatMode: RepeatMode = RepeatMode.OFF,
+    onToggleShuffle: () -> Unit = {},
+    onCycleRepeat: () -> Unit = {},
+    onRemoveIndex: (Int) -> Unit = {},
     onSelect: (MusicTrack) -> Unit,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = KorakaCardSurface
+        containerColor = KorakaCardSurface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         val strings = com.example.ui.theme.LocalKorakaStrings.current
-        Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-            Text("${strings.playerQueueTitle} (${queue.size})", style = MaterialTheme.typography.titleLarge, color = KorakaTextPrimary)
-            Spacer(modifier = Modifier.height(10.dp))
-            LazyColumn(
-                modifier = Modifier.height(320.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        val currentIdx = queue.indexOfFirst { it.id == currentId }
+        val currentTrack = queue.getOrNull(currentIdx)
+        val upNext = if (currentIdx >= 0) queue.drop(currentIdx + 1) else queue.filterNot { it.id == currentId }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Header with count pill & quick Shuffle/Repeat controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                items(queue, key = { "q_${it.id}" }) { t ->
-                    val active = t.id == currentId
+                Column {
+                    Text(
+                        text = strings.playerQueueTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = KorakaTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${queue.size} lagu dalam antrean",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = KorakaTextMuted
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    IconButton(
+                        onClick = onToggleShuffle,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (isShuffle) KorakaCoral.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.06f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shuffle,
+                            contentDescription = "Acak antrean",
+                            tint = if (isShuffle) KorakaCoral else KorakaTextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onCycleRepeat,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (repeatMode != RepeatMode.OFF) KorakaCyan.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.06f))
+                    ) {
+                        Icon(
+                            imageVector = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                            contentDescription = "Mode ulang",
+                            tint = if (repeatMode != RepeatMode.OFF) KorakaCyan else KorakaTextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            // Highlighted Now Playing Card
+            if (currentTrack != null) {
+                Surface(
+                    color = KorakaCoral.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(0.9.dp, KorakaCoral.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) KorakaCoral.copy(alpha = 0.16f) else Color.Transparent)
-                            .clickable { onSelect(t) }
-                            .padding(10.dp),
+                            .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AsyncImage(
-                            model = t.artworkUrl,
-                            contentDescription = t.title,
+                            model = currentTrack.artworkUrl,
+                            contentDescription = currentTrack.title,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(12.dp))
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
-                                t.title,
+                                text = "SEDANG DIPUTAR",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KorakaCoral,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = currentTrack.title,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = if (active) KorakaCoral else KorakaTextPrimary,
+                                color = KorakaTextPrimary,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(t.artist, style = MaterialTheme.typography.bodySmall, color = KorakaTextMuted, maxLines = 1)
+                            Text(
+                                text = currentTrack.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = KorakaTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Pause,
+                            contentDescription = null,
+                            tint = KorakaCoral,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+
+            // Up Next List (generous, airy, zero overlapping!)
+            Text(
+                text = if (upNext.isEmpty()) "Tidak ada lagu berikutnya" else "Berikutnya (${upNext.size})",
+                style = MaterialTheme.typography.labelLarge,
+                color = KorakaTextSecondary,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                itemsIndexed(upNext, key = { i, t -> "upnext_${i}_${t.id}" }) { offsetIdx, t ->
+                    val realIndex = if (currentIdx >= 0) currentIdx + 1 + offsetIdx else queue.indexOfFirst { it.id == t.id }
+                    Surface(
+                        color = Color.White.copy(alpha = 0.05f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelect(t) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${offsetIdx + 1}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = KorakaTextMuted,
+                                modifier = Modifier.width(22.dp)
+                            )
+                            AsyncImage(
+                                model = t.artworkUrl,
+                                contentDescription = t.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = t.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = KorakaTextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = listOf(
+                                        t.artist,
+                                        if (t.durationMs > 0L) formatDurationMs(t.durationMs) else ""
+                                    ).filter { it.isNotBlank() }.joinToString(" • "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = KorakaTextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (realIndex >= 0) {
+                                IconButton(
+                                    onClick = { onRemoveIndex(realIndex) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Hapus dari antrean",
+                                        tint = KorakaTextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

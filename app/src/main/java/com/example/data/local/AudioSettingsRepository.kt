@@ -83,6 +83,14 @@ data class AudioSettings(
     val appLanguageCode: String = resolveDeviceLanguageCode(),
     val themeMode: String = "Gelap", // Gelap, Terang, Otomatis
     val uiSurfaceStyle: String = "Liquid Glass", // Liquid Glass, Normal, Default
+    // Dynamic Island Overlay
+    val dynamicIslandEnabled: Boolean = true,
+    val dynamicIslandColorHex: String = "#0E1014",
+    val dynamicIslandAccentHex: String = "#6FA888",
+    val dynamicIslandSize: String = "Normal", // Kecil, Normal, Besar
+    val dynamicIslandSpinSpeed: String = "Normal", // Lambat, Normal, Cepat
+    val dynamicIslandShowTime: Boolean = true,
+    val dynamicIslandOpacity: Float = 0.96f,
     // Updates & Repo
     val githubRepoSlug: String = "",
     val autoCheckUpdates: Boolean = true,
@@ -140,6 +148,13 @@ class AudioSettingsRepository(private val context: Context) {
         val UI_SURFACE_STYLE = stringPreferencesKey("ui_surface_style")
         val GITHUB_REPO_SLUG = stringPreferencesKey("github_repo_slug")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val DI_ENABLED = booleanPreferencesKey("di_enabled")
+        val DI_COLOR_HEX = stringPreferencesKey("di_color_hex")
+        val DI_ACCENT_HEX = stringPreferencesKey("di_accent_hex")
+        val DI_SIZE = stringPreferencesKey("di_size")
+        val DI_SPIN_SPEED = stringPreferencesKey("di_spin_speed")
+        val DI_SHOW_TIME = booleanPreferencesKey("di_show_time")
+        val DI_OPACITY = floatPreferencesKey("di_opacity")
     }
 
     val settingsFlow: Flow<AudioSettings> = context.audioDataStore.data.map { prefs ->
@@ -189,7 +204,14 @@ class AudioSettingsRepository(private val context: Context) {
             themeMode = prefs[Keys.THEME_MODE] ?: "Gelap",
             uiSurfaceStyle = prefs[Keys.UI_SURFACE_STYLE] ?: "Liquid Glass",
             githubRepoSlug = prefs[Keys.GITHUB_REPO_SLUG].orEmpty(),
-            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            dynamicIslandEnabled = prefs[Keys.DI_ENABLED] ?: true,
+            dynamicIslandColorHex = prefs[Keys.DI_COLOR_HEX] ?: "#0E1014",
+            dynamicIslandAccentHex = prefs[Keys.DI_ACCENT_HEX] ?: "#6FA888",
+            dynamicIslandSize = prefs[Keys.DI_SIZE] ?: "Normal",
+            dynamicIslandSpinSpeed = prefs[Keys.DI_SPIN_SPEED] ?: "Normal",
+            dynamicIslandShowTime = prefs[Keys.DI_SHOW_TIME] ?: true,
+            dynamicIslandOpacity = (prefs[Keys.DI_OPACITY] ?: 0.96f).coerceIn(0.65f, 1.0f)
         )
     }
 
@@ -294,6 +316,13 @@ class AudioSettingsRepository(private val context: Context) {
     suspend fun setUiSurfaceStyle(style: String) = edit { it[Keys.UI_SURFACE_STYLE] = style }
     suspend fun setGithubRepoSlug(slug: String) = edit { it[Keys.GITHUB_REPO_SLUG] = slug.trim() }
     suspend fun setAutoCheckUpdates(enabled: Boolean) = edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    suspend fun setDynamicIslandEnabled(enabled: Boolean) = edit { it[Keys.DI_ENABLED] = enabled }
+    suspend fun setDynamicIslandColorHex(hex: String) = edit { it[Keys.DI_COLOR_HEX] = hex.trim() }
+    suspend fun setDynamicIslandAccentHex(hex: String) = edit { it[Keys.DI_ACCENT_HEX] = hex.trim() }
+    suspend fun setDynamicIslandSize(size: String) = edit { it[Keys.DI_SIZE] = size }
+    suspend fun setDynamicIslandSpinSpeed(speed: String) = edit { it[Keys.DI_SPIN_SPEED] = speed }
+    suspend fun setDynamicIslandShowTime(show: Boolean) = edit { it[Keys.DI_SHOW_TIME] = show }
+    suspend fun setDynamicIslandOpacity(opacity: Float) = edit { it[Keys.DI_OPACITY] = opacity.coerceIn(0.65f, 1.0f) }
 
     suspend fun resetAudioPreferences() {
         context.audioDataStore.edit {
