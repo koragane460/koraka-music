@@ -6,6 +6,7 @@ import com.example.R
 import com.example.data.model.MusicTrack
 import com.example.data.remote.OperationType
 import com.example.data.remote.handleFirestoreError
+import com.example.data.remote.korakaFirestoreInstance
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -94,15 +95,9 @@ data class OwnerUpdateConfig(
 
 class SocialChatRepository(context: Context) {
     private val appContext = context.applicationContext
-    private val databaseId = appContext.getString(R.string.firestore_database_id)
 
     private val firestore: FirebaseFirestore
-        get() {
-            check(com.google.firebase.FirebaseApp.getApps(appContext).isNotEmpty()) {
-                "Firebase is not configured in this build."
-            }
-            return FirebaseFirestore.getInstance(databaseId)
-        }
+        get() = korakaFirestoreInstance(appContext)
 
     private fun safeAuthUser() =
         if (com.google.firebase.FirebaseApp.getApps(appContext).isNotEmpty()) {

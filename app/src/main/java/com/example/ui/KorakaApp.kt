@@ -81,6 +81,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -555,7 +556,8 @@ fun KorakaApp(
                                 viewModel.removeFriend(uid)
                                 showToast(strings.friendsRemove)
                             },
-                            onCopyIdFeedback = ::showToast
+                            onCopyIdFeedback = ::showToast,
+                            onRetryKorakaId = viewModel::retryEnsureKorakaId
                         )
 
                         MusicTab.LIBRARY -> MusicLibraryScreen(
@@ -1068,15 +1070,12 @@ private fun DraggablePillNavBar(
     var isDragging by remember { mutableStateOf(false) }
     var dragIndexFloat by remember { mutableFloatStateOf(selectedIdx.toFloat()) }
 
-    val animatedIndex by animateFloatAsState(
-        targetValue = if (isDragging) dragIndexFloat else selectedIdx.toFloat(),
-        animationSpec = if (isDragging) {
-            spring(dampingRatio = 1f, stiffness = 1400f)
-        } else {
-            spring(dampingRatio = 0.78f, stiffness = 380f)
-        },
+    val settledIndex by animateFloatAsState(
+        targetValue = selectedIdx.toFloat(),
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 420f),
         label = "pill_thumb_index"
     )
+    val visualIndex = if (isDragging) dragIndexFloat else settledIndex
 
     val containerBg = when {
         isLiquidGlass && isDark -> cs.surfaceVariant.copy(alpha = 0.84f)
@@ -1089,6 +1088,10 @@ private fun DraggablePillNavBar(
         cs.outlineVariant
     }
 
+    val currentActiveTab by rememberUpdatedState(activeTab)
+    val currentHapticsEnabled by rememberUpdatedState(hapticsEnabled)
+    val currentOnTabSelect by rememberUpdatedState(onTabSelect)
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -1100,14 +1103,15 @@ private fun DraggablePillNavBar(
     ) {
         val totalWidthPx = with(density) { maxWidth.toPx() }
         val tabWidthDp = maxWidth / tabs.size
-        val tabWidthPx = totalWidthPx / tabs.size
+        val tabWidthPx = (totalWidthPx / tabs.size).coerceAtLeast(1f)
+        val currentTabWidthPx by rememberUpdatedState(tabWidthPx)
 
         // Draggable active pill thumb sliding smoothly beneath the tab icons
         if (!isDetailOpen) {
             Box(
                 modifier = Modifier
                     .offset {
-                        IntOffset(x = (animatedIndex * tabWidthPx).roundToInt(), y = 0)
+                        IntOffset(x = (visualIndex * tabWidthPx).roundToInt(), y = 0)
                     }
                     .width(tabWidthDp)
                     .fillMaxHeight()
@@ -1118,51 +1122,59 @@ private fun DraggablePillNavBar(
                     )
                     .border(
                         0.75.dp,
-                        cs.primary.copy(alpha = if (isDragging) 0.55f else 0.28f),
+                        cs.primary.copy(alpha = if (isDragging) 0.58f else 0.28f),
                         RoundedCornerShape(27.dp)
                     )
             )
         }
 
-        // Interactive Row supporting BOTH tap & smooth left/right drag across tabs
+        // Interactive Row supporting BOTH tap & uninterrupted smooth left/right drag across tabs
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(tabs.size, tabWidthPx, activeTab) {
-                    var lastHapticTab = tabs.indexOf(activeTab)
-                    detectHorizontalDragGestures(
-                        onDragStart = { startOffset ->
-                            isDragging = true
-                            val idx = (startOffset.x / tabWidthPx - 0.5f).coerceIn(0f, (tabs.size - 1).toFloat())
-                            dragIndexFloat = idx
-                            lastHapticTab = idx.roundToInt()
-                        },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            val clamped = (change.position.x / tabWidthPx - 0.5f).coerceIn(0f, (tabs.size - 1).toFloat())
-                            dragIndexFloat = clamped
-                            val snapped = clamped.roundToInt().coerceIn(0, tabs.lastIndex)
-                            if (snapped != lastHapticTab) {
-                                lastHapticTab = snapped
-                                if (hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                .pointerInput(tabs.size) {
+                    try {
+                        var lastHapticTab = tabs.indexOf(currentActiveTab).coerceAtLeast(0)
+                        detectHorizontalDragGestures(
+                            onDragStart = { startOffset ->
+                                val widthPx = currentTabWidthPx.coerceAtLeast(1f)
+                                val idx = (startOffset.x / widthPx - 0.5f)
+                                    .coerceIn(0f, (tabs.size - 1).toFloat())
+                                dragIndexFloat = idx
+                                lastHapticTab = idx.roundToInt().coerceIn(0, tabs.lastIndex)
+                                isDragging = true
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                val widthPx = currentTabWidthPx.coerceAtLeast(1f)
+                                val clamped = (change.position.x / widthPx - 0.5f)
+                                    .coerceIn(0f, (tabs.size - 1).toFloat())
+                                dragIndexFloat = clamped
+                                val snapped = clamped.roundToInt().coerceIn(0, tabs.lastIndex)
+                                if (snapped != lastHapticTab) {
+                                    lastHapticTab = snapped
+                                    if (currentHapticsEnabled) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    currentOnTabSelect(tabs[snapped])
                                 }
-                                onTabSelect(tabs[snapped])
+                            },
+                            onDragEnd = {
+                                val snapped = dragIndexFloat.roundToInt().coerceIn(0, tabs.lastIndex)
+                                isDragging = false
+                                currentOnTabSelect(tabs[snapped])
+                            },
+                            onDragCancel = {
+                                isDragging = false
                             }
-                        },
-                        onDragEnd = {
-                            val snapped = dragIndexFloat.roundToInt().coerceIn(0, tabs.lastIndex)
-                            onTabSelect(tabs[snapped])
-                            isDragging = false
-                        },
-                        onDragCancel = {
-                            isDragging = false
-                        }
-                    )
+                        )
+                    } finally {
+                        isDragging = false
+                    }
                 },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val highlightedIdx = if (isDragging) dragIndexFloat.roundToInt() else selectedIdx
+            val highlightedIdx = if (isDragging) dragIndexFloat.roundToInt().coerceIn(0, tabs.lastIndex) else selectedIdx
             tabs.forEachIndexed { index, tab ->
                 val selected = !isDetailOpen && index == highlightedIdx
                 val tabLabel = tabLabelFor(tab, strings)

@@ -417,6 +417,42 @@ class MusicRepository(
     ): List<String> = lyricsTranslator.translateLines(cacheKey, lines, targetLangLabel)
 
     suspend fun resolvePlayableTrack(track: MusicTrack): MusicTrack {
+        if (track.isFullTrack && !track.previewUrl.isNullOrBlank()) return track
+
+        // Try upgrading non-full catalog tracks (e.g. Deezer 30s preview) to a legal full-length Audius stream when exact match exists
+        if (!track.isFullTrack && track.sourceLabel != "File HP") {
+            val cleanTitle = cleanSongTitle(track.title)
+            val cleanArtist = cleanArtistName(track.artist)
+            val rawLower = track.title.lowercase()
+            val audiusUpgrade = runCatching {
+                audiusApi.searchTracks(query = "$cleanTitle $cleanArtist", limit = 8).data
+                    .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 45 }
+                    .firstOrNull { candidate ->
+                        val ct = candidate.title.orEmpty().lowercase()
+                        val ca = (candidate.user?.name ?: candidate.user?.handle).orEmpty().lowercase()
+                        val qt = cleanTitle.lowercase()
+                        val qa = cleanArtist.lowercase()
+                        val titleMatch = qt.length >= 2 && (ct == qt || ct.contains(qt))
+                        val artistMatch = qa.length >= 2 && (ca == qa || ca.contains(qa) || ct.contains(qa))
+                        val unwantedRemix = listOf("slowed", "sped up", "nightcore", "karaoke", "cover", "8d", "bass boosted")
+                            .any { tag -> ct.contains(tag) && !rawLower.contains(tag) }
+                        titleMatch && artistMatch && !unwantedRemix
+                    }
+            }.getOrNull()
+
+            if (audiusUpgrade != null) {
+                val upgraded = audiusUpgrade.toDomain()
+                return track.copy(
+                    previewUrl = upgraded.previewUrl,
+                    durationMs = if (track.durationMs > 45_000L) track.durationMs else upgraded.durationMs,
+                    artworkUrl = track.artworkUrl.ifBlank { upgraded.artworkUrl },
+                    ytMusicSearchUrl = track.ytMusicSearchUrl.ifBlank { buildYtMusicSearchUrl(track.title, track.artist) },
+                    sourceLabel = "Audius",
+                    isFullTrack = true
+                )
+            }
+        }
+
         if (!track.previewUrl.isNullOrBlank()) return track
 
         val deezerMatch = runCatching {

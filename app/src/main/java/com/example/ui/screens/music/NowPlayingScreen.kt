@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,6 +68,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -170,6 +173,7 @@ fun NowPlayingScreen(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
+    var showVideoUnavailableSheet by remember { mutableStateOf(false) }
 
     // Automatically switch to the official visible YouTube player for non-full catalog tracks so user hears full song
     LaunchedEffect(track.id, track.youtubeVideoId, inAppYoutubePlayer) {
@@ -319,6 +323,46 @@ fun NowPlayingScreen(
                 if (targetUrl.isNotBlank()) {
                     runCatching {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                    }
+                }
+            }
+
+            if (!isFullYtPlaying && !track.isFullTrack && track.sourceLabel != "File HP") {
+                Surface(
+                    color = KorakaCoral.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(0.75.dp, KorakaCoral.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .padding(bottom = 4.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable {
+                            if (canShowYtVideo) {
+                                showLyrics = false
+                                showVideoPlayer = true
+                            } else {
+                                showVideoUnavailableSheet = true
+                            }
+                        }
+                        .testTag("player_full_version_chip")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SmartDisplay,
+                            contentDescription = null,
+                            tint = KorakaCoral,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (canShowYtVideo) "Putar Video Full" else "Preview 30d • Buka Versi Full",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
@@ -632,9 +676,11 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Bottom Actions Row (sleek KorakaLyricsIcon + Studio + Video + Timer + Queue)
+            // Bottom Actions Row (scrollable on narrow screens so pills never crowd or clip)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -670,14 +716,18 @@ fun NowPlayingScreen(
                     active = false,
                     onClick = { onOpenStudio(track, lyrics?.syncedLines?.firstOrNull()?.text) }
                 )
-                if (canShowYtVideo) {
+                if (track.sourceLabel != "File HP") {
                     ActionPill(
                         icon = Icons.Rounded.SmartDisplay,
                         label = strings.actionVideo,
-                        active = showVideoPlayer && !showLyrics,
+                        active = canShowYtVideo && showVideoPlayer && !showLyrics,
                         onClick = {
-                            showLyrics = false
-                            showVideoPlayer = !showVideoPlayer
+                            if (canShowYtVideo) {
+                                showLyrics = false
+                                showVideoPlayer = !showVideoPlayer
+                            } else {
+                                showVideoUnavailableSheet = true
+                            }
                         }
                     )
                 }
@@ -734,6 +784,24 @@ fun NowPlayingScreen(
                 showTimerSheet = false
             },
             onDismiss = { showTimerSheet = false }
+        )
+    }
+
+    if (showVideoUnavailableSheet) {
+        VideoUnavailableSheet(
+            track = track,
+            onOpenYtMusic = {
+                showVideoUnavailableSheet = false
+                val url = if (!track.youtubeVideoId.isNullOrBlank()) {
+                    "https://music.youtube.com/watch?v=${track.youtubeVideoId}"
+                } else track.ytMusicSearchUrl
+                if (url.isNotBlank()) {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                }
+            },
+            onDismiss = { showVideoUnavailableSheet = false }
         )
     }
 }
@@ -1442,6 +1510,77 @@ private fun SleepTimerSheet(
                     )
                     if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = KorakaCyan)
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VideoUnavailableSheet(
+    track: MusicTrack,
+    onOpenYtMusic: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = KorakaCardSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SmartDisplay,
+                    contentDescription = null,
+                    tint = KorakaCoral,
+                    modifier = Modifier.size(26.dp)
+                )
+                Text(
+                    text = "Video & Audio Penuh",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = KorakaTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                text = "Lagu \"${track.title}\" dari katalog Deezer hanya menyediakan preview 30 detik karena secret YOUTUBE_API_KEY belum aktif pada build APK ini dan versi penuhnya tidak ditemukan di Audius.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = KorakaTextSecondary
+            )
+            Text(
+                text = "Untuk memutar video penuh langsung di dalam Koraka, tambahkan secret YOUTUBE_API_KEY di GitHub Secrets lalu build ulang APK.",
+                style = MaterialTheme.typography.bodySmall,
+                color = KorakaTextMuted
+            )
+            Button(
+                onClick = onOpenYtMusic,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = KorakaCoral, contentColor = Color.White),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Putar Full di YouTube Music", fontWeight = FontWeight.SemiBold)
+            }
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(0.85.dp, Color.White.copy(alpha = 0.24f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text("Tutup", color = KorakaTextPrimary)
             }
         }
     }

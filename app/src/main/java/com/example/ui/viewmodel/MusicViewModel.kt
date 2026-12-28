@@ -105,6 +105,8 @@ data class AccountUiState(
     val korakaId: String = "",
     val korakaNumber: Int = 0,
     val isOwner: Boolean = false,
+    val isKorakaIdLoading: Boolean = false,
+    val korakaIdError: String? = null,
     val isAuthLoading: Boolean = false,
     val isSyncing: Boolean = false,
     val lastSyncLabel: String = "",
@@ -642,16 +644,40 @@ class MusicViewModel(
         friendsJob?.cancel()
         appConfigJob?.cancel()
 
+        _accountState.update { it.copy(isKorakaIdLoading = true, korakaIdError = null) }
         viewModelScope.launch {
-            socialChatRepository.ensureCurrentUserProfile().onSuccess { profile ->
-                _accountState.update {
-                    it.copy(
-                        korakaId = profile.korakaId,
-                        korakaNumber = profile.korakaNumber,
-                        isOwner = profile.isOwner
-                    )
+            socialChatRepository.ensureCurrentUserProfile()
+                .onSuccess { profile ->
+                    _accountState.update {
+                        it.copy(
+                            korakaId = profile.korakaId,
+                            korakaNumber = profile.korakaNumber,
+                            isOwner = profile.isOwner,
+                            isKorakaIdLoading = false,
+                            korakaIdError = null
+                        )
+                    }
                 }
-            }
+                .onFailure { err ->
+                    val raw = err.message.orEmpty()
+                    val friendly = when {
+                        raw.contains("NOT_FOUND", ignoreCase = true) ||
+                            raw.contains("database", ignoreCase = true) ->
+                            "Firestore (default) belum diaktifkan di Firebase Console."
+                        raw.contains("PERMISSION_DENIED", ignoreCase = true) ->
+                            "Akses Firestore ditolak. Periksa Firestore Rules di Firebase Console."
+                        raw.contains("UNAVAILABLE", ignoreCase = true) ||
+                            raw.contains("network", ignoreCase = true) ->
+                            "Koneksi gagal. Ketuk muat ulang untuk mengambil Koraka ID."
+                        else -> "Koraka ID belum termuat. Ketuk muat ulang."
+                    }
+                    _accountState.update {
+                        it.copy(
+                            isKorakaIdLoading = false,
+                            korakaIdError = friendly
+                        )
+                    }
+                }
             socialChatRepository.markIncomingChatsDelivered(uid)
         }
 
@@ -662,7 +688,9 @@ class MusicViewModel(
                         it.copy(
                             korakaId = profile.korakaId,
                             korakaNumber = profile.korakaNumber,
-                            isOwner = profile.isOwner
+                            isOwner = profile.isOwner,
+                            isKorakaIdLoading = false,
+                            korakaIdError = null
                         )
                     }
                 }
@@ -794,6 +822,11 @@ class MusicViewModel(
                 AccountUiState(user = null)
             }
         }
+    }
+
+    fun retryEnsureKorakaId() {
+        val uid = safeCurrentUser()?.uid ?: return
+        startSocialObservers(uid)
     }
 
     fun setPresenceOnline(online: Boolean) {

@@ -67,7 +67,7 @@ import com.example.data.model.MusicArtist
 import com.example.data.model.MusicPlaylist
 import com.example.data.model.MusicTrack
 import com.example.data.model.PlayerState
-import com.example.ui.components.KorakaHeaderBannerCard
+import com.example.ui.components.KorakaFullBleedHeroHeader
 import com.example.ui.components.TrackRowItem
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalKorakaStrings
@@ -124,35 +124,34 @@ fun MusicLibraryScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(cs.background)
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 176.dp, top = 12.dp),
+            .background(cs.background),
+        contentPadding = PaddingValues(bottom = 176.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Editorial Artwork Banner Header
+        // Full-bleed edge-to-edge Hero Header with sleek circular Create Playlist button
         item {
-            KorakaHeaderBannerCard(
+            KorakaFullBleedHeroHeader(
                 imageRes = R.drawable.img_header_library,
                 eyebrow = "KOLEKSI PRIBADI",
                 title = strings.libTitle,
                 subtitle = "${likedTracks.size} ${strings.songsUnit} · ${playlists.size} ${strings.libPlaylists.lowercase()} · ${followedArtists.size} ${strings.libArtists.lowercase()}",
-                height = 124.dp,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                height = 204.dp,
                 trailingContent = {
-                    OutlinedButton(
+                    IconButton(
                         onClick = { showCreatePlaylistDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color.Black.copy(alpha = 0.56f),
-                            contentColor = Color.White
-                        ),
-                        border = BorderStroke(0.85.dp, Color.White.copy(alpha = 0.42f)),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier.height(48.dp)
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.50f))
+                            .border(1.dp, Color.White.copy(alpha = 0.36f), CircleShape)
+                            .testTag("library_new_playlist_btn")
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFF9AC5AC), modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(strings.libNewPlaylist, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = strings.libNewPlaylist,
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
                 }
             )

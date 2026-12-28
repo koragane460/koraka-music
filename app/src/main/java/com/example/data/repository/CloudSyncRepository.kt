@@ -7,6 +7,7 @@ import com.example.data.model.MusicPlaylist
 import com.example.data.model.MusicTrack
 import com.example.data.remote.OperationType
 import com.example.data.remote.handleFirestoreError
+import com.example.data.remote.korakaFirestoreInstance
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -24,15 +25,9 @@ data class SyncSnapshot(
 
 class CloudSyncRepository(context: Context) {
     private val appContext = context.applicationContext
-    private val databaseId = appContext.getString(R.string.firestore_database_id)
 
     private val firestore: FirebaseFirestore
-        get() {
-            check(com.google.firebase.FirebaseApp.getApps(appContext).isNotEmpty()) {
-                "Firebase is not configured in this build."
-            }
-            return FirebaseFirestore.getInstance(databaseId)
-        }
+        get() = korakaFirestoreInstance(appContext)
 
     private fun requireUserId(): String {
         val uid = if (com.google.firebase.FirebaseApp.getApps(appContext).isNotEmpty()) {

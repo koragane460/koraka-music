@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -155,6 +156,141 @@ fun KorakaHeaderBannerCard(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(14.dp),
+                content = trailingContent
+            )
+        }
+    }
+}
+
+/**
+ * Edge-to-edge hero header whose photo bleeds behind the status bar with zero border,
+ * zero rounded box, and a smooth bottom gradient melting directly into the screen background.
+ */
+@Composable
+fun KorakaFullBleedHeroHeader(
+    @DrawableRes imageRes: Int,
+    eyebrow: String,
+    title: String,
+    subtitle: String? = null,
+    height: Dp = 216.dp,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    topOverlay: (@Composable BoxScope.() -> Unit)? = null,
+    trailingContent: (@Composable BoxScope.() -> Unit)? = null
+) {
+    val cs = MaterialTheme.colorScheme
+    val bg = cs.background
+    val previewPainter = if (LocalInspectionMode.current) painterResource(imageRes) else null
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(bg)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        AsyncImage(
+            model = imageRes,
+            contentDescription = title,
+            placeholder = previewPainter,
+            error = previewPainter,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        // Subtle top scrim so status bar & optional overlaid top controls stay crisp
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.62f),
+                        0.32f to Color.Black.copy(alpha = 0.20f),
+                        0.56f to Color.Transparent
+                    )
+                )
+        )
+        // Subtle left-to-right readability veil
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0f to Color.Black.copy(alpha = 0.56f),
+                        0.55f to Color.Black.copy(alpha = 0.22f),
+                        1f to Color.Black.copy(alpha = 0.14f)
+                    )
+                )
+        )
+        // Smooth seamless bottom gradient melting into theme background (dark & light)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.48f to bg.copy(alpha = 0.20f),
+                        0.76f to bg.copy(alpha = 0.72f),
+                        0.92f to bg.copy(alpha = 0.94f),
+                        1f to bg
+                    )
+                )
+        )
+
+        if (topOverlay != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                content = topOverlay
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth(if (trailingContent != null) 0.76f else 1f)
+                .padding(start = 18.dp, end = 18.dp, bottom = 14.dp)
+        ) {
+            Text(
+                text = eyebrow.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMono,
+                    letterSpacing = 2.sp,
+                    fontSize = 10.sp
+                ),
+                color = Color(0xFFA7D9BE),
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontFamily = SoraFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.86f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (trailingContent != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 14.dp),
                 content = trailingContent
             )
         }

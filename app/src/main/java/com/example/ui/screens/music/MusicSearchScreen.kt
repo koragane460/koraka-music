@@ -58,7 +58,7 @@ import com.example.data.model.UiState
 import com.example.ui.components.ArtistCircleCard
 import com.example.ui.components.ErrorStateBanner
 import com.example.ui.components.KorakaEditorialGenreCard
-import com.example.ui.components.KorakaHeaderBannerCard
+import com.example.ui.components.KorakaFullBleedHeroHeader
 import com.example.ui.components.TrackRowItem
 import com.example.ui.theme.LocalKorakaStrings
 
@@ -118,26 +118,30 @@ fun MusicSearchScreen(
         modifier = modifier
             .fillMaxSize()
             .background(cs.background)
-            .statusBarsPadding()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            if (query.isBlank()) {
-                KorakaHeaderBannerCard(
-                    imageRes = R.drawable.img_header_search,
-                    eyebrow = "KORAKA DISCOVER",
-                    title = strings.navSearch,
-                    subtitle = strings.searchExploreGenreSub,
-                    height = 112.dp
-                )
-            } else {
+        if (query.isBlank()) {
+            KorakaFullBleedHeroHeader(
+                imageRes = R.drawable.img_header_search,
+                eyebrow = "KORAKA DISCOVER",
+                title = strings.navSearch,
+                subtitle = strings.searchExploreGenreSub,
+                height = 196.dp
+            )
+        }
+        Column(
+            modifier = Modifier
+                .then(if (query.isNotBlank()) Modifier.statusBarsPadding() else Modifier)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            if (query.isNotBlank()) {
                 Text(
                     text = strings.navSearch,
                     style = MaterialTheme.typography.headlineMedium,
                     color = cs.onBackground,
                     fontWeight = FontWeight.Bold
                 )
+                Spacer(modifier = Modifier.height(10.dp))
             }
-            Spacer(modifier = Modifier.height(10.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,

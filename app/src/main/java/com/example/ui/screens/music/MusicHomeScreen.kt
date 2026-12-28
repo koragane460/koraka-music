@@ -61,7 +61,7 @@ import com.example.data.model.PlayerState
 import com.example.ui.components.ArtistCircleCard
 import com.example.ui.components.ErrorStateBanner
 import com.example.ui.components.KorakaEditorialGenreCard
-import com.example.ui.components.KorakaHeaderBannerCard
+import com.example.ui.components.KorakaFullBleedHeroHeader
 import com.example.ui.components.KorakaLogoMark
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TrackRowItem
@@ -164,94 +164,106 @@ fun MusicHomeScreen(
         state = listState,
         modifier = modifier
             .fillMaxSize()
-            .background(cs.background)
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 176.dp, top = 8.dp),
+            .background(cs.background),
+        contentPadding = PaddingValues(bottom = 176.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Clean Masthead
+        // Full-bleed edge-to-edge Hero Header with overlaid masthead controls
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    KorakaLogoMark(size = 28.dp, animated = false)
-                    Column {
-                        if (showGreeting) {
-                            val namePart = userDisplayName?.trim()?.substringBefore(" ")?.takeIf { it.isNotBlank() }
-                            Text(
-                                text = if (namePart != null) "$greeting, $namePart" else greeting,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = cs.onBackground,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else {
-                            Text(
-                                text = "KORAKA",
-                                style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 2.sp),
-                                color = cs.onBackground,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Text(
-                            text = regionLabel.uppercase(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMono,
-                                letterSpacing = 1.4.sp
-                            ),
-                            color = cs.onSurfaceVariant
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onOpenSearch, modifier = Modifier.testTag("home_search_btn")) {
-                        Icon(Icons.Rounded.Search, contentDescription = strings.navSearch, tint = cs.onBackground)
-                    }
-                    IconButton(onClick = onRefresh, modifier = Modifier.testTag("home_refresh_btn")) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = strings.actionRefresh, tint = cs.onSurfaceVariant)
-                    }
-                    if (showHomeAvatar && !userPhotoUrl.isNullOrBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clickable(onClick = onOpenAccount),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AsyncImage(
-                                model = userPhotoUrl,
-                                contentDescription = strings.settingsAccount,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .border(0.8.dp, cs.outlineVariant, CircleShape)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Top Editorial Artwork Banner
-        item {
-            KorakaHeaderBannerCard(
+            KorakaFullBleedHeroHeader(
                 imageRes = R.drawable.img_header_home,
                 eyebrow = "KORAKA · ${regionLabel.uppercase()}",
                 title = strings.homePopular,
                 subtitle = strings.homeFullAudioSub,
-                height = 124.dp,
-                modifier = Modifier.padding(horizontal = 16.dp),
-                onClick = onOpenAiCurator
+                height = 248.dp,
+                onClick = onOpenAiCurator,
+                topOverlay = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            KorakaLogoMark(size = 28.dp, animated = false)
+                            Column {
+                                if (showGreeting) {
+                                    val namePart = userDisplayName?.trim()?.substringBefore(" ")?.takeIf { it.isNotBlank() }
+                                    Text(
+                                        text = if (namePart != null) "$greeting, $namePart" else greeting,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else {
+                                    Text(
+                                        text = "KORAKA",
+                                        style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 2.sp),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = regionLabel.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMono,
+                                        letterSpacing = 1.4.sp
+                                    ),
+                                    color = Color.White.copy(alpha = 0.78f)
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            IconButton(
+                                onClick = onOpenSearch,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.36f))
+                                    .testTag("home_search_btn")
+                            ) {
+                                Icon(Icons.Rounded.Search, contentDescription = strings.navSearch, tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
+                            IconButton(
+                                onClick = onRefresh,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.36f))
+                                    .testTag("home_refresh_btn")
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = strings.actionRefresh, tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(22.dp))
+                            }
+                            if (showHomeAvatar && !userPhotoUrl.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onOpenAccount),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AsyncImage(
+                                        model = userPhotoUrl,
+                                        contentDescription = strings.settingsAccount,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .border(1.2.dp, Color.White.copy(alpha = 0.65f), CircleShape)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             )
         }
 
