@@ -46,6 +46,7 @@ import com.example.data.repository.SocialChatRepository
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.signInWithGoogleInteractive
 import com.example.ui.auth.signOutGoogle
+import com.example.ui.components.KorakaYouTubeBridge
 import com.example.ui.island.DynamicIslandStyleConfig
 import com.example.ui.island.KorakaPlaybackBridge
 import com.example.ui.notifications.KorakaNotificationHelper
@@ -332,6 +333,22 @@ class MusicViewModel(
         KorakaPlaybackBridge.onNext = { skipNext() }
         KorakaPlaybackBridge.onPrevious = { skipPrevious() }
         KorakaPlaybackBridge.onStopTotal = { stopPlaybackTotal() }
+
+        KorakaYouTubeBridge.onProgress = { posMs, durMs, isPlaying, isBuffering ->
+            if (isYouTubeActive) {
+                onYouTubeProgress(posMs, durMs, isPlaying, isBuffering)
+            }
+        }
+        KorakaYouTubeBridge.onEnded = {
+            if (isYouTubeActive) {
+                onYouTubeEnded()
+            }
+        }
+        KorakaYouTubeBridge.onAllCandidatesFailed = {
+            if (isYouTubeActive) {
+                fallbackToAudioPreview(autoPlay = true)
+            }
+        }
     }
 
     private fun resolveActiveLyricLine(state: PlayerState): String {
@@ -688,23 +705,29 @@ class MusicViewModel(
         }
     }
 
-    fun onYouTubeProgress(positionMs: Long, durationMs: Long, isPlaying: Boolean) {
+    fun onYouTubeProgress(positionMs: Long, durationMs: Long, isPlaying: Boolean, isBuffering: Boolean = false) {
         if (!isYouTubeActive) return
         _playerState.update { current ->
-            val effectiveDur = if (durationMs > 0L) durationMs else current.fullDurationMs
+            val effectiveDur = if (durationMs > 0L) durationMs else current.durationMs
+            // Strictly gate lyric advancement until actual playback starts (position > 0 or playing)
+            val safeLyricPos = if (isPlaying && positionMs > 0L) {
+                (positionMs + current.lyricOffsetMs).coerceIn(0L, effectiveDur.coerceAtLeast(1L))
+            } else {
+                if (positionMs == 0L) 0L else current.lyricPositionMs
+            }
             current.copy(
                 positionMs = positionMs,
                 durationMs = effectiveDur,
-                fullDurationMs = maxOf(effectiveDur, current.fullDurationMs),
-                lyricPositionMs = (positionMs + current.lyricOffsetMs).coerceIn(0L, effectiveDur.coerceAtLeast(1L)),
+                fullDurationMs = if (effectiveDur > 35_000L) maxOf(effectiveDur, current.fullDurationMs) else current.fullDurationMs,
+                lyricPositionMs = safeLyricPos,
                 isPlaying = isPlaying,
-                isBuffering = false,
+                isBuffering = isBuffering,
                 hasPlaybackError = false,
                 errorMessage = null
             )
         }
         val stateNow = _playerState.value
-        val tickKey = "${stateNow.currentTrack?.id}|${positionMs / 400}|$isPlaying|false|false"
+        val tickKey = "${stateNow.currentTrack?.id}|${positionMs / 350}|$isPlaying|$isBuffering|false"
         if (tickKey != lastBridgeTickKey) {
             lastBridgeTickKey = tickKey
             syncBridgeFromState(stateNow)
@@ -1772,12 +1795,13 @@ class MusicViewModel(
             )
         }
         syncBridgeFromState()
-        val wantYtFull = !track.isFullTrack &&
+        val isDirectYtTrack = !track.youtubeVideoId.isNullOrBlank() && track.previewUrl.isNullOrBlank()
+        val wantYtFull = (isDirectYtTrack || (!track.isFullTrack && repository.isYouTubeApiConfigured())) &&
             audioSettings.value.inAppYoutubePlayer &&
-            repository.isYouTubeApiConfigured() &&
             !com.example.ui.components.KorakaWebViewHealth.rendererCrashed
         if (!wantYtFull) {
             isYouTubeActive = false
+            KorakaYouTubeBridge.stop()
         }
         viewModelScope.launch {
             val resolved = repository.resolvePlayableTrack(track)
@@ -1785,13 +1809,13 @@ class MusicViewModel(
             val fullDur = resolved.durationMs.takeIf { it > 35_000L } ?: estimatedFull
 
             if (wantYtFull) {
-                // Prioritize resolving official YouTube full-duration embed candidates (Topic/Audio/Lyric first)
                 val ytCandidates = repository.resolveYouTubeVideoCandidates(resolved)
                 val ytId = ytCandidates.firstOrNull()
                 if (!ytId.isNullOrBlank()) {
                     val fullYtTrack = resolved.copy(
                         youtubeVideoId = ytId,
-                        youtubeFallbackIds = ytCandidates.drop(1)
+                        youtubeFallbackIds = ytCandidates.drop(1),
+                        isFullTrack = true
                     )
                     val updatedQueue = safeQueue.toMutableList().apply {
                         if (idx in indices) this[idx] = fullYtTrack
@@ -1800,17 +1824,23 @@ class MusicViewModel(
                     loadedExoTrackId = null
                     exoPlayer.playWhenReady = false
                     exoPlayer.pause()
+                    // Keep isPlaying=false & isBuffering=true until YouTube iframe actually begins playing!
                     _playerState.update {
                         it.copy(
                             currentTrack = fullYtTrack,
                             queue = updatedQueue,
                             fullDurationMs = fullDur,
-                            durationMs = fullDur,
-                            isBuffering = false,
-                            isPlaying = true,
+                            durationMs = 0L,
+                            positionMs = 0L,
+                            lyricPositionMs = 0L,
+                            isBuffering = true,
+                            isPlaying = false,
+                            hasPlaybackError = false,
                             errorMessage = null
                         )
                     }
+                    KorakaYouTubeBridge.loadTrack(ytId, ytCandidates.drop(1), autoPlay = true)
+                    syncBridgeFromState()
                     repository.recordPlay(fullYtTrack)
                     fetchLyricsForTrack(fullYtTrack)
                     return@launch
@@ -1818,6 +1848,7 @@ class MusicViewModel(
             }
 
             isYouTubeActive = false
+            KorakaYouTubeBridge.stop()
             if (streamUrl.isNullOrBlank()) {
                 _playerState.update {
                     it.copy(
@@ -2020,7 +2051,10 @@ class MusicViewModel(
             retryCurrentTrack()
             return
         }
-        if (isYouTubeActive) return
+        if (isYouTubeActive) {
+            KorakaYouTubeBridge.togglePlayPause()
+            return
+        }
         val current = state.currentTrack
         if (current != null && (loadedExoTrackId != current.id || exoPlayer.mediaItemCount == 0)) {
             fallbackToAudioPreview(autoPlay = true)
@@ -2030,6 +2064,44 @@ class MusicViewModel(
             exoPlayer.pause()
         } else {
             exoPlayer.play()
+        }
+    }
+
+    fun tryNextYouTubeCandidate() {
+        if (!isYouTubeActive) return
+        val switched = KorakaYouTubeBridge.tryNextCandidate()
+        if (!switched) {
+            fallbackToAudioPreview(autoPlay = true)
+        }
+    }
+
+    fun switchPlaybackProvider(provider: String) {
+        val state = _playerState.value
+        val current = state.currentTrack ?: return
+        when (provider) {
+            "youtube" -> {
+                viewModelScope.launch {
+                    _playerState.update { it.copy(isBuffering = true, errorMessage = null, hasPlaybackError = false) }
+                    val cands = repository.resolveYouTubeVideoCandidates(current)
+                    val vid = cands.firstOrNull()
+                    if (!vid.isNullOrBlank()) {
+                        isYouTubeActive = true
+                        exoPlayer.playWhenReady = false
+                        exoPlayer.pause()
+                        val updated = current.copy(youtubeVideoId = vid, youtubeFallbackIds = cands.drop(1), isFullTrack = true)
+                        _playerState.update { it.copy(currentTrack = updated, positionMs = 0L, lyricPositionMs = 0L, isPlaying = false, isBuffering = true) }
+                        KorakaYouTubeBridge.loadTrack(vid, cands.drop(1), autoPlay = true)
+                        syncBridgeFromState()
+                    } else {
+                        _playerState.update { it.copy(isBuffering = false, errorMessage = "Video YouTube tidak tersedia untuk lagu ini.") }
+                    }
+                }
+            }
+            "preview", "audius" -> {
+                isYouTubeActive = false
+                KorakaYouTubeBridge.stop()
+                fallbackToAudioPreview(autoPlay = true)
+            }
         }
     }
 
@@ -2047,7 +2119,9 @@ class MusicViewModel(
             )
         }
         syncBridgeFromState()
-        if (!isYouTubeActive && loadedExoTrackId == current.id && exoPlayer.mediaItemCount > 0) {
+        if (isYouTubeActive && !current.youtubeVideoId.isNullOrBlank()) {
+            KorakaYouTubeBridge.loadTrack(current.youtubeVideoId, current.youtubeFallbackIds, autoPlay = true)
+        } else if (!isYouTubeActive && loadedExoTrackId == current.id && exoPlayer.mediaItemCount > 0) {
             val resumePos = state.positionMs.coerceAtLeast(0L)
             runCatching {
                 exoPlayer.prepare()
@@ -2066,6 +2140,7 @@ class MusicViewModel(
         autoRetryJob?.cancel()
         sleepTimerJob?.cancel()
         isYouTubeActive = false
+        KorakaYouTubeBridge.stop()
         loadedExoTrackId = null
         runCatching {
             exoPlayer.playWhenReady = false
@@ -2105,7 +2180,11 @@ class MusicViewModel(
 
     fun seekTo(positionMs: Long) {
         val safe = positionMs.coerceAtLeast(0L)
-        exoPlayer.seekTo(safe)
+        if (isYouTubeActive) {
+            KorakaYouTubeBridge.seekTo(safe)
+        } else {
+            exoPlayer.seekTo(safe)
+        }
         _playerState.update { it.copy(positionMs = safe) }
     }
 
@@ -2122,7 +2201,7 @@ class MusicViewModel(
 
     fun skipPrevious() {
         val state = _playerState.value
-        if (exoPlayer.currentPosition > 3000L) {
+        if (state.positionMs > 3000L) {
             seekTo(0L)
             return
         }

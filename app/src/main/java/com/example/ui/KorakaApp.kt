@@ -116,6 +116,7 @@ import com.example.data.repository.CloudSyncRepository
 import com.example.data.repository.MusicRepository
 import com.example.data.repository.SocialChatRepository
 import com.example.ui.components.CompactMiniPlayerPill
+import com.example.ui.components.KorakaPersistentYouTubeHost
 import com.example.ui.components.KorakaSplashOverlay
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.UpdateAvailableDialog
@@ -911,6 +912,7 @@ fun KorakaApp(
                     onFallbackToAudio = { viewModel.fallbackToAudioPreview(autoPlay = true) },
                     onToggleTranslation = viewModel::setShowLyricTranslation,
                     onClose = {
+                        com.example.ui.components.KorakaYouTubeBridge.updateSlot(null, false)
                         showNowPlaying = false
                         openOnLyrics = false
                     },
@@ -930,11 +932,24 @@ fun KorakaApp(
                     onAdjustLyricOffset = viewModel::adjustLyricOffset,
                     onJumpLyricToChorus = viewModel::jumpLyricToChorus,
                     onResetLyricTiming = viewModel::resetLyricTiming,
-                    onOpenStudio = { tr, line -> openStudio(tr, line) },
+                    onOpenStudio = { tr, line ->
+                        com.example.ui.components.KorakaYouTubeBridge.updateSlot(null, false)
+                        openStudio(tr, line)
+                    },
                     onRetryPlayback = viewModel::retryCurrentTrack,
-                    onRemoveFromQueue = viewModel::removeFromQueue
+                    onRemoveFromQueue = viewModel::removeFromQueue,
+                    onSwitchProvider = viewModel::switchPlaybackProvider,
+                    onTryNextYtCandidate = viewModel::tryNextYouTubeCandidate
                 )
             }
+
+            // Single persistent YouTube IFrame host kept alive across NowPlaying, Poster, Lyrics, and Dynamic Island!
+            LaunchedEffect(showNowPlaying, showAiCurator, showStudio, genreDetailState.isOpen, showAddFriend, activeChatFriend) {
+                if (!showNowPlaying || showAiCurator || showStudio || genreDetailState.isOpen || showAddFriend || activeChatFriend != null) {
+                    com.example.ui.components.KorakaYouTubeBridge.updateSlot(null, false)
+                }
+            }
+            KorakaPersistentYouTubeHost(modifier = Modifier)
 
             // Interactive Genre Detail Modal
             AnimatedVisibility(
@@ -1099,8 +1114,8 @@ private fun DraggablePillNavBar(
     val visualIndex = if (isDragging) dragIndexFloat else settledIndex
 
     val containerBg = when {
-        isLiquidGlass && isDark -> cs.surfaceVariant.copy(alpha = 0.84f)
-        isLiquidGlass -> Color.White.copy(alpha = 0.88f)
+        isLiquidGlass && isDark -> cs.surfaceVariant.copy(alpha = 0.96f)
+        isLiquidGlass -> Color.White.copy(alpha = 0.96f)
         else -> cs.surfaceVariant
     }
     val containerBorder = if (isLiquidGlass) {

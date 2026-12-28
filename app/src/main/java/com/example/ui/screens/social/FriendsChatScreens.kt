@@ -337,22 +337,6 @@ fun FriendsHubScreen(
                         color = cs.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    IconButton(
-                        onClick = onOpenAddFriend,
-                        modifier = Modifier
-                            .size(54.dp)
-                            .clip(CircleShape)
-                            .background(cs.primary)
-                            .testTag("friends_empty_add_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PersonAdd,
-                            contentDescription = strings.friendsAddBtn,
-                            tint = cs.onPrimary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
                 }
             }
         } else {

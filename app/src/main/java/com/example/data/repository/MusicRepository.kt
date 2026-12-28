@@ -564,16 +564,26 @@ class MusicRepository(
             }
         }
 
-        if (!track.previewUrl.isNullOrBlank()) return track
+        if (!track.previewUrl.isNullOrBlank() && !track.artworkUrl.contains("ytimg.com", ignoreCase = true) && track.artworkUrl.isNotBlank()) {
+            return track
+        }
 
+        val cleanTitle = cleanSongTitle(track.title)
+        val cleanArtist = cleanArtistName(track.artist)
         val deezerMatch = runCatching {
-            deezerApi.searchTracks(query = "${track.title} ${track.artist}", limit = 5)
-                .data.firstOrNull { !it.preview.isNullOrBlank() }
+            deezerApi.searchTracks(query = "$cleanTitle $cleanArtist", limit = 5)
+                .data.firstOrNull { !it.album?.coverXl.isNullOrBlank() || !it.album?.coverBig.isNullOrBlank() || !it.preview.isNullOrBlank() }
         }.getOrNull()
 
         if (deezerMatch != null) {
+            val officialArt = deezerMatch.album?.coverXl
+                ?: deezerMatch.album?.coverBig
+                ?: deezerMatch.album?.coverMedium
             return track.copy(
-                previewUrl = deezerMatch.preview,
+                previewUrl = track.previewUrl ?: deezerMatch.preview,
+                artworkUrl = if (!officialArt.isNullOrBlank() && (track.artworkUrl.isBlank() || track.artworkUrl.contains("ytimg.com", ignoreCase = true))) {
+                    officialArt
+                } else track.artworkUrl,
                 album = track.album.ifBlank { deezerMatch.album?.title.orEmpty() },
                 durationMs = if (track.durationMs > 0L) track.durationMs else (deezerMatch.duration * 1000L),
                 ytMusicSearchUrl = track.ytMusicSearchUrl.ifBlank { buildYtMusicSearchUrl(track.title, track.artist) }

@@ -6,6 +6,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +61,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,6 +81,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,6 +96,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -107,8 +115,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.ui.input.pointer.pointerInput
 import com.example.ui.components.KorakaLyricsIcon
 import com.example.ui.components.KorakaWebViewHealth
+import com.example.ui.components.KorakaYouTubeBridge
 import com.example.ui.components.QualityBadge
-import com.example.ui.components.YouTubeEmbedPlayer
 import com.example.ui.components.formatDurationMs
 import com.example.ui.theme.LocalKorakaStrings
 import com.example.ui.theme.KorakaCardSurface
@@ -163,41 +171,46 @@ fun NowPlayingScreen(
     onResetLyricTiming: () -> Unit,
     onOpenStudio: (MusicTrack, String?) -> Unit = { _, _ -> },
     onRetryPlayback: () -> Unit = onPlayPause,
-    onRemoveFromQueue: (Int) -> Unit = {}
+    onRemoveFromQueue: (Int) -> Unit = {},
+    onSwitchProvider: (String) -> Unit = {},
+    onTryNextYtCandidate: () -> Unit = {}
 ) {
     BackHandler(onBack = onClose)
     val track = playerState.currentTrack ?: return
     val context = LocalContext.current
     val strings = LocalKorakaStrings.current
+    val ytState by KorakaYouTubeBridge.state.collectAsState()
+
+    val trackYtIds = remember(track.youtubeVideoId, track.youtubeFallbackIds) {
+        (listOfNotNull(track.youtubeVideoId) + track.youtubeFallbackIds).filter { it.isNotBlank() }
+    }
+    val isCurrentYtActive = ytState.activeVideoId.isNotBlank() &&
+        ytState.activeVideoId in trackYtIds &&
+        !ytState.hasFailedAll
 
     var showLyrics by remember(startOnLyrics) { mutableStateOf(startOnLyrics) }
-    val canShowYtVideo = inAppYoutubePlayer && !track.youtubeVideoId.isNullOrBlank()
+    val canShowYtVideo = inAppYoutubePlayer && !track.youtubeVideoId.isNullOrBlank() && !KorakaWebViewHealth.rendererCrashed
     var showVideoPlayer by remember(track.id) {
-        mutableStateOf(!track.isFullTrack && canShowYtVideo && !KorakaWebViewHealth.rendererCrashed)
+        mutableStateOf(canShowYtVideo && (isCurrentYtActive || !track.isFullTrack || track.previewUrl.isNullOrBlank()))
     }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
     var showVideoUnavailableSheet by remember { mutableStateOf(false) }
+    var showProviderSheet by remember { mutableStateOf(false) }
 
-    // Automatically switch to the official visible YouTube player for non-full catalog tracks so user hears full song
-    LaunchedEffect(track.id, track.youtubeVideoId, inAppYoutubePlayer) {
-        if (!track.isFullTrack && inAppYoutubePlayer && !track.youtubeVideoId.isNullOrBlank() && !KorakaWebViewHealth.rendererCrashed) {
-            showVideoPlayer = true
+    val isFullYtPlaying = isCurrentYtActive
+    val showYtStage = showVideoPlayer && !showLyrics && canShowYtVideo && !ytState.hasFailedAll
+
+    // Only manage the visual cutout slot — NEVER pause or stop the persistent YouTube stream!
+    DisposableEffect(showYtStage, track.id) {
+        if (!showYtStage) {
+            KorakaYouTubeBridge.updateSlot(null, false)
         }
-    }
-
-    LaunchedEffect(showVideoPlayer, canShowYtVideo) {
-        onYouTubePlaybackActive(showVideoPlayer && canShowYtVideo)
-    }
-
-    DisposableEffect(Unit) {
         onDispose {
-            onYouTubePlaybackActive(false)
+            KorakaYouTubeBridge.updateSlot(null, false)
         }
     }
-
-    val isFullYtPlaying = showVideoPlayer && canShowYtVideo
 
     val audioProgress = if (playerState.durationMs > 0L) {
         (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -264,26 +277,46 @@ fun NowPlayingScreen(
                         modifier = Modifier.size(28.dp)
                     )
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { showProviderSheet = true }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .testTag("player_provider_switcher")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = when {
+                                showLyrics -> strings.playerLyrics.uppercase()
+                                isFullYtPlaying -> "FULL • YOUTUBE"
+                                track.isFullTrack && playerState.durationMs > 35_000L -> "FULL • ${track.sourceLabel.uppercase()}"
+                                else -> strings.playerNowPlaying.uppercase()
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isFullYtPlaying) Color(0xFF34D399) else if (showLyrics) KorakaGold else KorakaCyan,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.SwapHoriz,
+                            contentDescription = "Ganti sumber audio",
+                            tint = Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                     Text(
                         text = when {
-                            isFullYtPlaying && showLyrics -> strings.playerVideoLyrics.uppercase()
-                            isFullYtPlaying -> "FULL • YOUTUBE"
-                            showLyrics -> strings.playerLyrics.uppercase()
-                            else -> strings.playerNowPlaying.uppercase()
+                            isFullYtPlaying && playerState.isBuffering -> "Memuat YouTube…"
+                            isFullYtPlaying -> "Durasi Penuh • Ganti sumber"
+                            track.isFullTrack && playerState.durationMs > 35_000L -> "${track.sourceLabel} • Durasi Penuh"
+                            playerState.durationMs in 1..35_000L -> "${track.sourceLabel} • Preview 30d"
+                            else -> "Ketuk untuk pilih sumber"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isFullYtPlaying) Color(0xFF34D399) else if (showLyrics) KorakaGold else KorakaCyan,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = when {
-                            isFullYtPlaying -> "Durasi Penuh • Kontrol di video"
-                            track.isFullTrack -> "${track.sourceLabel} • Durasi Penuh"
-                            else -> "${track.sourceLabel} • Preview 30d"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isFullYtPlaying || track.isFullTrack) Color(0xFF34D399) else KorakaTextSecondary
+                        color = if (isFullYtPlaying || (track.isFullTrack && playerState.durationMs > 35_000L)) Color(0xFF34D399) else KorakaTextSecondary
                     )
                 }
                 IconButton(
@@ -313,8 +346,17 @@ fun NowPlayingScreen(
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    ModePill("Poster", !showVideoPlayer) { showVideoPlayer = false }
-                    ModePill("Video YT", showVideoPlayer) { showVideoPlayer = true }
+                    ModePill("Poster", !showVideoPlayer) {
+                        // Hide visual cutout ONLY — YouTube audio keeps playing uninterrupted!
+                        showVideoPlayer = false
+                        KorakaYouTubeBridge.updateSlot(null, false)
+                    }
+                    ModePill("Video YT", showVideoPlayer) {
+                        showVideoPlayer = true
+                        if (!isCurrentYtActive) {
+                            onSwitchProvider("youtube")
+                        }
+                    }
                 }
             }
 
@@ -379,26 +421,104 @@ fun NowPlayingScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                if (isFullYtPlaying) {
-                    YouTubeEmbedPlayer(
-                        videoId = track.youtubeVideoId.orEmpty(),
-                        candidateVideoIds = track.youtubeFallbackIds,
-                        onProgressUpdate = onYouTubeProgress,
-                        onVideoEnded = onYouTubeEnded,
-                        onOpenExternal = openExternalYt,
-                        onPlayAudioFallback = {
-                            showVideoPlayer = false
-                            onYouTubePlaybackActive(false)
-                            onFallbackToAudio()
-                        },
-                        onRendererCrash = {
-                            onYouTubePlaybackActive(false)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (showLyrics) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val stageKey = when {
+                    showLyrics -> "lyrics"
+                    showYtStage -> "video"
+                    else -> "poster"
+                }
+                AnimatedContent(
+                    targetState = stageKey,
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(260)) togetherWith fadeOut(animationSpec = tween(220))
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "stage_crossfade"
+                ) { stage ->
+                    when (stage) {
+                        "video" -> {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                // 16:9 transparent cutout — KorakaPersistentYouTubeHost glides live WebView into these exact coordinates!
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(16f / 9f)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(Color.Black.copy(alpha = 0.72f))
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                                        .onGloballyPositioned { coords ->
+                                            if (showYtStage) {
+                                                KorakaYouTubeBridge.updateSlot(coords.boundsInRoot(), true)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (track.artworkUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = track.artworkUrl,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            alpha = 0.25f,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    if (playerState.isBuffering || !isCurrentYtActive) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = KorakaCoral,
+                                                strokeWidth = 2.6.dp,
+                                                modifier = Modifier.size(30.dp)
+                                            )
+                                            Text(
+                                                text = "Memuat YouTube Full…",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White.copy(alpha = 0.85f)
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.08f),
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.14f)),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable { showProviderSheet = true }
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SwapHoriz,
+                                                contentDescription = null,
+                                                tint = KorakaCyan,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = "Ganti Sumber / Kandidat",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White.copy(alpha = 0.85f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "lyrics" -> {
                             AutoFollowLyricsPanel(
                                 track = track,
                                 lyrics = lyrics,
@@ -407,15 +527,12 @@ fun NowPlayingScreen(
                                 playerState = playerState,
                                 lyricsFontScale = lyricsFontScale,
                                 autoScrollLyrics = autoScrollLyrics,
-                                showTimestamps = showLyricTimestamps,
                                 showTranslation = showLyricTranslation,
                                 translationLang = lyricTranslationLang,
                                 sweepEffect = lyricSweepEffect,
                                 alignmentMode = lyricAlignment,
                                 onToggleTranslation = onToggleTranslation,
                                 onSeekLyric = onSeekLyricTo,
-                                onAdjustOffset = onAdjustLyricOffset,
-                                onJumpChorus = onJumpLyricToChorus,
                                 onSendLineToStudio = { lineText -> onOpenStudio(track, lineText) },
                                 onShareLine = { lineText ->
                                     val shareText = "\"$lineText\"\n— ${track.title} (${track.artist})\n${track.ytMusicSearchUrl}"
@@ -430,14 +547,7 @@ fun NowPlayingScreen(
                                 onOpenYtMusic = openExternalYt
                             )
                         }
-                    }
-                } else {
-                    AnimatedContent(
-                        targetState = showLyrics,
-                        modifier = Modifier.fillMaxSize(),
-                        label = "artwork_lyrics"
-                    ) { lyricsVisible ->
-                        if (!lyricsVisible) {
+                        else -> {
                             GlassArtworkShowcase(
                                 trackId = track.id,
                                 artworkUrl = track.artworkUrl,
@@ -448,37 +558,6 @@ fun NowPlayingScreen(
                                 onSwipePrevious = onPrevious,
                                 swipeHint = strings.playerSwipeHint,
                                 onTapForLyrics = { showLyrics = true }
-                            )
-                        } else {
-                            AutoFollowLyricsPanel(
-                                track = track,
-                                lyrics = lyrics,
-                                isLoading = isLyricsLoading,
-                                isTranslating = isTranslatingLyrics,
-                                playerState = playerState,
-                                lyricsFontScale = lyricsFontScale,
-                                autoScrollLyrics = autoScrollLyrics,
-                                showTimestamps = showLyricTimestamps,
-                                showTranslation = showLyricTranslation,
-                                translationLang = lyricTranslationLang,
-                                sweepEffect = lyricSweepEffect,
-                                alignmentMode = lyricAlignment,
-                                onToggleTranslation = onToggleTranslation,
-                                onSeekLyric = onSeekLyricTo,
-                                onAdjustOffset = onAdjustLyricOffset,
-                                onJumpChorus = onJumpLyricToChorus,
-                                onSendLineToStudio = { lineText -> onOpenStudio(track, lineText) },
-                                onShareLine = { lineText ->
-                                    val shareText = "\"$lineText\"\n— ${track.title} (${track.artist})\n${track.ytMusicSearchUrl}"
-                                    val intent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, shareText)
-                                    }
-                                    runCatching {
-                                        context.startActivity(Intent.createChooser(intent, "Bagikan Lirik"))
-                                    }
-                                },
-                                onOpenYtMusic = openExternalYt
                             )
                         }
                     }
@@ -551,12 +630,16 @@ fun NowPlayingScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = KorakaTextSecondary
                 )
+                val honestDurationText = when {
+                    !isFullYtPlaying && !track.isFullTrack && playerState.durationMs in 1..35_000L ->
+                        "${formatDurationMs(playerState.durationMs)} • Preview"
+                    playerState.durationMs > 0L -> formatDurationMs(playerState.durationMs)
+                    else -> "--:--"
+                }
                 Text(
-                    text = if (track.isFullTrack) {
-                        formatDurationMs(playerState.durationMs.coerceAtLeast(playerState.fullDurationMs))
-                    } else "${formatDurationMs(playerState.durationMs)} / Full ${formatDurationMs(playerState.fullDurationMs)}",
+                    text = honestDurationText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = KorakaTextSecondary
+                    color = if (!isFullYtPlaying && !track.isFullTrack && playerState.durationMs in 1..35_000L) KorakaCoral else KorakaTextSecondary
                 )
             }
 
@@ -742,13 +825,19 @@ fun NowPlayingScreen(
                         ActionPill(
                             icon = Icons.Rounded.SmartDisplay,
                             label = strings.actionVideo,
-                            active = canShowYtVideo && showVideoPlayer && !showLyrics,
+                            active = showYtStage,
                             onClick = {
                                 if (canShowYtVideo) {
                                     showLyrics = false
-                                    showVideoPlayer = !showVideoPlayer
+                                    val nextShow = !showVideoPlayer
+                                    showVideoPlayer = nextShow
+                                    if (!nextShow) {
+                                        KorakaYouTubeBridge.updateSlot(null, false)
+                                    } else if (!isCurrentYtActive) {
+                                        onSwitchProvider("youtube")
+                                    }
                                 } else {
-                                    showVideoUnavailableSheet = true
+                                    showProviderSheet = true
                                 }
                             }
                         )
@@ -837,6 +926,42 @@ fun NowPlayingScreen(
                 }
             },
             onDismiss = { showVideoUnavailableSheet = false }
+        )
+    }
+
+    if (showProviderSheet) {
+        ProviderSwitcherSheet(
+            track = track,
+            isYouTubeActive = isFullYtPlaying,
+            candidateCount = ytState.candidates.size,
+            onSelectYouTube = {
+                showProviderSheet = false
+                showLyrics = false
+                showVideoPlayer = true
+                onSwitchProvider("youtube")
+            },
+            onTryNextCandidate = {
+                showProviderSheet = false
+                onTryNextYtCandidate()
+            },
+            onSelectAudioPreview = {
+                showProviderSheet = false
+                showVideoPlayer = false
+                KorakaYouTubeBridge.updateSlot(null, false)
+                onSwitchProvider("audius")
+            },
+            onOpenYtMusic = {
+                showProviderSheet = false
+                val url = if (!track.youtubeVideoId.isNullOrBlank()) {
+                    "https://music.youtube.com/watch?v=${track.youtubeVideoId}"
+                } else track.ytMusicSearchUrl
+                if (url.isNotBlank()) {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                }
+            },
+            onDismiss = { showProviderSheet = false }
         )
     }
 }
@@ -1041,109 +1166,76 @@ private fun AutoFollowLyricsPanel(
     playerState: PlayerState,
     lyricsFontScale: String,
     autoScrollLyrics: Boolean,
-    showTimestamps: Boolean,
     showTranslation: Boolean,
     translationLang: String,
     sweepEffect: Boolean,
     alignmentMode: String,
     onToggleTranslation: (Boolean) -> Unit,
     onSeekLyric: (Long) -> Unit,
-    onAdjustOffset: (Long) -> Unit,
-    onJumpChorus: () -> Unit,
     onSendLineToStudio: (String) -> Unit = {},
     onShareLine: (String) -> Unit,
     onOpenYtMusic: () -> Unit
 ) {
-    val fullDur = (lyrics?.durationMs ?: playerState.fullDurationMs)
-        .coerceAtLeast(playerState.fullDurationMs)
-        .coerceAtLeast(35_000L)
     val textAlign = if (alignmentMode == "Tengah") TextAlign.Center else TextAlign.Start
     val colAlign = if (alignmentMode == "Tengah") Alignment.CenterHorizontally else Alignment.Start
 
-    // Spotify-style bold tinted lyrics card
-    val hueSeed = kotlin.math.abs(track.title.hashCode()) % 6
-    val cardGradient = when (hueSeed) {
-        0 -> listOf(Color(0xFF7F1D1D).copy(alpha = 0.92f), Color(0xFF450A0A).copy(alpha = 0.96f))
-        1 -> listOf(Color(0xFF0C4A6E).copy(alpha = 0.92f), Color(0xFF082F49).copy(alpha = 0.96f))
-        2 -> listOf(Color(0xFF581C87).copy(alpha = 0.92f), Color(0xFF2E1065).copy(alpha = 0.96f))
-        3 -> listOf(Color(0xFF065F46).copy(alpha = 0.92f), Color(0xFF022C22).copy(alpha = 0.96f))
-        4 -> listOf(Color(0xFF9A3412).copy(alpha = 0.92f), Color(0xFF431407).copy(alpha = 0.96f))
-        else -> listOf(Color(0xFF1E3A8A).copy(alpha = 0.92f), Color(0xFF0F172A).copy(alpha = 0.96f))
-    }
-
+    // Spotify-style borderless lyrics floating directly on the ambient album backdrop (NO card/box/border!)
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(28.dp))
-            .background(Brush.verticalGradient(cardGradient))
-            .border(
-                1.dp,
-                Color.White.copy(alpha = 0.16f),
-                RoundedCornerShape(28.dp)
-            )
-            .padding(horizontal = 18.dp, vertical = 16.dp)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
-        // Clean header (no manual Karaoke switcher!) with Source badge + Translate quick toggle
+        // Minimal floating Translate toggle only (no boxed duration/offset header clutter)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.End
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                QualityBadge(
-                    label = when {
-                        lyrics == null -> "Mencari…"
-                        lyrics.isEstimatedTiming -> "${lyrics.sourceLabel} • Auto"
-                        else -> "${lyrics.sourceLabel} • Sinkron"
-                    },
-                    accentColor = if (lyrics?.isEstimatedTiming == true) KorakaGold else KorakaCyan
-                )
-            }
             Surface(
-                color = if (showTranslation) KorakaCyan.copy(alpha = 0.24f) else KorakaElevatedSurface.copy(alpha = 0.8f),
-                shape = RoundedCornerShape(12.dp),
+                color = if (showTranslation) KorakaCyan.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(
+                    0.8.dp,
+                    if (showTranslation) KorakaCyan.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.22f)
+                ),
                 modifier = Modifier
-                    .border(
-                        0.8.dp,
-                        if (showTranslation) KorakaCyan else KorakaOutline,
-                        RoundedCornerShape(12.dp)
-                    )
-                    .clip(RoundedCornerShape(12.dp))
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(18.dp))
                     .clickable { onToggleTranslation(!showTranslation) }
                     .testTag("lyrics_translate_toggle")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     if (isTranslating) {
                         CircularProgressIndicator(
                             color = KorakaCyan,
                             strokeWidth = 1.8.dp,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.Translate,
                             contentDescription = "Terjemahkan lirik",
-                            tint = if (showTranslation) KorakaCyan else KorakaTextSecondary,
-                            modifier = Modifier.size(15.dp)
+                            tint = if (showTranslation) KorakaCyan else Color.White,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (showTranslation) translationLang else "Terjemah",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (showTranslation) KorakaCyan else KorakaTextSecondary,
+                        color = if (showTranslation) KorakaCyan else Color.White,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
         }
 
-        // Lyrics body
+        // Full-bleed Spotify-style lyrics body
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1157,12 +1249,12 @@ private fun AutoFollowLyricsPanel(
                     Box(modifier = Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "Lirik belum ditemukan di LRCLIB maupun Lyrics.ovh untuk lagu ini.",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = KorakaTextMuted,
+                                text = "Lirik belum ditemukan untuk lagu ini.",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White.copy(alpha = 0.72f),
                                 textAlign = TextAlign.Center
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
                             OutlinedButton(onClick = onOpenYtMusic, border = BorderStroke(1.dp, KorakaCyan)) {
                                 Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = KorakaCyan, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -1172,28 +1264,31 @@ private fun AutoFollowLyricsPanel(
                     }
                 }
                 lyrics.instrumental -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("♪ Musik Instrumental ♪", style = MaterialTheme.typography.titleLarge, color = KorakaCyan)
+                    Text("♪ Musik Instrumental ♪", style = MaterialTheme.typography.headlineSmall, color = Color.White)
                 }
                 else -> {
-                    val activeIdx = lyrics.syncedLines
-                        .indexOfLast { it.timestampMs <= playerState.lyricPositionMs }
-                        .coerceAtLeast(0)
+                    val playbackStarted = playerState.lyricPositionMs > 0L
+                    val activeIdx = if (playbackStarted) {
+                        lyrics.syncedLines
+                            .indexOfLast { it.timestampMs <= playerState.lyricPositionMs }
+                            .coerceAtLeast(0)
+                    } else -1
                     val listState = rememberLazyListState()
 
                     LaunchedEffect(activeIdx, lyrics.syncedLines.size, autoScrollLyrics) {
-                        if (autoScrollLyrics && lyrics.syncedLines.isNotEmpty()) {
+                        if (autoScrollLyrics && activeIdx >= 0 && lyrics.syncedLines.isNotEmpty()) {
                             listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
                         }
                     }
 
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         itemsIndexed(lyrics.syncedLines) { idx, line ->
                             val isActive = idx == activeIdx
-                            val isPast = idx < activeIdx
+                            val isPast = activeIdx >= 0 && idx < activeIdx
                             val nextTs = lyrics.syncedLines.getOrNull(idx + 1)?.timestampMs ?: (line.timestampMs + 4_000L)
                             val lineDuration = (nextTs - line.timestampMs).coerceAtLeast(800L)
                             val lineProgress = when {
@@ -1207,19 +1302,18 @@ private fun AutoFollowLyricsPanel(
                             } else null
 
                             val activeStyle = when (lyricsFontScale) {
-                                "Ekstra" -> if (isActive) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall
-                                "Besar" -> if (isActive) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge
-                                else -> if (isActive) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium
+                                "Ekstra" -> if (isActive) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium
+                                "Besar" -> if (isActive) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall
+                                else -> if (isActive) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge
                             }
 
-                            // Smooth left-to-right progress white sweep brush (Spotify-style bold typography)
                             val lyricBrush = if (isActive && sweepEffect) {
                                 val edge = (lineProgress + 0.08f).coerceAtMost(1f)
                                 Brush.horizontalGradient(
                                     0f to Color.White,
                                     lineProgress.coerceIn(0f, 0.99f) to Color.White,
-                                    edge to Color.White.copy(alpha = 0.36f),
-                                    1f to Color.White.copy(alpha = 0.36f)
+                                    edge to Color.White.copy(alpha = 0.4f),
+                                    1f to Color.White.copy(alpha = 0.4f)
                                 )
                             } else null
 
@@ -1233,10 +1327,8 @@ private fun AutoFollowLyricsPanel(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .scale(scale)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.Transparent)
                                     .clickable { onSeekLyric(line.timestampMs) }
-                                    .padding(horizontal = 4.dp, vertical = if (isActive) 10.dp else 6.dp),
+                                    .padding(vertical = if (isActive) 6.dp else 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(
@@ -1249,8 +1341,8 @@ private fun AutoFollowLyricsPanel(
                                         color = when {
                                             lyricBrush != null -> Color.Unspecified
                                             isActive -> Color.White
-                                            isPast -> Color.Black.copy(alpha = 0.56f)
-                                            else -> Color.White.copy(alpha = 0.42f)
+                                            isPast -> Color.White.copy(alpha = 0.34f)
+                                            else -> Color.White.copy(alpha = 0.48f)
                                         },
                                         fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
                                         textAlign = textAlign
@@ -1258,18 +1350,10 @@ private fun AutoFollowLyricsPanel(
                                     if (!translatedLine.isNullOrBlank()) {
                                         Text(
                                             text = translatedLine,
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.bodyMedium,
                                             color = if (isActive) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.46f),
                                             textAlign = textAlign,
                                             modifier = Modifier.padding(top = 4.dp)
-                                        )
-                                    }
-                                    if (isActive && showTimestamps) {
-                                        Text(
-                                            text = formatDurationMs(line.timestampMs),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = KorakaGold.copy(alpha = 0.9f),
-                                            modifier = Modifier.padding(top = 3.dp)
                                         )
                                     }
                                 }
@@ -1293,40 +1377,8 @@ private fun AutoFollowLyricsPanel(
                                 }
                             }
                         }
-
-                        // Official YouTube Music CTA at end of lyrics
-                        item {
-                            val strings = com.example.ui.theme.LocalKorakaStrings.current
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Button(
-                                onClick = onOpenYtMusic,
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(strings.playerOpenYtMusic, maxLines = 1)
-                            }
-                        }
                     }
                 }
-            }
-        }
-
-        // Compact quick sync offset bar
-        if (lyrics != null && lyrics.syncedLines.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SmallSyncChip("-5d") { onAdjustOffset(-5_000L) }
-                SmallSyncChip("-1d") { onAdjustOffset(-1_000L) }
-                SmallSyncChip("Reff", accent = KorakaGold) { onJumpChorus() }
-                SmallSyncChip("+1d") { onAdjustOffset(1_000L) }
-                SmallSyncChip("+5d") { onAdjustOffset(5_000L) }
             }
         }
     }
@@ -1799,3 +1851,133 @@ private fun VideoUnavailableSheet(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProviderSwitcherSheet(
+    track: MusicTrack,
+    isYouTubeActive: Boolean,
+    candidateCount: Int,
+    onSelectYouTube: () -> Unit,
+    onTryNextCandidate: () -> Unit,
+    onSelectAudioPreview: () -> Unit,
+    onOpenYtMusic: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = KorakaCardSurface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Sumber Audio & Video",
+                style = MaterialTheme.typography.titleLarge,
+                color = KorakaTextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Kalau sumber utama error atau lama memuat, ganti langsung ke provider lain di bawah ini.",
+                style = MaterialTheme.typography.bodySmall,
+                color = KorakaTextMuted
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+
+            ProviderOptionRow(
+                icon = Icons.Rounded.SmartDisplay,
+                title = "YouTube Full (In-App)",
+                subtitle = "Durasi penuh • Tetap jalan saat minimize",
+                accent = if (isYouTubeActive) Color(0xFF34D399) else KorakaCoral,
+                selected = isYouTubeActive,
+                onClick = onSelectYouTube
+            )
+            if (isYouTubeActive || candidateCount > 1 || !track.youtubeVideoId.isNullOrBlank()) {
+                ProviderOptionRow(
+                    icon = Icons.Rounded.Refresh,
+                    title = "Coba Kandidat Video YT Lain",
+                    subtitle = if (candidateCount > 1) "$candidateCount kandidat tersedia" else "Cari & muat video alternatif",
+                    accent = KorakaCyan,
+                    selected = false,
+                    onClick = onTryNextCandidate
+                )
+            }
+            ProviderOptionRow(
+                icon = Icons.Rounded.GraphicEq,
+                title = "Audius / Preview Audio",
+                subtitle = "Putar audio langsung tanpa embed video",
+                accent = KorakaGold,
+                selected = !isYouTubeActive,
+                onClick = onSelectAudioPreview
+            )
+            ProviderOptionRow(
+                icon = Icons.Rounded.OpenInNew,
+                title = "Buka di YouTube Music",
+                subtitle = "Lanjutkan di aplikasi resmi YouTube Music",
+                accent = Color.White,
+                selected = false,
+                onClick = onOpenYtMusic
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProviderOptionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = if (selected) accent.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(0.8.dp, if (selected) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.1f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = KorakaTextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KorakaTextMuted
+                )
+            }
+            if (selected) {
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+

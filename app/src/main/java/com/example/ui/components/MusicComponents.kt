@@ -432,8 +432,8 @@ fun MiniPlayerBar(
     )
 
     val containerBg = when {
-        isGlass && isDark -> cs.surfaceVariant.copy(alpha = 0.86f)
-        isGlass -> Color.White.copy(alpha = 0.90f)
+        isGlass && isDark -> cs.surfaceVariant.copy(alpha = 0.95f)
+        isGlass -> Color.White.copy(alpha = 0.96f)
         else -> cs.surfaceVariant
     }
     val miniCorner = when (surfaceStyle) {
