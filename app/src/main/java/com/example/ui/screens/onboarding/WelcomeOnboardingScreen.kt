@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -1101,12 +1102,14 @@ private fun CenteredGoogleSignInStep(
 
             if (accountState.isError && !accountState.syncMessage.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = accountState.syncMessage,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
-                    color = cs.error,
-                    textAlign = TextAlign.Center
-                )
+                SelectionContainer {
+                    Text(
+                        text = accountState.syncMessage,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
+                        color = cs.error,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
 

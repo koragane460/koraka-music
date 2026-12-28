@@ -300,6 +300,7 @@ class MusicViewModel(
     private var chatMessagesJob: Job? = null
     private var peerProfileJob: Job? = null
     private var userSearchJob: Job? = null
+    private var silentSignInJob: Job? = null
     private var lastLyricTickMs: Long = 0L
     private var hasSeededFriendsForNotif: Boolean = false
     private val knownFriendMessageTimestamps = mutableMapOf<String, Long>()
@@ -720,8 +721,9 @@ class MusicViewModel(
 
     // Account & Cloud Sync Actions
     fun runSilentSignIn(context: Context) {
-        if (_accountState.value.user != null) return
-        viewModelScope.launch {
+        if (_accountState.value.user != null || _accountState.value.isAuthLoading) return
+        silentSignInJob?.cancel()
+        silentSignInJob = viewModelScope.launch {
             val user = attemptAutoSignIn(context)
             if (user != null) {
                 _accountState.update { it.copy(user = user) }
@@ -732,6 +734,9 @@ class MusicViewModel(
     }
 
     fun signInWithGoogle(context: Context) {
+        if (_accountState.value.isAuthLoading) return
+        silentSignInJob?.cancel()
+        silentSignInJob = null
         viewModelScope.launch {
             _accountState.update { it.copy(isAuthLoading = true, syncMessage = null, isError = false) }
             signInWithGoogleInteractive(context).fold(

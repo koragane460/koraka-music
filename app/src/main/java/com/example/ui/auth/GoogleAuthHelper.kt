@@ -3,6 +3,8 @@ package com.example.ui.auth
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -22,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 
 fun Context?.findActivity(): Activity? {
     var current = this
@@ -38,11 +41,34 @@ private fun resolveDefaultWebClientId(context: Context): String? {
     return runCatching { context.getString(resId) }.getOrNull()?.takeIf { it.isNotBlank() }
 }
 
+@Suppress("DEPRECATION")
+private fun getAppSigningSha1(context: Context): String? = runCatching {
+    val pm = context.packageManager
+    val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val signingInfo = info.signingInfo ?: return null
+        val certs = if (signingInfo.hasMultipleSigners()) {
+            signingInfo.apkContentsSigners
+        } else {
+            signingInfo.signingCertificateHistory
+        }
+        certs?.firstOrNull()?.toByteArray()
+    } else {
+        val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+        info.signatures?.firstOrNull()?.toByteArray()
+    } ?: return null
+
+    MessageDigest.getInstance("SHA-1")
+        .digest(sigBytes)
+        .joinToString(":") { "%02X".format(it) }
+}.getOrNull()
+
 suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
     if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) return null
     val existing = runCatching { Firebase.auth.currentUser }.getOrNull()
     if (existing != null) return existing
     val activity = context.findActivity() ?: return null
+    if (activity.isFinishing || activity.isDestroyed) return null
     val serverClientId = resolveDefaultWebClientId(context) ?: return null
 
     val credentialManager = CredentialManager.create(activity)
@@ -87,6 +113,9 @@ suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
 suspend fun signInWithGoogleInteractive(context: Context): Result<FirebaseUser> {
     val activity = context.findActivity()
         ?: return Result.failure(IllegalStateException("Activity tidak ditemukan."))
+    if (activity.isFinishing || activity.isDestroyed) {
+        return Result.failure(IllegalStateException("Halaman belum siap, silakan coba lagi."))
+    }
     if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
         return Result.failure(
             IllegalStateException("Konfigurasi Firebase (google-services.json) tidak ditemukan di build ini.")
@@ -122,18 +151,40 @@ suspend fun signInWithGoogleInteractive(context: Context): Result<FirebaseUser> 
     } catch (e: CancellationException) {
         throw e
     } catch (e: GetCredentialCancellationException) {
-        Log.w("Auth", "Login Google dibatalkan pengguna: ${e.message}")
-        Result.failure(IllegalStateException("Login Google dibatalkan."))
+        val detail = e.message.orEmpty()
+        val sha1 = getAppSigningSha1(context)
+        Log.w("Auth", "Login Google dibatalkan (${e.type}): $detail | SHA-1=$sha1")
+        val looksLikeConfigError = detail.contains("28444") ||
+            detail.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+            detail.contains("developer console", ignoreCase = true) ||
+            detail.contains("not set up", ignoreCase = true) ||
+            detail.contains("reauth", ignoreCase = true) ||
+            detail.contains("10:") ||
+            detail.contains("[16]")
+        val msg = when {
+            looksLikeConfigError && sha1 != null ->
+                "SHA-1 APK ini belum terdaftar di Firebase Console (Project Settings > Your apps > Add fingerprint), lalu unduh ulang google-services.json.\nSHA-1: $sha1"
+            sha1 != null ->
+                "Login Google dibatalkan. Jika terjadi sesaat setelah memilih akun, daftarkan SHA-1 APK ini di Firebase Console (lalu perbarui GOOGLE_SERVICES_JSON).\nSHA-1: $sha1"
+            else ->
+                "Login Google dibatalkan. Jika terjadi setelah memilih akun, periksa SHA-1 keystore di Firebase Console."
+        }
+        Result.failure(IllegalStateException(msg))
     } catch (e: NoCredentialException) {
         Log.w("Auth", "Tidak ada akun Google tersedia: ${e.message}")
         Result.failure(IllegalStateException("Tidak ada akun Google aktif di perangkat ini."))
     } catch (e: GetCredentialException) {
-        Log.e("Auth", "CredentialManager error (${e.type}): ${e.message}", e)
+        val sha1 = getAppSigningSha1(context)
+        Log.e("Auth", "CredentialManager error (${e.type}): ${e.message} | SHA-1=$sha1", e)
         val detail = e.message.orEmpty()
         val msg = when {
             detail.contains("28444") || detail.contains("DEVELOPER_ERROR", ignoreCase = true) ||
                 detail.contains("10:") || detail.contains("reauth", ignoreCase = true) ->
-                "Konfigurasi SHA-1 keystore belum terdaftar di Firebase Console (Project Settings > Your apps > Add fingerprint), lalu unduh ulang google-services.json."
+                if (sha1 != null) {
+                    "SHA-1 keystore belum terdaftar di Firebase Console (Project Settings > Your apps > Add fingerprint), lalu unduh ulang google-services.json.\nSHA-1: $sha1"
+                } else {
+                    "Konfigurasi SHA-1 keystore belum terdaftar di Firebase Console (Project Settings > Your apps > Add fingerprint), lalu unduh ulang google-services.json."
+                }
             else -> "Gagal membuka pemilih akun Google (${e.type.substringAfterLast('.')})."
         }
         Result.failure(IllegalStateException(msg))
@@ -141,7 +192,12 @@ suspend fun signInWithGoogleInteractive(context: Context): Result<FirebaseUser> 
         Log.e("Auth", "Firebase auth error: ${e.message}", e)
         val detail = e.message.orEmpty()
         val msg = if (detail.contains("DEVELOPER_ERROR", ignoreCase = true)) {
-            "Konfigurasi SHA-1 di Firebase Console tidak cocok dengan APK ini."
+            val sha1 = getAppSigningSha1(context)
+            if (sha1 != null) {
+                "Konfigurasi SHA-1 di Firebase Console tidak cocok dengan APK ini.\nSHA-1: $sha1"
+            } else {
+                "Konfigurasi SHA-1 di Firebase Console tidak cocok dengan APK ini."
+            }
         } else {
             "Login Google gagal. Periksa koneksi internet dan konfigurasi Firebase."
         }

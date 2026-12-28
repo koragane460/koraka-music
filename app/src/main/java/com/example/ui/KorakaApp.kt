@@ -218,8 +218,8 @@ fun KorakaApp(
         com.example.ui.notifications.KorakaNotificationHelper.ensureChannels(context)
     }
 
-    LaunchedEffect(showSplash, audioSettings.autoSyncCloud) {
-        if (!showSplash && audioSettings.autoSyncCloud) {
+    LaunchedEffect(showSplash, audioSettings.autoSyncCloud, audioSettings.onboardingCompleted) {
+        if (!showSplash && audioSettings.autoSyncCloud && audioSettings.onboardingCompleted) {
             viewModel.runSilentSignIn(context)
         }
     }
