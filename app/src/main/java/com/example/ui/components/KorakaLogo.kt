@@ -116,83 +116,52 @@ fun KorakaLogoMark(
         val h = this.size.height
         val p = drawProgress.coerceIn(0f, 1f)
 
-        val stemP = (p / 0.45f).coerceIn(0f, 1f)
-        val waveP = ((p - 0.18f) / 0.55f).coerceIn(0f, 1f)
-        val accentP = ((p - 0.55f) / 0.45f).coerceIn(0f, 1f)
+        val strokeW = (w * 0.12f).coerceAtLeast(2.4f)
 
-        val strokeW = (w * 0.085f).coerceAtLeast(1.8f)
+        // Bold solid main vertical stem of the "K"
+        val stemPath = Path().apply {
+            moveTo(w * 0.26f, h * 0.14f)
+            lineTo(w * 0.26f, h * 0.86f)
+        }
+        drawPath(
+            path = stemPath,
+            color = ink,
+            style = Stroke(width = strokeW * 1.15f, cap = StrokeCap.Round)
+        )
 
-        // Left architectural hollow K stem
-        if (stemP > 0f) {
-            val stemX = w * 0.24f
-            val stemW = w * 0.18f
-            val topY = h * 0.16f
-            val stemH = h * 0.68f * stemP
-            drawRoundRect(
-                color = ink,
-                topLeft = Offset(stemX, topY),
-                size = Size(stemW, stemH),
-                cornerRadius = CornerRadius(w * 0.015f, w * 0.015f),
-                style = Stroke(width = strokeW * 0.85f, join = StrokeJoin.Miter)
+        // Upper diagonal branch of "K" extending cleanly upward-right
+        val upperLeg = Path().apply {
+            moveTo(w * 0.64f, h * 0.20f)
+            lineTo(w * 0.26f, h * 0.52f)
+        }
+        drawPath(
+            path = upperLeg,
+            color = ink,
+            style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Lower sweeping acoustic curve branch of "K" with sage accent
+        val lowerLeg = Path().apply {
+            moveTo(w * 0.42f, h * 0.45f)
+            cubicTo(
+                w * 0.72f, h * 0.45f,
+                w * 0.82f, h * 0.76f,
+                w * 0.68f, h * 0.86f
             )
         }
+        drawPath(
+            path = lowerLeg,
+            color = primary,
+            style = Stroke(width = strokeW * 1.05f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
 
-        // Inner curved acoustic wave arc forming lower K leg
-        if (waveP > 0f) {
-            val outerArc = Path().apply {
-                moveTo(w * 0.46f, h * 0.30f)
-                cubicTo(
-                    w * 0.68f, h * 0.33f,
-                    w * 0.72f, h * 0.62f,
-                    w * 0.62f, h * 0.76f
-                )
-                lineTo(w * 0.76f, h * 0.83f)
-            }
-            drawPath(
-                path = outerArc,
-                color = ink.copy(alpha = waveP),
-                style = Stroke(width = strokeW * 1.15f, cap = StrokeCap.Butt, join = StrokeJoin.Miter)
-            )
-
-            val innerArc = Path().apply {
-                moveTo(w * 0.34f, h * 0.56f)
-                cubicTo(
-                    w * 0.48f, h * 0.38f,
-                    w * 0.60f, h * 0.52f,
-                    w * 0.54f, h * 0.74f
-                )
-            }
-            drawPath(
-                path = innerArc,
-                color = ink.copy(alpha = waveP * (if (animated) (0.78f + 0.22f * wavePulse) else 0.95f)),
-                style = Stroke(width = strokeW * 0.95f, cap = StrokeCap.Square, join = StrokeJoin.Round)
-            )
-        }
-
-        // Sage accent upper play-wedge
-        if (accentP > 0f) {
-            val wedge = Path().apply {
-                moveTo(w * 0.52f, h * 0.24f)
-                lineTo(w * 0.76f, h * 0.16f)
-                lineTo(w * 0.62f, h * 0.35f)
-                close()
-            }
-            drawPath(
-                path = wedge,
-                color = primary.copy(alpha = accentP),
-                style = Stroke(
-                    width = strokeW * 0.72f,
-                    join = StrokeJoin.Miter
-                )
-            )
-            // Center sage acoustic dot
-            val dotScale = if (animated) 0.92f + 0.14f * wavePulse else 1f
-            drawCircle(
-                color = primary.copy(alpha = accentP),
-                radius = w * 0.056f * accentP * dotScale,
-                center = Offset(w * 0.45f, h * 0.60f)
-            )
-        }
+        // Polished accent sound dot
+        val dotScale = if (animated) 0.94f + 0.12f * wavePulse else 1f
+        drawCircle(
+            color = primary,
+            radius = w * 0.075f * dotScale,
+            center = Offset(w * 0.74f, h * 0.28f)
+        )
     }
 }
 
