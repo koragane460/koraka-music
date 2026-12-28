@@ -7,14 +7,23 @@ on:
       - master
     tags:
       - "v*"
+      - "[0-9]*"
+  release:
+    types:
+      - published
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.release.tag_name || github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -68,13 +77,21 @@ jobs:
 
           if [ -f app/google-services.json ]; then
             python3 - <<'PY'
-          import json, sys
+          import json, os, sys
           path = "app/google-services.json"
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          def write_summary(msg):
+              if summary_path:
+                  with open(summary_path, "a", encoding="utf-8") as sf:
+                      sf.write(msg + "\n")
+
           try:
-              with open(path, "r", encoding="utf-8") as f:
+              with open(path, "r", encoding="utf-8-sig") as f:
                   data = json.load(f)
           except Exception as e:
-              print(f"::error::app/google-services.json bukan JSON valid: {e}")
+              err = f"app/google-services.json bukan JSON valid: {e}"
+              print(f"::error::{err}")
+              write_summary(f"### Build Gagal\n- {err}")
               sys.exit(1)
 
           clients = data.get("client", [])
@@ -83,7 +100,9 @@ jobs:
               None,
           )
           if target is None:
-              print("::error::app/google-services.json tidak memiliki package_name com.aistudio.koraka.anmhdx")
+              err = "app/google-services.json tidak memiliki package_name com.aistudio.koraka.anmhdx"
+              print(f"::error::{err}")
+              write_summary(f"### Build Gagal\n- {err}")
               sys.exit(1)
 
           oauth = target.get("oauth_client", [])
@@ -91,10 +110,14 @@ jobs:
           has_android = any(o.get("client_type") == 1 for o in oauth)
           print(f"google-services.json OK | web_oauth_client(type=3): {has_web} | android_sha1_client(type=1): {has_android}")
           if not has_web:
-              print("::error::oauth_client type 3 (Web Client ID) kosong di GOOGLE_SERVICES_JSON. Aktifkan Google Sign-In di Firebase Console lalu perbarui secret GOOGLE_SERVICES_JSON.")
+              err = "oauth_client type 3 (Web Client ID) kosong di GOOGLE_SERVICES_JSON. Aktifkan Google Sign-In di Firebase Console lalu perbarui secret GOOGLE_SERVICES_JSON."
+              print(f"::error::{err}")
+              write_summary(f"### Build Gagal\n- {err}")
               sys.exit(1)
           if not has_android:
-              print("::warning::oauth_client type 1 (Android SHA-1) belum ada di google-services.json. Tambahkan SHA-1 keystore ke Firebase Console agar Google Sign-In tidak gagal DEVELOPER_ERROR.")
+              warn = "oauth_client type 1 (Android SHA-1) belum ada di google-services.json. Tambahkan SHA-1 keystore ke Firebase Console agar Google Sign-In tidak gagal."
+              print(f"::warning::{warn}")
+              write_summary(f"> **Peringatan:** {warn}")
           PY
           else
             echo "::warning::app/google-services.json tidak ditemukan dan secret GOOGLE_SERVICES_JSON kosong."
@@ -170,11 +193,12 @@ jobs:
           retention-days: 30
 
       - name: Attach Release APK to GitHub Release on version tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${EVENT_TAG:-$GITHUB_REF_NAME}"
           RELEASE_APK="Koraka-${TAG}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$RELEASE_APK"
           if gh release view "$TAG" >/dev/null 2>&1; then
