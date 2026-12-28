@@ -1,8 +1,12 @@
 package com.example.ui
 
+import android.Manifest
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -205,9 +209,31 @@ fun KorakaApp(
     val activeChatMessages by viewModel.activeChatMessages.collectAsStateWithLifecycle()
     val socialNotice by viewModel.socialNotice.collectAsStateWithLifecycle()
 
-    LaunchedEffect(audioSettings.autoSyncCloud) {
-        if (audioSettings.autoSyncCloud) {
+    var showSplash by remember { mutableStateOf(true) }
+    var hasPromptedNotifications by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        com.example.ui.notifications.KorakaNotificationHelper.ensureChannels(context)
+    }
+
+    LaunchedEffect(showSplash, audioSettings.autoSyncCloud) {
+        if (!showSplash && audioSettings.autoSyncCloud) {
             viewModel.runSilentSignIn(context)
+        }
+    }
+
+    LaunchedEffect(showSplash, audioSettings.onboardingCompleted, accountState.user?.uid) {
+        if (!showSplash &&
+            audioSettings.onboardingCompleted &&
+            accountState.user != null &&
+            !hasPromptedNotifications &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !com.example.ui.notifications.KorakaNotificationHelper.hasNotificationPermission(context)
+        ) {
+            hasPromptedNotifications = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
@@ -227,8 +253,8 @@ fun KorakaApp(
     }
 
     // Silent GitHub Releases update check when configured
-    LaunchedEffect(audioSettings.autoCheckUpdates, audioSettings.githubRepoSlug) {
-        if (audioSettings.autoCheckUpdates && audioSettings.githubRepoSlug.isNotBlank()) {
+    LaunchedEffect(showSplash, audioSettings.autoCheckUpdates, audioSettings.githubRepoSlug) {
+        if (!showSplash && audioSettings.autoCheckUpdates && audioSettings.githubRepoSlug.isNotBlank()) {
             viewModel.checkGitHubUpdate(audioSettings.githubRepoSlug, silent = true)
         }
     }
@@ -280,7 +306,6 @@ fun KorakaApp(
         }
     }
 
-    var showSplash by remember { mutableStateOf(true) }
     var showStudio by remember { mutableStateOf(false) }
     var studioTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var studioLyricLine by remember { mutableStateOf<String?>(null) }
@@ -582,7 +607,7 @@ fun KorakaApp(
                 }
             }
 
-            if (isWideScreen) {
+            if (!showSplash && isWideScreen) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     NavigationRail(
                         containerColor = cs.surface,
@@ -640,7 +665,7 @@ fun KorakaApp(
                         }
                     }
                 }
-            } else {
+            } else if (!showSplash) {
                 val isDockCollapsed = isHomeScrollCollapsed && audioSettings.collapseNavOnScroll && activeTab == MusicTab.HOME && !showDetail
                 Box(modifier = Modifier.fillMaxSize()) {
                     mainContent()
@@ -769,31 +794,32 @@ fun KorakaApp(
             }
 
             // Full-Screen Add Friend Overlay
-            AnimatedVisibility(
-                visible = showAddFriend,
-                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
-            ) {
-                AddFriendScreen(
-                    currentKorakaId = accountState.korakaId,
-                    searchResults = userSearchResults,
-                    existingFriendUids = friendUidSet,
-                    onBack = { showAddFriend = false },
-                    onSearch = viewModel::searchUsers,
-                    onAddAndChat = { profile ->
-                        showAddFriend = false
-                        viewModel.addFriendAndOpenChat(profile)
-                    }
-                )
-            }
+            if (!showSplash) {
+                AnimatedVisibility(
+                    visible = showAddFriend,
+                    enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                    exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
+                ) {
+                    AddFriendScreen(
+                        currentKorakaId = accountState.korakaId,
+                        searchResults = userSearchResults,
+                        existingFriendUids = friendUidSet,
+                        onBack = { showAddFriend = false },
+                        onSearch = viewModel::searchUsers,
+                        onAddAndChat = { profile ->
+                            showAddFriend = false
+                            viewModel.addFriendAndOpenChat(profile)
+                        }
+                    )
+                }
 
-            // Full-Screen Real-Time Chat Screen
-            AnimatedVisibility(
-                visible = activeChatFriend != null,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
-            ) {
-                activeChatFriend?.let { friend ->
+                // Full-Screen Real-Time Chat Screen
+                AnimatedVisibility(
+                    visible = activeChatFriend != null,
+                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                ) {
+                    activeChatFriend?.let { friend ->
                     ChatConversationScreen(
                         currentUid = accountState.user?.uid.orEmpty(),
                         friend = friend,
@@ -940,6 +966,7 @@ fun KorakaApp(
                     onClose = { showStudio = false },
                     onMessage = ::showToast
                 )
+            }
             }
 
             // One-time Welcome Onboarding Screen with Mandatory Google Sign-In Gate

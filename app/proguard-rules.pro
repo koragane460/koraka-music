@@ -1,21 +1,50 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Keep reflection & annotation metadata needed for Moshi, Retrofit, Firestore, Room, and Firebase AI Logic
+-keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,AnnotationDefault
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Data models & API interfaces (Moshi KotlinJsonAdapterFactory & Retrofit)
+-keep class com.example.data.model.** { *; }
+-keep class com.example.data.remote.** { *; }
+-keep class com.example.data.repository.** { *; }
+-keep class com.example.ui.viewmodel.** { *; }
+-keep class com.example.data.local.** { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep @Keep annotated classes (Firebase / AndroidX)
+-keepclassmembers class * {
+    @androidx.annotation.Keep <fields>;
+    @androidx.annotation.Keep <methods>;
+}
+-keep @androidx.annotation.Keep class * { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Retrofit & OkHttp
+-dontwarn okhttp3.**
+-dontwarn retrofit2.**
+-dontwarn okio.**
+-keepclasseswithmembers class * {
+    @retrofit2.http.* <methods>;
+}
+
+# Moshi
+-keepclassmembers class * {
+    @com.squareup.moshi.* <fields>;
+    @com.squareup.moshi.* <methods>;
+}
+-keep @com.squareup.moshi.JsonClass class * { *; }
+
+# Firebase & Google Credential Manager
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.**
+-dontwarn androidx.credentials.**
+-keep class com.google.firebase.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+
+# Media3 / ExoPlayer
+-dontwarn androidx.media3.**
+-keep class androidx.media3.** { *; }
+
+# WebView JS bridge in YouTubePlayerCard
+-keepclassmembers class com.example.ui.components.YouTubePlayerCard* {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

@@ -93,10 +93,23 @@ data class OwnerUpdateConfig(
 )
 
 class SocialChatRepository(context: Context) {
+    private val appContext = context.applicationContext
+    private val databaseId = appContext.getString(R.string.firestore_database_id)
 
-    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(
-        context.getString(R.string.firestore_database_id)
-    )
+    private val firestore: FirebaseFirestore
+        get() {
+            check(com.google.firebase.FirebaseApp.getApps(appContext).isNotEmpty()) {
+                "Firebase is not configured in this build."
+            }
+            return FirebaseFirestore.getInstance(databaseId)
+        }
+
+    private fun safeAuthUser() =
+        if (com.google.firebase.FirebaseApp.getApps(appContext).isNotEmpty()) {
+            runCatching { Firebase.auth.currentUser }.getOrNull()
+        } else {
+            null
+        }
 
     fun deterministicChatId(uid1: String, uid2: String): String {
         val sorted = listOf(uid1.trim(), uid2.trim()).sorted()
@@ -113,7 +126,7 @@ class SocialChatRepository(context: Context) {
         email != null && email.trim().equals(KORAKA_OWNER_EMAIL, ignoreCase = true)
 
     suspend fun ensureCurrentUserProfile(): Result<KorakaUserProfile> {
-        val authUser = Firebase.auth.currentUser
+        val authUser = safeAuthUser()
             ?: return Result.failure(IllegalStateException("Not signed in"))
         val uid = authUser.uid
         val displayName = authUser.displayName?.trim()?.take(80).orEmpty()
@@ -217,7 +230,7 @@ class SocialChatRepository(context: Context) {
     }
 
     suspend fun setPresenceOnline(online: Boolean) {
-        val uid = Firebase.auth.currentUser?.uid ?: return
+        val uid = safeAuthUser()?.uid ?: return
         try {
             val userRef = firestore.collection("users").document(uid)
             val snap = userRef.get().await()
@@ -244,7 +257,7 @@ class SocialChatRepository(context: Context) {
                     close(err)
                     return@addSnapshotListener
                 }
-                val emailIsOwner = isEmailOwner(Firebase.auth.currentUser?.email)
+                val emailIsOwner = isEmailOwner(safeAuthUser()?.email)
                 val parsed = snap?.toKorakaUserProfile()?.let { p ->
                     p.copy(isOwner = p.isOwner && p.korakaNumber == 1 && emailIsOwner)
                 }
@@ -274,7 +287,7 @@ class SocialChatRepository(context: Context) {
     }
 
     suspend fun searchUsersByIdOrName(rawQuery: String): Result<List<KorakaUserProfile>> {
-        val uid = Firebase.auth.currentUser?.uid
+        val uid = safeAuthUser()?.uid
             ?: return Result.failure(IllegalStateException("Not signed in"))
         val trimmed = rawQuery.trim()
         if (trimmed.isBlank()) return Result.success(emptyList())
@@ -460,7 +473,7 @@ class SocialChatRepository(context: Context) {
     }
 
     suspend fun addFriend(friend: KorakaUserProfile): Result<String> {
-        val uid = Firebase.auth.currentUser?.uid
+        val uid = safeAuthUser()?.uid
             ?: return Result.failure(IllegalStateException("Not signed in"))
         if (friend.userId.isBlank() || friend.userId == uid) {
             return Result.failure(IllegalArgumentException("Invalid friend profile"))
@@ -493,7 +506,7 @@ class SocialChatRepository(context: Context) {
     }
 
     suspend fun removeFriend(friendUid: String): Result<Unit> {
-        val uid = Firebase.auth.currentUser?.uid
+        val uid = safeAuthUser()?.uid
             ?: return Result.failure(IllegalStateException("Not signed in"))
         return try {
             firestore.collection("users").document(uid)
@@ -615,7 +628,7 @@ class SocialChatRepository(context: Context) {
         text: String,
         sharedTrack: MusicTrack? = null
     ): Result<Unit> {
-        val uid = Firebase.auth.currentUser?.uid
+        val uid = safeAuthUser()?.uid
             ?: return Result.failure(IllegalStateException("Not signed in"))
         val cleanText = text.trim().take(2000)
         if (cleanText.isBlank()) return Result.failure(IllegalArgumentException("Empty message"))
@@ -662,7 +675,7 @@ class SocialChatRepository(context: Context) {
     }
 
     suspend fun setTyping(chatId: String, isTyping: Boolean) {
-        val uid = Firebase.auth.currentUser?.uid ?: return
+        val uid = safeAuthUser()?.uid ?: return
         try {
             val roomRef = firestore.collection("chats").document(chatId)
             val snap = roomRef.get().await()
@@ -705,7 +718,7 @@ class SocialChatRepository(context: Context) {
     }
 
     suspend fun saveAppUpdateConfig(repoSlug: String, autoCheck: Boolean): Result<Unit> {
-        val user = Firebase.auth.currentUser
+        val user = safeAuthUser()
             ?: return Result.failure(IllegalStateException("Not signed in"))
         if (!isEmailOwner(user.email)) {
             return Result.failure(SecurityException("Only owner KR-1 can update GitHub configuration."))

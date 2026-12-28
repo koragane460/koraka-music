@@ -46,7 +46,10 @@ import com.example.data.repository.SocialChatRepository
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.signInWithGoogleInteractive
 import com.example.ui.auth.signOutGoogle
+import com.example.ui.notifications.KorakaNotificationHelper
+import com.example.ui.theme.korakaStringsFor
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.Job
@@ -170,8 +173,14 @@ class MusicViewModel(
     val audioSettings: StateFlow<AudioSettings> = audioSettingsRepository.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AudioSettings())
 
+    private fun isFirebaseReady(): Boolean =
+        FirebaseApp.getApps(getApplication()).isNotEmpty()
+
+    private fun safeCurrentUser(): FirebaseUser? =
+        if (isFirebaseReady()) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+
     // Account & Cloud Sync (Firebase)
-    private val _accountState = MutableStateFlow(AccountUiState(user = Firebase.auth.currentUser))
+    private val _accountState = MutableStateFlow(AccountUiState(user = safeCurrentUser()))
     val accountState: StateFlow<AccountUiState> = _accountState.asStateFlow()
 
     // Library (Room)
@@ -287,13 +296,17 @@ class MusicViewModel(
     private var peerProfileJob: Job? = null
     private var userSearchJob: Job? = null
     private var lastLyricTickMs: Long = 0L
+    private var hasSeededFriendsForNotif: Boolean = false
+    private val knownFriendMessageTimestamps = mutableMapOf<String, Long>()
+    private var lastNotifiedUpdateTag: String? = null
 
     init {
+        KorakaNotificationHelper.ensureChannels(application)
         setupPlayerListener()
         observeAudioSettings()
         startProgressTicker()
         loadHomeFeed()
-        Firebase.auth.currentUser?.uid?.let { uid ->
+        safeCurrentUser()?.uid?.let { uid ->
             startSocialObservers(uid)
         }
     }
@@ -618,6 +631,7 @@ class MusicViewModel(
     }
 
     private fun startSocialObservers(uid: String) {
+        if (!isFirebaseReady()) return
         profileJob?.cancel()
         friendsJob?.cancel()
         appConfigJob?.cancel()
@@ -652,6 +666,31 @@ class MusicViewModel(
         friendsJob = viewModelScope.launch {
             socialChatRepository.observeFriendsAndChats(uid).collect { list ->
                 _friendsList.value = list
+                if (!hasSeededFriendsForNotif) {
+                    hasSeededFriendsForNotif = true
+                    list.forEach { friend ->
+                        knownFriendMessageTimestamps[friend.friendUid] = friend.lastMessageAtMs
+                    }
+                } else {
+                    val strings = korakaStringsFor(audioSettings.value.appLanguageCode)
+                    list.forEach { friend ->
+                        val prevTs = knownFriendMessageTimestamps[friend.friendUid] ?: 0L
+                        if (friend.lastMessageAtMs > prevTs &&
+                            friend.lastSenderUid == friend.friendUid &&
+                            _activeChatFriend.value?.friendUid != friend.friendUid
+                        ) {
+                            KorakaNotificationHelper.notifyFriendMessage(
+                                context = getApplication(),
+                                friendUid = friend.friendUid,
+                                friendName = friend.friendName,
+                                korakaId = friend.friendKorakaId,
+                                messageText = friend.lastMessage,
+                                fallbackText = strings.notifNewMessageFallback
+                            )
+                        }
+                        knownFriendMessageTimestamps[friend.friendUid] = maxOf(prevTs, friend.lastMessageAtMs)
+                    }
+                }
                 val activeUid = _activeChatFriend.value?.friendUid
                 if (activeUid != null) {
                     val refreshed = list.firstOrNull { it.friendUid == activeUid }
@@ -734,6 +773,8 @@ class MusicViewModel(
             }
 
             signOutGoogle(context)
+            hasSeededFriendsForNotif = false
+            knownFriendMessageTimestamps.clear()
             _friendsList.value = emptyList()
             _userSearchResults.value = UiState.Success(emptyList())
             _activeChatFriend.value = null
@@ -746,7 +787,7 @@ class MusicViewModel(
     }
 
     fun setPresenceOnline(online: Boolean) {
-        val uid = Firebase.auth.currentUser?.uid ?: return
+        val uid = safeCurrentUser()?.uid ?: return
         viewModelScope.launch {
             socialChatRepository.setPresenceOnline(online)
             if (online) {
@@ -786,6 +827,13 @@ class MusicViewModel(
                         lastActiveAtMs = profile.lastActiveAtMs,
                         isAddedFriend = true
                     )
+                    val strings = korakaStringsFor(audioSettings.value.appLanguageCode)
+                    KorakaNotificationHelper.notifyFriendAdded(
+                        context = getApplication(),
+                        friendName = profile.displayName,
+                        korakaId = profile.korakaId,
+                        addedSuffix = strings.notifFriendAddedBody
+                    )
                     openChat(item)
                 },
                 onFailure = { err ->
@@ -811,7 +859,7 @@ class MusicViewModel(
     }
 
     fun openChat(friend: FriendListItem) {
-        val uid = Firebase.auth.currentUser?.uid ?: return
+        val uid = safeCurrentUser()?.uid ?: return
         _activeChatFriend.value = friend
         chatRoomJob?.cancel()
         chatMessagesJob?.cancel()
@@ -924,7 +972,7 @@ class MusicViewModel(
     }
 
     fun syncWithCloud() {
-        val currentUser = Firebase.auth.currentUser
+        val currentUser = safeCurrentUser()
         if (currentUser == null) {
             _accountState.update {
                 it.copy(syncMessage = "Sign in with Google first to sync.", isError = true)
@@ -1368,6 +1416,15 @@ class MusicViewModel(
             res.fold(
                 onSuccess = { info ->
                     if (info.hasUpdate) {
+                        if (lastNotifiedUpdateTag != info.tagName) {
+                            lastNotifiedUpdateTag = info.tagName
+                            val strings = korakaStringsFor(audioSettings.value.appLanguageCode)
+                            KorakaNotificationHelper.notifyAppUpdate(
+                                context = getApplication(),
+                                versionName = info.tagName,
+                                updateBody = strings.notifUpdateBody
+                            )
+                        }
                         _updateState.value = GitHubUpdateUiState(
                             isChecking = false,
                             release = info,

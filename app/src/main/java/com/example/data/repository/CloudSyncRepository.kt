@@ -23,13 +23,22 @@ data class SyncSnapshot(
 )
 
 class CloudSyncRepository(context: Context) {
-    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(
-        context.getString(R.string.firestore_database_id)
-    )
+    private val appContext = context.applicationContext
+    private val databaseId = appContext.getString(R.string.firestore_database_id)
+
+    private val firestore: FirebaseFirestore
+        get() {
+            check(com.google.firebase.FirebaseApp.getApps(appContext).isNotEmpty()) {
+                "Firebase is not configured in this build."
+            }
+            return FirebaseFirestore.getInstance(databaseId)
+        }
 
     private fun requireUserId(): String {
-        val uid = Firebase.auth.currentUser?.uid
-        check(!uid.isNullOrBlank()) { "Silakan masuk dengan Google terlebih dahulu." }
+        val uid = if (com.google.firebase.FirebaseApp.getApps(appContext).isNotEmpty()) {
+            Firebase.auth.currentUser?.uid
+        } else null
+        check(!uid.isNullOrBlank()) { "Please sign in with Google first." }
         return uid
     }
 

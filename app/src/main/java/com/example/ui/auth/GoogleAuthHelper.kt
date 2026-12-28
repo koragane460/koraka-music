@@ -39,7 +39,8 @@ private fun resolveDefaultWebClientId(context: Context): String? {
 }
 
 suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
-    val existing = Firebase.auth.currentUser
+    if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) return null
+    val existing = runCatching { Firebase.auth.currentUser }.getOrNull()
     if (existing != null) return existing
     val activity = context.findActivity() ?: return null
     val serverClientId = resolveDefaultWebClientId(context) ?: return null
@@ -134,6 +135,8 @@ suspend fun signOutGoogle(context: Context) {
             val credentialManager = CredentialManager.create(context)
             credentialManager.clearCredentialState(ClearCredentialStateRequest())
         }
-        Firebase.auth.signOut()
+        if (com.google.firebase.FirebaseApp.getApps(context).isNotEmpty()) {
+            runCatching { Firebase.auth.signOut() }
+        }
     }
 }

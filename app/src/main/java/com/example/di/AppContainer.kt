@@ -26,26 +26,30 @@ import java.util.concurrent.TimeUnit
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
-    private val moshi: Moshi = Moshi.Builder()
-        .addLast(KotlinJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi by lazy {
+        Moshi.Builder()
+            .addLast(KotlinJsonAdapterFactory())
+            .build()
+    }
 
-    private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .addInterceptor { chain ->
-            val request = chain.request().newBuilder()
-                .header("User-Agent", "KorakaMusic/1.3 (Android)")
-                .header("Accept", "application/json")
-                .build()
-            chain.proceed(request)
-        }
-        .addInterceptor(HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.NONE
-        })
-        .build()
+    private val okHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .addInterceptor { chain ->
+                val request = chain.request().newBuilder()
+                    .header("User-Agent", "KorakaMusic/1.3 (Android)")
+                    .header("Accept", "application/json")
+                    .build()
+                chain.proceed(request)
+            }
+            .addInterceptor(HttpLoggingInterceptor().apply {
+                level = HttpLoggingInterceptor.Level.NONE
+            })
+            .build()
+    }
 
     private fun retrofit(baseUrl: String): Retrofit = Retrofit.Builder()
         .baseUrl(baseUrl)
@@ -53,32 +57,36 @@ class AppContainer(context: Context) {
         .addConverterFactory(MoshiConverterFactory.create(moshi))
         .build()
 
-    private val deezerApi = retrofit("https://api.deezer.com/").create(DeezerApiService::class.java)
-    private val audiusApi = retrofit("https://api.audius.co/").create(AudiusApiService::class.java)
-    private val lrcLibApi = retrofit("https://lrclib.net/").create(LrcLibApiService::class.java)
-    private val lyricsOvhApi = retrofit("https://api.lyrics.ovh/").create(LyricsOvhApiService::class.java)
-    private val youTubeApi = retrofit("https://www.googleapis.com/youtube/v3/").create(YouTubeDataApiService::class.java)
-    private val lyricsTranslator = LyricsTranslator(okHttpClient)
+    private val deezerApi by lazy { retrofit("https://api.deezer.com/").create(DeezerApiService::class.java) }
+    private val audiusApi by lazy { retrofit("https://api.audius.co/").create(AudiusApiService::class.java) }
+    private val lrcLibApi by lazy { retrofit("https://lrclib.net/").create(LrcLibApiService::class.java) }
+    private val lyricsOvhApi by lazy { retrofit("https://api.lyrics.ovh/").create(LyricsOvhApiService::class.java) }
+    private val youTubeApi by lazy { retrofit("https://www.googleapis.com/youtube/v3/").create(YouTubeDataApiService::class.java) }
+    private val lyricsTranslator by lazy { LyricsTranslator(okHttpClient) }
 
-    private val database: MusicDatabase = Room.databaseBuilder(
-        appContext,
-        MusicDatabase::class.java,
-        "koraka_music_db"
-    ).fallbackToDestructiveMigration(dropAllTables = true).build()
+    private val database: MusicDatabase by lazy {
+        Room.databaseBuilder(
+            appContext,
+            MusicDatabase::class.java,
+            "koraka_music_db"
+        ).fallbackToDestructiveMigration(dropAllTables = true).build()
+    }
 
-    val repository = MusicRepository(
-        deezerApi = deezerApi,
-        audiusApi = audiusApi,
-        lrcLibApi = lrcLibApi,
-        lyricsOvhApi = lyricsOvhApi,
-        youTubeApi = youTubeApi,
-        lyricsTranslator = lyricsTranslator,
-        dao = database.musicDao()
-    )
+    val repository: MusicRepository by lazy {
+        MusicRepository(
+            deezerApi = deezerApi,
+            audiusApi = audiusApi,
+            lrcLibApi = lrcLibApi,
+            lyricsOvhApi = lyricsOvhApi,
+            youTubeApi = youTubeApi,
+            lyricsTranslator = lyricsTranslator,
+            dao = database.musicDao()
+        )
+    }
 
-    val audioSettingsRepository = AudioSettingsRepository(appContext)
-    val cloudSyncRepository = CloudSyncRepository(appContext)
-    val socialChatRepository = SocialChatRepository(appContext)
-    val aiMusicService = AiMusicRecommendationService()
-    val gitHubUpdateChecker = GitHubUpdateChecker(okHttpClient)
+    val audioSettingsRepository: AudioSettingsRepository by lazy { AudioSettingsRepository(appContext) }
+    val cloudSyncRepository: CloudSyncRepository by lazy { CloudSyncRepository(appContext) }
+    val socialChatRepository: SocialChatRepository by lazy { SocialChatRepository(appContext) }
+    val aiMusicService: AiMusicRecommendationService by lazy { AiMusicRecommendationService() }
+    val gitHubUpdateChecker: GitHubUpdateChecker by lazy { GitHubUpdateChecker(okHttpClient) }
 }

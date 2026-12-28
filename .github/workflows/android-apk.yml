@@ -47,9 +47,12 @@ jobs:
             "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-37" || "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-37.0" || true
           fi
 
-      - name: Ensure .env, google-services.json (if secret set), and debug.keystore exist for CI build
+      - name: Prepare .env, google-services.json, and release signing keystore
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           if [ ! -f .env ]; then
             if [ -f .env.example ]; then
@@ -58,26 +61,38 @@ jobs:
               touch .env
             fi
           fi
+
           if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
-          if [ ! -f debug.keystore ]; then
+
+          KEYSTORE_FILE="${GITHUB_WORKSPACE}/my-upload-key.jks"
+          STORE_PASS="${RELEASE_STORE_PASSWORD:-koraka-release-key}"
+          KEY_PASS="${RELEASE_KEY_PASSWORD:-$STORE_PASS}"
+
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          elif [ ! -f "$KEYSTORE_FILE" ]; then
             keytool -genkeypair -noprompt \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass "$STORE_PASS" \
+              -alias upload \
+              -keypass "$KEY_PASS" \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+              -dname "CN=Koraka Music,O=Koraka,C=ID"
           fi
 
-      - name: Build Debug APK
+          echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+
+      - name: Build Lean Release APK (R8 Shrunk)
         run: |
           set -o pipefail
           GRADLE_ARGS=(
-            assembleDebug
+            assembleRelease
             --no-daemon
             --max-workers=2
             --stacktrace
@@ -89,6 +104,7 @@ jobs:
           else
             gradle "${GRADLE_ARGS[@]}" 2>&1 | tee gradle-build.log
           fi
+          ls -lh app/build/outputs/apk/release/app-release.apk
 
       - name: Write failure details to summary if build failed
         if: failure()
@@ -102,21 +118,23 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload APK Artifact
+      - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: koraka-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: koraka-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
-      - name: Attach APK to GitHub Release on version tag
+      - name: Attach Release APK to GitHub Release on version tag
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${GITHUB_REF_NAME}"
+          RELEASE_APK="Koraka-${TAG}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$RELEASE_APK"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" app/build/outputs/apk/debug/app-debug.apk --clobber
+            gh release upload "$TAG" "$RELEASE_APK" --clobber
           else
-            gh release create "$TAG" app/build/outputs/apk/debug/app-debug.apk --title "Koraka $TAG" --generate-notes
+            gh release create "$TAG" "$RELEASE_APK" --title "Koraka $TAG" --generate-notes
           fi
