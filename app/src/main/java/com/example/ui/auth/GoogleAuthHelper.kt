@@ -88,7 +88,9 @@ suspend fun signInWithGoogleInteractive(context: Context): Result<FirebaseUser> 
     val activity = context.findActivity()
         ?: return Result.failure(IllegalStateException("Activity tidak ditemukan."))
     val serverClientId = resolveDefaultWebClientId(context)
-        ?: return Result.failure(IllegalStateException("Google Sign-In configuration is not available in this build."))
+        ?: return Result.failure(
+            IllegalStateException("Google Sign-In belum aktif di Firebase Console. Buka Firebase Console > Authentication > Sign-in method, aktifkan 'Google', lalu unduh ulang google-services.json.")
+        )
 
     val credentialManager = CredentialManager.create(activity)
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId)

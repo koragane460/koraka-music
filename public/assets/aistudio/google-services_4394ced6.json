@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "82600624288",
+    "project_id": "koraka-music",
+    "storage_bucket": "koraka-music.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:82600624288:android:c8aa1a90a8d674c05449c5",
+        "android_client_info": {
+          "package_name": "com.aistudio.koraka.anmhdx"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBCN_U6ONoA2d5WIroZNU6yQyJv0FDaCyA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -17,9 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -30,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -41,12 +38,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.theme.LocalIsKorakaDark
 import kotlinx.coroutines.delay
@@ -219,96 +213,54 @@ fun KorakaSplashOverlay(
     onFinished: () -> Unit
 ) {
     val isDark = LocalIsKorakaDark.current
-    val bg = if (isDark) KorakaIconBgHex else MaterialTheme.colorScheme.background
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.koraka_app_icon)
-    } else {
-        null
-    }
+    val bg = if (isDark) Color(0xFF0F1414) else MaterialTheme.colorScheme.background
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val inkColor = if (isDark) Color(0xFFF4F3EE) else MaterialTheme.colorScheme.onBackground
 
-    // 4 interlocking diagonal polygon slices (with ~1.2% overlap to prevent hairline seams on lock)
-    val shardShapes = remember {
-        listOf(
-            // Piece 0: Upper-left vertical stem sector
-            GenericShape { s, _ ->
-                moveTo(0f, 0f)
-                lineTo(s.width * 0.56f, 0f)
-                lineTo(s.width * 0.43f, s.height * 0.58f)
-                lineTo(0f, s.height * 0.65f)
-                close()
-            },
-            // Piece 1: Upper-right sage play-wedge sector
-            GenericShape { s, _ ->
-                moveTo(s.width * 0.54f, 0f)
-                lineTo(s.width, 0f)
-                lineTo(s.width, s.height * 0.45f)
-                lineTo(s.width * 0.41f, s.height * 0.59f)
-                close()
-            },
-            // Piece 2: Lower-left anchor & inner dot sector
-            GenericShape { s, _ ->
-                moveTo(0f, s.height * 0.63f)
-                lineTo(s.width * 0.43f, s.height * 0.56f)
-                lineTo(s.width * 0.59f, s.height)
-                lineTo(0f, s.height)
-                close()
-            },
-            // Piece 3: Lower-right sweeping arc leg sector
-            GenericShape { s, _ ->
-                moveTo(s.width * 0.41f, s.height * 0.57f)
-                lineTo(s.width, s.height * 0.43f)
-                lineTo(s.width, s.height)
-                lineTo(s.width * 0.57f, s.height)
-                close()
-            }
-        )
-    }
-
-    // Initial buoyant scatter offsets (dp) and tilt angles (deg) for each shard
-    val shardStartOffsets = remember {
-        listOf(
-            Offset(-38f, -32f),
-            Offset(42f, -26f),
-            Offset(-30f, 38f),
-            Offset(36f, 34f)
-        )
-    }
-    val shardStartRotations = remember { listOf(-15f, 14f, 11f, -13f) }
-
-    val p0 = remember { Animatable(0f) }
-    val p1 = remember { Animatable(0f) }
-    val p2 = remember { Animatable(0f) }
-    val p3 = remember { Animatable(0f) }
-    val shardProgresses = remember { listOf(p0, p1, p2, p3) }
-
-    val shardAlpha = remember { Animatable(0f) }
-    val lockSolidAlpha = remember { Animatable(0f) }
-    val lockPulseScale = remember { Animatable(1f) }
+    val stemAnim = remember { Animatable(0f) }
+    val upperAnim = remember { Animatable(0f) }
+    val lowerAnim = remember { Animatable(0f) }
+    val dotAnim = remember { Animatable(0f) }
+    val logoScale = remember { Animatable(0.92f) }
     val exitAlpha = remember { Animatable(1f) }
 
     LaunchedEffect(Unit) {
-        launch {
-            shardAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
-        }
-        val springSpec = spring<Float>(
-            dampingRatio = 0.62f,
-            stiffness = 195f
-        )
-        // Buoyant staggered assembly of the 4 cut logo shards
-        shardProgresses.forEachIndexed { idx, anim ->
-            launch {
-                delay(idx * 65L)
-                anim.animateTo(1f, springSpec)
-            }
-        }
-        delay(760)
-        // Seamless lock into crisp un-sliced squircle icon with subtle settle pulse
-        launch { lockSolidAlpha.animateTo(1f, tween(180, easing = FastOutSlowInEasing)) }
-        lockPulseScale.animateTo(1.045f, tween(140, easing = FastOutSlowInEasing))
-        lockPulseScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 280f))
+        val springSpec = spring<Float>(dampingRatio = 0.68f, stiffness = 220f)
 
-        delay(260)
-        exitAlpha.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
+        // 1. Vertical main stem of "K" draws downward
+        launch {
+            stemAnim.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+        }
+
+        // 2. Upper diagonal leg extends smoothly upward-right
+        launch {
+            delay(130)
+            upperAnim.animateTo(1f, springSpec)
+        }
+
+        // 3. Lower curved acoustic wave flows out in signature primary color
+        launch {
+            delay(240)
+            lowerAnim.animateTo(1f, springSpec)
+        }
+
+        // 4. Accent sound dot pops into place
+        launch {
+            delay(360)
+            dotAnim.animateTo(
+                1f,
+                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 300f)
+            )
+        }
+
+        // Gentle fluid scale settle
+        launch {
+            logoScale.animateTo(1.04f, tween(420, easing = FastOutSlowInEasing))
+            logoScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 220f))
+        }
+
+        delay(1250)
+        exitAlpha.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
         onFinished()
     }
 
@@ -323,63 +275,84 @@ fun KorakaSplashOverlay(
             ) { onFinished() },
         contentAlignment = Alignment.Center
     ) {
-        val logoSize = 118.dp
-        val squircleShape = RoundedCornerShape(29.dp)
-        val borderColor = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f)
-
-        Box(
+        // Pure unboxed K monogram animation (no squircle, no card border, directly on canvas)
+        Canvas(
             modifier = Modifier
-                .size(logoSize)
-                .scale(lockPulseScale.value),
-            contentAlignment = Alignment.Center
+                .size(136.dp)
+                .scale(logoScale.value)
         ) {
-            // Render the 4 cut logo shards assembling buoyantly into the squircle
-            shardShapes.forEachIndexed { idx, sliceShape ->
-                val t = shardProgresses[idx].value
-                val inv = 1f - t
-                val off = shardStartOffsets[idx]
-                val rot = shardStartRotations[idx] * inv
-                val shardScale = 0.86f + 0.14f * t
+            val w = size.width
+            val h = size.height
+            val strokeW = (w * 0.11f).coerceAtLeast(8f)
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(shardAlpha.value * (1f - lockSolidAlpha.value * 0.92f))
-                        .offset {
-                            IntOffset(
-                                x = (off.x * inv).dp.roundToPx(),
-                                y = (off.y * inv).dp.roundToPx()
-                            )
-                        }
-                        .rotate(rot)
-                        .scale(shardScale)
-                        .clip(sliceShape)
-                        .clip(squircleShape)
-                ) {
-                    AsyncImage(
-                        model = R.drawable.koraka_app_icon,
-                        contentDescription = if (idx == 0) "Koraka" else null,
-                        placeholder = previewPainter,
-                        error = previewPainter,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+            // 1. Vertical main stem of "K"
+            val sP = stemAnim.value
+            if (sP > 0f) {
+                val startY = h * 0.14f
+                val totalH = h * 0.72f
+                drawLine(
+                    color = inkColor,
+                    start = Offset(w * 0.28f, startY),
+                    end = Offset(w * 0.28f, startY + totalH * sP),
+                    strokeWidth = strokeW * 1.15f,
+                    cap = StrokeCap.Round
+                )
             }
 
-            // Unified crisp Koraka squircle icon upon shard lock
-            if (lockSolidAlpha.value > 0f) {
-                AsyncImage(
-                    model = R.drawable.koraka_app_icon,
-                    contentDescription = "Koraka",
-                    placeholder = previewPainter,
-                    error = previewPainter,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(lockSolidAlpha.value)
-                        .clip(squircleShape)
-                        .border(1.dp, borderColor, squircleShape)
+            // 2. Upper diagonal branch of "K"
+            val uP = upperAnim.value
+            if (uP > 0f) {
+                val junctionX = w * 0.28f
+                val junctionY = h * 0.52f
+                val targetX = w * 0.68f
+                val targetY = h * 0.18f
+                drawLine(
+                    color = inkColor,
+                    start = Offset(junctionX, junctionY),
+                    end = Offset(
+                        junctionX + (targetX - junctionX) * uP,
+                        junctionY + (targetY - junctionY) * uP
+                    ),
+                    strokeWidth = strokeW,
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // 3. Lower curved acoustic wave leg of "K"
+            val lP = lowerAnim.value
+            if (lP > 0f) {
+                val curvePath = Path().apply {
+                    moveTo(w * 0.44f, h * 0.46f)
+                    cubicTo(
+                        w * 0.75f, h * 0.46f,
+                        w * 0.84f, h * 0.74f,
+                        w * 0.72f, h * 0.86f
+                    )
+                }
+                drawPath(
+                    path = curvePath,
+                    color = primaryColor.copy(alpha = lP),
+                    style = Stroke(
+                        width = strokeW * 1.05f * (0.85f + 0.15f * lP),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+            }
+
+            // 4. Accent sound dot with soft glowing pulse halo
+            val dP = dotAnim.value
+            if (dP > 0f) {
+                val dotCenter = Offset(w * 0.78f, h * 0.28f)
+                drawCircle(
+                    color = primaryColor.copy(alpha = 0.22f * dP),
+                    radius = w * 0.13f * dP,
+                    center = dotCenter
+                )
+                drawCircle(
+                    color = primaryColor.copy(alpha = dP),
+                    radius = w * 0.082f * dP,
+                    center = dotCenter
                 )
             }
         }
