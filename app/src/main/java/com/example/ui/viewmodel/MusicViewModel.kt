@@ -441,16 +441,33 @@ class MusicViewModel(
         val lyrics = _lyricsState.value ?: return ""
         val lines = lyrics.syncedLines
         if (lines.isEmpty()) return ""
-        val targetMs = if (state.lyricPositionMs > 0L) state.lyricPositionMs else state.positionMs
+        val targetMs = when (state.lyricSyncMode) {
+            LyricSyncMode.FOLLOW_AUDIO -> {
+                if (state.positionMs <= 0L) return ""
+                (state.positionMs + state.lyricOffsetMs).coerceAtLeast(0L)
+            }
+            LyricSyncMode.FULL_KARAOKE -> {
+                if (state.lyricPositionMs <= 0L) return ""
+                state.lyricPositionMs
+            }
+        }
         var bestText = ""
         for (i in lines.indices) {
-            if (lines[i].timestampMs <= targetMs + 200L) {
+            if (lines[i].timestampMs <= targetMs) {
                 bestText = lines[i].text
             } else {
                 break
             }
         }
-        return bestText.trim()
+        val trimmed = bestText.trim()
+        val isInstrumentalMarker = trimmed.isBlank() ||
+            trimmed.equals("♪", ignoreCase = true) ||
+            trimmed == "🎵" ||
+            trimmed == "🎶" ||
+            trimmed.equals("[instrumental]", ignoreCase = true) ||
+            trimmed.equals("(instrumental)", ignoreCase = true) ||
+            trimmed.equals("instrumental", ignoreCase = true)
+        return if (isInstrumentalMarker) "♪" else trimmed
     }
 
     private fun syncBridgeFromState(
@@ -2681,10 +2698,13 @@ class MusicViewModel(
 
     private fun fetchLyricsForTrack(track: MusicTrack) {
         lyricsJob?.cancel()
+        translateJob?.cancel()
+        _isTranslatingLyrics.value = false
         lyricsJob = viewModelScope.launch {
             _isLyricsLoading.value = true
             _lyricsState.value = null
             val lyrics = repository.fetchLyrics(track)
+            if (_playerState.value.currentTrack?.id != track.id) return@launch
             _lyricsState.value = lyrics
             _isLyricsLoading.value = false
             if (lyrics != null) {
@@ -2694,12 +2714,13 @@ class MusicViewModel(
                 )
                 val defaultOffset = audioSettings.value.defaultLyricOffsetMs
                 _playerState.update {
-                    val isFull = it.currentTrack?.isFullTrack == true
-                    it.copy(
+                    if (it.currentTrack?.id != track.id) it
+                    else it.copy(
                         fullDurationMs = updatedFull,
-                        lyricOffsetMs = if (isFull) defaultOffset else defaultOffset
+                        lyricOffsetMs = defaultOffset
                     )
                 }
+                syncBridgeFromState()
                 if (audioSettings.value.showLyricTranslation) {
                     maybeTranslateCurrentLyrics(audioSettings.value.lyricTranslationLang)
                 }

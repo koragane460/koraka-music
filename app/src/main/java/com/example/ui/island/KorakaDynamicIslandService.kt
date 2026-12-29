@@ -17,8 +17,8 @@ import android.view.Gravity
 import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -253,18 +253,31 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwne
     private fun screenWidthPx(): Int = resources.displayMetrics.widthPixels
     private fun screenHeightPx(): Int = resources.displayMetrics.heightPixels
 
+    private fun overlayWindowWidthPx(): Int =
+        minOf(dpToPx(368f), (screenWidthPx() - dpToPx(16f)).coerceAtLeast(dpToPx(240f)))
+
+    private fun safeHorizontalBoundPx(): Int =
+        ((screenWidthPx() - dpToPx(268f)) / 2 - dpToPx(12f)).coerceAtLeast(0)
+
+    private fun safeBottomBoundPx(windowHeightPx: Int): Int =
+        (screenHeightPx() - windowHeightPx - dpToPx(56f)).coerceAtLeast(dpToPx(160f))
+
     private fun applyWindowBounds(expandedBounds: Boolean) {
         val wm = windowManager ?: return
         val view = overlayView ?: return
         val params = overlayParams ?: return
-        val targetW = if (expandedBounds) dpToPx(368f) else dpToPx(296f)
-        val targetH = if (expandedBounds) dpToPx(264f) else dpToPx(72f)
+        val targetW = overlayWindowWidthPx()
+        val targetH = if (expandedBounds) dpToPx(264f) else dpToPx(64f)
         if (params.width != targetW || params.height != targetH) {
             params.width = targetW
             params.height = targetH
-            val maxX = ((screenWidthPx() - targetW) / 2).coerceAtLeast(0)
+            val maxX = safeHorizontalBoundPx()
+            val minY = dpToPx(6f)
+            val maxY = safeBottomBoundPx(targetH)
             params.x = params.x.coerceIn(-maxX, maxX)
+            params.y = params.y.coerceIn(minY, maxY)
             restX = restX.coerceIn(-maxX, maxX)
+            restY = restY.coerceIn(minY, maxY)
             runCatching { wm.updateViewLayout(view, params) }
         }
     }
@@ -302,18 +315,17 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwne
         }
 
         val params = WindowManager.LayoutParams(
-            dpToPx(296f),
-            dpToPx(72f),
+            overlayWindowWidthPx(),
+            dpToPx(64f),
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = restX
-            y = restY
+            x = restX.coerceIn(-safeHorizontalBoundPx(), safeHorizontalBoundPx())
+            y = restY.coerceIn(dpToPx(6f), safeBottomBoundPx(dpToPx(64f)))
         }
         overlayParams = params
 
@@ -335,7 +347,7 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwne
                 if (snap.hasTrack && snap.style.enabled) {
                     Box(
                         modifier = Modifier
-                            .wrapContentSize(Alignment.TopCenter)
+                            .fillMaxWidth()
                             .padding(top = 6.dp, bottom = 10.dp),
                         contentAlignment = Alignment.TopCenter
                     ) {
@@ -353,20 +365,22 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwne
                             onDragDelta = { dx, dy ->
                                 snapAnimator?.cancel()
                                 val p = overlayParams ?: return@KorakaDynamicIslandCard
-                                val maxX = ((screenWidthPx() - p.width) / 2 + dpToPx(64f)).coerceAtLeast(dpToPx(40f))
-                                val maxY = (screenHeightPx() - p.height - dpToPx(40f)).coerceAtLeast(dpToPx(180f))
+                                val maxX = safeHorizontalBoundPx()
+                                val minY = dpToPx(6f)
+                                val maxY = safeBottomBoundPx(p.height)
                                 p.x = (p.x + dx.toInt()).coerceIn(-maxX, maxX)
-                                p.y = (p.y + dy.toInt()).coerceIn(dpToPx(-60f), maxY)
+                                p.y = (p.y + dy.toInt()).coerceIn(minY, maxY)
                                 runCatching { windowManager?.updateViewLayout(this@apply, p) }
                             },
                             onDragRelease = { totalDx, totalDy ->
                                 val p = overlayParams ?: return@KorakaDynamicIslandCard
                                 val shouldDismiss = totalDy <= -125f || abs(totalDx) >= 220f
                                 if (!shouldDismiss) {
-                                    val maxX = ((screenWidthPx() - p.width) / 2).coerceAtLeast(0)
-                                    val maxY = (screenHeightPx() - p.height - dpToPx(80f)).coerceAtLeast(dpToPx(220f))
+                                    val maxX = safeHorizontalBoundPx()
+                                    val minY = dpToPx(6f)
+                                    val maxY = safeBottomBoundPx(p.height)
                                     val clampedX = p.x.coerceIn(-maxX, maxX)
-                                    val clampedY = p.y.coerceIn(dpToPx(10f), maxY)
+                                    val clampedY = p.y.coerceIn(minY, maxY)
                                     restX = clampedX
                                     restY = clampedY
                                     animatePositionTo(clampedX, clampedY)

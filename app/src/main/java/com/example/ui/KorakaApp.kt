@@ -122,6 +122,7 @@ import com.example.data.remote.GitHubUpdateChecker
 import com.example.data.repository.CloudSyncRepository
 import com.example.data.repository.MusicRepository
 import com.example.data.repository.SocialChatRepository
+import com.example.ui.auth.InAppGoogleWebAuthScreen
 import com.example.ui.components.CompactMiniPlayerPill
 import com.example.ui.components.DailyStreakGuideSheet
 import com.example.ui.components.FriendStreakGuideSheet
@@ -231,6 +232,7 @@ fun KorakaApp(
     var showDailyStreakGuide by remember { mutableStateOf(false) }
     var friendStreakGuideTarget by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var showStoryComposer by remember { mutableStateOf(false) }
+    var showGoogleWebAuth by remember { mutableStateOf(false) }
     var activeStoryAuthorUid by remember { mutableStateOf<String?>(null) }
     var showSplash by remember { mutableStateOf(true) }
     var hasPromptedNotifications by remember { mutableStateOf(false) }
@@ -380,7 +382,7 @@ fun KorakaApp(
             ) {
                 SettingsActions(
                     onGoogleSignIn = { viewModel.signInWithGoogle(context) },
-                    onGoogleWebSignIn = { viewModel.signInWithGoogleWeb(context) },
+                    onGoogleWebSignIn = { showGoogleWebAuth = true },
                     onSignOut = { viewModel.signOut(context) },
                     onSyncNow = viewModel::syncWithCloud,
                     onSpeedChange = viewModel::setPlaybackSpeed,
@@ -1113,8 +1115,16 @@ fun KorakaApp(
                     onSurfaceSelect = viewModel::setUiSurfaceStyle,
                     onAccentSelect = viewModel::setAccentPalette,
                     onGoogleSignIn = { viewModel.signInWithGoogle(context) },
-                    onGoogleWebSignIn = { viewModel.signInWithGoogleWeb(context) },
+                    onGoogleWebSignIn = { showGoogleWebAuth = true },
                     onComplete = { viewModel.setOnboardingCompleted(true) }
+                )
+            }
+
+            // Fullscreen In-App Google Web Login Overlay
+            if (showGoogleWebAuth) {
+                InAppGoogleWebAuthScreen(
+                    onClose = { showGoogleWebAuth = false },
+                    onLaunchSecureTabFallback = { viewModel.signInWithGoogleWeb(context) }
                 )
             }
 

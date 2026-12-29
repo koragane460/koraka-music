@@ -46,814 +46,1283 @@ fun findKorakaLanguage(code: String): KorakaLanguage =
 /**
  * English is the base default so non-Indonesian locales never fall back to Indonesian strings.
  */
+/**
+ * Compact immutable localization table backed by Map<String, String> so we never exceed
+ * the JVM/ART 255-parameter constructor limit (which caused ClassFormatError on startup).
+ */
 @Immutable
-data class KorakaStrings(
-    // Navigation
-    val navHome: String = "Home",
-    val navSearch: String = "Search",
-    val navFriends: String = "Friends",
-    val navExplore: String = "Explore",
-    val navLibrary: String = "Library",
-    val navAccount: String = "Settings",
+class KorakaStrings internal constructor(
+    internal val overrides: Map<String, String> = emptyMap(),
+    private val cacheKey: String = "custom"
+) {
+    private fun get(key: String, fallback: String): String = overrides[key] ?: fallback
 
-    // Greetings & Home
-    val greetMorning: String = "Good morning",
-    val greetAfternoon: String = "Good afternoon",
-    val greetEvening: String = "Good evening",
-    val greetNight: String = "Good night",
-    val homePopular: String = "Popular",
-    val homeFullAudioSub: String = "Full-length audio ready to play",
-    val homeRecent: String = "Recently Played",
-    val homeRegional: String = "Trending",
-    val homeArtists: String = "Top Artists",
-    val homeGlobal: String = "Global Charts",
-    val homeTopTenSub: String = "Current top 10 worldwide",
-    val homeMoods: String = "Moods & Genres",
-    val homeSpotlight: String = "Spotlight",
-    val homeSpotlightSub: String = "Notable releases playing right now",
-    val homeAiTitle: String = "Koraka AI Assistant",
-    val homeAiSub: String = "Chat for songs, remixes, and tailored mixes",
-    val homeGenreTitle: String = "Browse by Genre",
-    val homeGenreSub: String = "Tap any style to open tracks and artists",
+    fun withOverrides(vararg pairs: Pair<String, String>): KorakaStrings =
+        KorakaStrings(overrides + pairs.toMap(), "${cacheKey}_ext")
 
-    // Common actions
-    val actionPlay: String = "Play",
-    val actionPlayAll: String = "Play All",
-    val actionShuffle: String = "Shuffle",
-    val actionLyrics: String = "Lyrics",
-    val actionVideo: String = "Video",
-    val actionTimer: String = "Timer",
-    val actionQueue: String = "Queue",
-    val actionStudio: String = "Studio",
-    val actionFollow: String = "Follow",
-    val actionFollowing: String = "Following",
-    val actionUnfollow: String = "Unfollow",
-    val actionTranslate: String = "Translate",
-    val actionSearch: String = "Search songs, artists, or albums",
-    val actionBack: String = "Back",
-    val actionSkip: String = "Skip",
-    val actionNext: String = "Continue",
-    val actionStart: String = "Get Started",
-    val actionSave: String = "Save",
-    val actionCancel: String = "Cancel",
-    val actionCreate: String = "Create",
-    val actionClear: String = "Clear",
-    val actionShare: String = "Share",
-    val actionRetry: String = "Retry",
-    val actionClose: String = "Close",
-    val actionDone: String = "Done",
-    val actionRefresh: String = "Refresh",
-    val songsUnit: String = "songs",
-    val albumsUnit: String = "albums",
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is KorakaStrings && cacheKey == other.cacheKey && overrides == other.overrides)
 
-    // Search
-    val searchSongs: String = "Songs",
-    val searchAlbums: String = "Albums",
-    val searchArtists: String = "Artists",
-    val searchRecent: String = "Recent Searches",
-    val searchExploreGenre: String = "Genres & Collections",
-    val searchExploreGenreSub: String = "Tap a category to explore curated tracks and artists",
-    val searchAiTitle: String = "Describe a mood with Koraka AI",
-    val searchAiSub: String = "Ask for songs, remixes, or late-night soundtracks",
-
-    // Library
-    val libTitle: String = "Library",
-    val libLiked: String = "Liked",
-    val libLikedSongs: String = "Liked Songs",
-    val libPlaylists: String = "Playlists",
-    val libLocal: String = "Device",
-    val libHistory: String = "History",
-    val libArtists: String = "Artists",
-    val libStats: String = "Overview",
-    val libNewPlaylist: String = "New Playlist",
-    val libImportLocal: String = "Import Audio",
-    val libSortAz: String = "Sort: A-Z",
-    val libSortRecent: String = "Sort: Recent",
-    val libPlaylistDescHint: String = "Description (optional)",
-    val libPlaylistNameHint: String = "Playlist name",
-    val libEmptyLiked: String = "No liked songs yet. Tap the heart icon on any track.",
-    val libEmptyPlaylists: String = "No playlists yet. Create one to organize your favorite tracks.",
-    val libEmptyLocal: String = "No local audio files imported yet.",
-    val libEmptyHistory: String = "Your listening history is still empty.",
-    val libEmptyArtists: String = "Not following any artists yet.",
-    val libAddToPlaylistTitle: String = "Add to Playlist",
-    val libNewPlaylistPlaceholder: String = "New playlist...",
-    val libNoPlaylistSheetNote: String = "No playlists yet. Create one above, then tap to add this song.",
-
-    // Friends & Real-time Chat
-    val friendsTitle: String = "Friends & Chat",
-    val friendsSubtitle: String = "Real-time messaging and music sharing",
-    val friendsYourIdLabel: String = "Your Koraka ID",
-    val friendsCopiedId: String = "Koraka ID copied",
-    val friendsAddBtn: String = "Add Friend",
-    val friendsAddTitle: String = "Find Friends",
-    val friendsSearchHint: String = "Search Koraka ID (e.g. KR-2) or name...",
-    val friendsSearchPrompt: String = "Enter a Koraka ID like KR-2 or a friend's name to connect.",
-    val friendsSearchEmpty: String = "No matching Koraka account found.",
-    val friendsEmptyTitle: String = "No friends added yet",
-    val friendsEmptySub: String = "Tap Add Friend to find listeners by Koraka ID or name and start chatting.",
-    val friendsRemove: String = "Remove",
-    val friendsRemoveTitle: String = "Remove Friend",
-    val friendsRemoveConfirm: String = "Remove this friend from your list?",
-    val friendsOnline: String = "Online",
-    val friendsOffline: String = "Offline",
-    val friendsTyping: String = "Typing...",
-    val friendsLastSeen: String = "Last active",
-    val friendsMsgPlaceholder: String = "Write a message...",
-    val friendsSharePlaying: String = "Send current track",
-    val friendsTapToPlay: String = "Tap to play track",
-    val friendsAddedLabel: String = "Friend",
-    val friendsNewIncoming: String = "New chat",
-    val friendsStartChatHint: String = "Say hello and share music together.",
-
-    // AI Music Chat
-    val aiTitle: String = "Koraka AI",
-    val aiSubtitle: String = "Music Companion",
-    val aiEmptyTitle: String = "Ask anything about music",
-    val aiEmptySub: String = "Describe a feeling, occasion, tempo, or genre. Koraka AI picks at least 5 real songs ready to play or remix.",
-    val aiStarter1: String = "Recommend heartbreak songs for a rainy midnight drive",
-    val aiStarter2: String = "Acoustic indie tracks for calm morning coffee",
-    val aiStarter3: String = "High-energy electronic remixes for running",
-    val aiStarter4: String = "Smooth late-night R&B and neo-soul songs",
-    val aiPlaceholder: String = "Ask for songs, vibes, or remixes...",
-    val aiThinking: String = "Selecting tracks...",
-    val aiPlayBtn: String = "Play",
-    val aiRemixBtn: String = "Remix",
-    val aiAddPlaylistBtn: String = "+ Playlist",
-    val aiNewChat: String = "New chat",
-
-    // Artist & Collection
-    val artistAbout: String = "About",
-    val artistVerified: String = "Verified Artist",
-    val artistFollowers: String = "followers",
-    val artistAlbums: String = "Albums & Singles",
-    val artistTopSongs: String = "Top Tracks",
-    val artistHighlights: String = "Highlights",
-
-    // Player
-    val playerNowPlaying: String = "Now Playing",
-    val playerLyrics: String = "Lyrics",
-    val playerVideoLyrics: String = "Video & Lyrics",
-    val playerSwipeHint: String = "Swipe left or right to skip",
-    val playerYtUnavailable: String = "Video embedding restricted here",
-    val playerFallbackAudio: String = "Play Audio",
-    val playerOpenYtMusic: String = "Open in YouTube Music",
-    val playerTrackInfo: String = "Track Info",
-    val playerQueueTitle: String = "Playback Queue",
-    val playerSleepTimer: String = "Sleep Timer",
-    val playerSleepOff: String = "Off",
-
-    // Settings
-    val settingsTitle: String = "Settings",
-    val settingsProfileSignIn: String = "Sign in with Google",
-    val settingsProfileSignInSub: String = "Sync likes, playlists, friends, and Koraka ID",
-    val settingsConnected: String = "Connected",
-    val settingsNotSignedIn: String = "Not signed in",
-    val settingsAccount: String = "Account & Google",
-    val settingsChangePhoto: String = "Change Photo",
-    val settingsResetPhoto: String = "Use Google Photo",
-    val settingsPhotoUpdated: String = "Profile photo updated",
-    val settingsPhotoReset: String = "Profile photo restored",
-    val settingsAudio: String = "Audio & Playback",
-    val settingsLyrics: String = "Lyrics & Translation",
-    val settingsDisplay: String = "Appearance & Theme",
-    val settingsLanguage: String = "Language & Country",
-    val settingsCatalog: String = "Catalog & Region",
-    val settingsTimer: String = "Sleep Timer, Haptics & Alerts",
-    val settingsNotif: String = "Notifications",
-    val settingsNotifSub: String = "Friend messages, shared tracks, & update alerts",
-    val settingsNotifEnabled: String = "Notifications active for friend messages & updates",
-    val settingsNotifDisabled: String = "Notifications are currently disabled",
-    val settingsNotifAllowBtn: String = "Allow Notifications",
-    val settingsNotifOpenSettings: String = "Notification Settings",
-    val notifFriendAddedBody: String = "added to your Friends list",
-    val notifNewMessageFallback: String = "Sent you a new message",
-    val notifUpdateBody: String = "New Koraka release is ready to download",
-    val settingsStorage: String = "Storage & Privacy",
-    val settingsUpdates: String = "GitHub Updates",
-    val settingsUpdatesSub: String = "Owner-only release repository & APK checks",
-    val settingsUpdatesOwnerLocked: String = "Restricted to verified owner KR-1",
-    val settingsAbout: String = "About & Legal",
-    val settingsLanguageSearch: String = "Search language or country...",
-    val themeDark: String = "Dark",
-    val themeLight: String = "Light",
-    val themeSystem: String = "Auto",
-    val surfaceGlass: String = "Liquid Glass",
-    val surfaceNormal: String = "Normal",
-    val surfaceDefault: String = "Default",
-
-    // Onboarding
-    val onboardingTagline: String = "Music is your way.",
-    val onboardingSub: String = "Discover favorites, follow synced lyrics, chat with friends, and craft music posters.",
-    val onboardingLangTitle: String = "Choose Your Language",
-    val onboardingLangSub: String = "The whole interface adapts immediately to your language.",
-    val onboardingLookTitle: String = "Style Your Look",
-    val onboardingLookSub: String = "Pick dark, light, or liquid glass surfaces.",
-    val onboardingGoogleTitle: String = "Sign In to Koraka",
-    val onboardingGoogleSub: String = "Connect your Google account for your Koraka ID, cloud playlists, and chat.",
-    val onboardingGoogleBtn: String = "Continue with Google",
-    val onboardingSkipHome: String = "Enter Koraka",
-
-    // Poster Studio
-    val studioTitle: String = "Poster Studio",
-    val studioCardsSubtitle: String = "Drag & adjust 3D cards",
-    val studioUploadPhoto: String = "Background",
-    val studioReplacePhoto: String = "Change BG",
-    val studioPickSong: String = "Songs",
-    val studioPickLyric: String = "Lyric",
-    val studioEditLyric: String = "Edit Lyric",
-    val studioLayerFront: String = "In Front",
-    val studioLayerBack: String = "Behind",
-    val studioLayerSplit: String = "Split",
-    val studioTabStyle: String = "Style",
-    val studioTabTransform: String = "3D & Pos",
-    val studioTabLayer: String = "Layer",
-    val studioTabMotion: String = "Motion",
-    val studioTabColor: String = "Color",
-    val studioSubjectCutoutReady: String = "Subject cutout ready",
-    val studioSubjectCutoutHint: String = "Pick a photo with a person or subject to place cards behind",
-
-    // Onboarding Web OAuth & UI labels
-    val onboardingGoogleWebBtn: String = "Google Browser Sign-In (No SHA-1)",
-    val onboardingConnecting: String = "Connecting...",
-    val onboardingChipLyrics: String = "Synced Lyrics",
-    val onboardingChipSocial: String = "Friends & Chat",
-    val onboardingChipStudio: String = "Poster Studio",
-    val onboardingBadgeLanguage: String = "LANGUAGE",
-    val onboardingBadgeLook: String = "APPEARANCE",
-    val onboardingPreviewTitle: String = "Koraka Preview",
-    val onboardingThemeLabel: String = "Theme Mode",
-    val onboardingSurfaceLabel: String = "Surface Style",
-    val onboardingAccentLabel: String = "Accent Color",
-    val onboardingPrivacyLink: String = "Privacy Policy",
-    val onboardingTermsLink: String = "Terms of Service",
-
-    // Relative time & Stories
-    val timeJustNow: String = "Just now",
-    val timeMinutesAgoFmt: String = "%dm ago",
-    val timeHoursAgoFmt: String = "%dh ago",
-    val storyTitleCreate: String = "Create 24h Story",
-    val storyTextPlaceholder: String = "Write a caption, lyric, or mood...",
-    val storyPickPhoto: String = "Photo",
-    val storyPickVideo: String = "Video",
-    val storyRemoveMedia: String = "Remove",
-    val storyAttachTrack: String = "Include Now Playing track",
-    val storyPublish: String = "Post Story",
-    val storyDeleteTitle: String = "Delete Story?",
-    val storyDeleteConfirm: String = "This story will be deleted permanently and no longer visible.",
-    val storyDeleteBtn: String = "Delete",
-    val storyViewersTitle: String = "Viewed by",
-    val storyNoViewersYet: String = "No viewers yet",
-    val storyReplyPlaceholder: String = "Send a reply...",
-    val storyPublishedNotice: String = "Story posted for 24h!",
-    val storyReplySentNotice: String = "Reply sent",
-    val storyYourStoryLabel: String = "Your Story",
-    val storyViewCountFmt: String = "%d views",
-
-    // Streaks
-    val streakDailyTitleFmt: String = "Your streak is %d days",
-    val streakDailySub: String = "Listen daily to evolve your flame gradient",
-    val streakFriendTitleFmt: String = "Chat streak: %d days",
-    val streakFriendSub: String = "Send a message or song daily with %s",
-    val streakGuideTitle: String = "Flame Tiers",
-
-    // Search, Artist, Friends & Providers
-    val homePopularSubtitle: String = "Trending & full tracks ready to play",
-    val searchHeroTitle: String = "Search",
-    val searchHeroSubtitle: String = "Find songs, artists, albums, or trending hits",
-    val searchTrendingNow: String = "Trending Now",
-    val searchResultsTopNote: String = "Sorted by popularity",
-    val providerSheetTitle: String = "Audio & Video Source",
-    val providerSheetSub: String = "Switch source directly if playback stalls or fails.",
-    val providerYtFullTitle: String = "YouTube Full (In-App)",
-    val providerYtFullSub: String = "Full duration · Keeps running when minimized",
-    val providerMirrorTitle: String = "Full Audio Mirror",
-    val providerMirrorSub: String = "Full-duration audio stream without video",
-    val providerDirectTitle: String = "Audius / Preview Audio",
-    val providerDirectSub: String = "Direct catalog audio stream",
-    val providerYtMusicTitle: String = "Open in YouTube Music",
-    val providerYtMusicSub: String = "Continue in the official YouTube Music app",
-    val providerTryAltYt: String = "Try Another YouTube Video",
-    val artistBiographyLoading: String = "Loading biography...",
-    val friendsIdShareHint: String = "Share this ID with friends",
-    val friendsIdLoading: String = "Loading Koraka ID...",
-    val friendsRequestsTitle: String = "Friend Requests",
-    val friendsChatsTitle: String = "Chats",
-    val friendsSuggestedTitle: String = "Koraka Listeners",
-    val friendsFindSub: String = "Search instantly by Koraka ID or name",
-    val friendsAccept: String = "Accept",
-    val friendsDecline: String = "Decline",
-    val friendsChatNow: String = "Chat",
-    val friendsRequested: String = "Sent",
-    val settingsGoogleWebFallbackBtn: String = "Sign in via Google Browser (No SHA-1)",
-    val homeFocusTitle: String = "Focus & Study Mode",
-    val homeFocusSub: String = "Pomodoro timer while listening to music",
-    val homeFocusRemainingFmt: String = "%dm remaining",
-    val homeTopAlbumsTitle: String = "Featured Albums & Releases",
-    val homeTopAlbumsSub: String = "Curated albums from popular artists"
-)
-
+    override fun hashCode(): Int = 31 * cacheKey.hashCode() + overrides.hashCode()
+    val navHome: String get() = get("navHome", "Home")
+    val navSearch: String get() = get("navSearch", "Search")
+    val navFriends: String get() = get("navFriends", "Friends")
+    val navExplore: String get() = get("navExplore", "Explore")
+    val navLibrary: String get() = get("navLibrary", "Library")
+    val navAccount: String get() = get("navAccount", "Settings")
+    val greetMorning: String get() = get("greetMorning", "Good morning")
+    val greetAfternoon: String get() = get("greetAfternoon", "Good afternoon")
+    val greetEvening: String get() = get("greetEvening", "Good evening")
+    val greetNight: String get() = get("greetNight", "Good night")
+    val homePopular: String get() = get("homePopular", "Popular")
+    val homeFullAudioSub: String get() = get("homeFullAudioSub", "Full-length audio ready to play")
+    val homeRecent: String get() = get("homeRecent", "Recently Played")
+    val homeRegional: String get() = get("homeRegional", "Trending")
+    val homeArtists: String get() = get("homeArtists", "Top Artists")
+    val homeGlobal: String get() = get("homeGlobal", "Global Charts")
+    val homeTopTenSub: String get() = get("homeTopTenSub", "Current top 10 worldwide")
+    val homeMoods: String get() = get("homeMoods", "Moods & Genres")
+    val homeSpotlight: String get() = get("homeSpotlight", "Spotlight")
+    val homeSpotlightSub: String get() = get("homeSpotlightSub", "Notable releases playing right now")
+    val homeAiTitle: String get() = get("homeAiTitle", "Koraka AI Assistant")
+    val homeAiSub: String get() = get("homeAiSub", "Chat for songs, remixes, and tailored mixes")
+    val homeGenreTitle: String get() = get("homeGenreTitle", "Browse by Genre")
+    val homeGenreSub: String get() = get("homeGenreSub", "Tap any style to open tracks and artists")
+    val actionPlay: String get() = get("actionPlay", "Play")
+    val actionPlayAll: String get() = get("actionPlayAll", "Play All")
+    val actionShuffle: String get() = get("actionShuffle", "Shuffle")
+    val actionLyrics: String get() = get("actionLyrics", "Lyrics")
+    val actionVideo: String get() = get("actionVideo", "Video")
+    val actionTimer: String get() = get("actionTimer", "Timer")
+    val actionQueue: String get() = get("actionQueue", "Queue")
+    val actionStudio: String get() = get("actionStudio", "Studio")
+    val actionFollow: String get() = get("actionFollow", "Follow")
+    val actionFollowing: String get() = get("actionFollowing", "Following")
+    val actionUnfollow: String get() = get("actionUnfollow", "Unfollow")
+    val actionTranslate: String get() = get("actionTranslate", "Translate")
+    val actionSearch: String get() = get("actionSearch", "Search songs, artists, or albums")
+    val actionBack: String get() = get("actionBack", "Back")
+    val actionSkip: String get() = get("actionSkip", "Skip")
+    val actionNext: String get() = get("actionNext", "Continue")
+    val actionStart: String get() = get("actionStart", "Get Started")
+    val actionSave: String get() = get("actionSave", "Save")
+    val actionCancel: String get() = get("actionCancel", "Cancel")
+    val actionCreate: String get() = get("actionCreate", "Create")
+    val actionClear: String get() = get("actionClear", "Clear")
+    val actionShare: String get() = get("actionShare", "Share")
+    val actionRetry: String get() = get("actionRetry", "Retry")
+    val actionClose: String get() = get("actionClose", "Close")
+    val actionDone: String get() = get("actionDone", "Done")
+    val actionRefresh: String get() = get("actionRefresh", "Refresh")
+    val songsUnit: String get() = get("songsUnit", "songs")
+    val albumsUnit: String get() = get("albumsUnit", "albums")
+    val searchSongs: String get() = get("searchSongs", "Songs")
+    val searchAlbums: String get() = get("searchAlbums", "Albums")
+    val searchArtists: String get() = get("searchArtists", "Artists")
+    val searchRecent: String get() = get("searchRecent", "Recent Searches")
+    val searchExploreGenre: String get() = get("searchExploreGenre", "Genres & Collections")
+    val searchExploreGenreSub: String get() = get("searchExploreGenreSub", "Tap a category to explore curated tracks and artists")
+    val searchAiTitle: String get() = get("searchAiTitle", "Describe a mood with Koraka AI")
+    val searchAiSub: String get() = get("searchAiSub", "Ask for songs, remixes, or late-night soundtracks")
+    val libTitle: String get() = get("libTitle", "Library")
+    val libLiked: String get() = get("libLiked", "Liked")
+    val libLikedSongs: String get() = get("libLikedSongs", "Liked Songs")
+    val libPlaylists: String get() = get("libPlaylists", "Playlists")
+    val libLocal: String get() = get("libLocal", "Device")
+    val libHistory: String get() = get("libHistory", "History")
+    val libArtists: String get() = get("libArtists", "Artists")
+    val libStats: String get() = get("libStats", "Overview")
+    val libNewPlaylist: String get() = get("libNewPlaylist", "New Playlist")
+    val libImportLocal: String get() = get("libImportLocal", "Import Audio")
+    val libSortAz: String get() = get("libSortAz", "Sort: A-Z")
+    val libSortRecent: String get() = get("libSortRecent", "Sort: Recent")
+    val libPlaylistDescHint: String get() = get("libPlaylistDescHint", "Description (optional)")
+    val libPlaylistNameHint: String get() = get("libPlaylistNameHint", "Playlist name")
+    val libEmptyLiked: String get() = get("libEmptyLiked", "No liked songs yet. Tap the heart icon on any track.")
+    val libEmptyPlaylists: String get() = get("libEmptyPlaylists", "No playlists yet. Create one to organize your favorite tracks.")
+    val libEmptyLocal: String get() = get("libEmptyLocal", "No local audio files imported yet.")
+    val libEmptyHistory: String get() = get("libEmptyHistory", "Your listening history is still empty.")
+    val libEmptyArtists: String get() = get("libEmptyArtists", "Not following any artists yet.")
+    val libAddToPlaylistTitle: String get() = get("libAddToPlaylistTitle", "Add to Playlist")
+    val libNewPlaylistPlaceholder: String get() = get("libNewPlaylistPlaceholder", "New playlist...")
+    val libNoPlaylistSheetNote: String get() = get("libNoPlaylistSheetNote", "No playlists yet. Create one above, then tap to add this song.")
+    val friendsTitle: String get() = get("friendsTitle", "Friends & Chat")
+    val friendsSubtitle: String get() = get("friendsSubtitle", "Real-time messaging and music sharing")
+    val friendsYourIdLabel: String get() = get("friendsYourIdLabel", "Your Koraka ID")
+    val friendsCopiedId: String get() = get("friendsCopiedId", "Koraka ID copied")
+    val friendsAddBtn: String get() = get("friendsAddBtn", "Add Friend")
+    val friendsAddTitle: String get() = get("friendsAddTitle", "Find Friends")
+    val friendsSearchHint: String get() = get("friendsSearchHint", "Search Koraka ID (e.g. KR-2) or name...")
+    val friendsSearchPrompt: String get() = get("friendsSearchPrompt", "Enter a Koraka ID like KR-2 or a friend's name to connect.")
+    val friendsSearchEmpty: String get() = get("friendsSearchEmpty", "No matching Koraka account found.")
+    val friendsEmptyTitle: String get() = get("friendsEmptyTitle", "No friends added yet")
+    val friendsEmptySub: String get() = get("friendsEmptySub", "Tap Add Friend to find listeners by Koraka ID or name and start chatting.")
+    val friendsRemove: String get() = get("friendsRemove", "Remove")
+    val friendsRemoveTitle: String get() = get("friendsRemoveTitle", "Remove Friend")
+    val friendsRemoveConfirm: String get() = get("friendsRemoveConfirm", "Remove this friend from your list?")
+    val friendsOnline: String get() = get("friendsOnline", "Online")
+    val friendsOffline: String get() = get("friendsOffline", "Offline")
+    val friendsTyping: String get() = get("friendsTyping", "Typing...")
+    val friendsLastSeen: String get() = get("friendsLastSeen", "Last active")
+    val friendsMsgPlaceholder: String get() = get("friendsMsgPlaceholder", "Write a message...")
+    val friendsSharePlaying: String get() = get("friendsSharePlaying", "Send current track")
+    val friendsTapToPlay: String get() = get("friendsTapToPlay", "Tap to play track")
+    val friendsAddedLabel: String get() = get("friendsAddedLabel", "Friend")
+    val friendsNewIncoming: String get() = get("friendsNewIncoming", "New chat")
+    val friendsStartChatHint: String get() = get("friendsStartChatHint", "Say hello and share music together.")
+    val aiTitle: String get() = get("aiTitle", "Koraka AI")
+    val aiSubtitle: String get() = get("aiSubtitle", "Music Companion")
+    val aiEmptyTitle: String get() = get("aiEmptyTitle", "Ask anything about music")
+    val aiEmptySub: String get() = get("aiEmptySub", "Describe a feeling, occasion, tempo, or genre. Koraka AI picks at least 5 real songs ready to play or remix.")
+    val aiStarter1: String get() = get("aiStarter1", "Recommend heartbreak songs for a rainy midnight drive")
+    val aiStarter2: String get() = get("aiStarter2", "Acoustic indie tracks for calm morning coffee")
+    val aiStarter3: String get() = get("aiStarter3", "High-energy electronic remixes for running")
+    val aiStarter4: String get() = get("aiStarter4", "Smooth late-night R&B and neo-soul songs")
+    val aiPlaceholder: String get() = get("aiPlaceholder", "Ask for songs, vibes, or remixes...")
+    val aiThinking: String get() = get("aiThinking", "Selecting tracks...")
+    val aiPlayBtn: String get() = get("aiPlayBtn", "Play")
+    val aiRemixBtn: String get() = get("aiRemixBtn", "Remix")
+    val aiAddPlaylistBtn: String get() = get("aiAddPlaylistBtn", "+ Playlist")
+    val aiNewChat: String get() = get("aiNewChat", "New chat")
+    val artistAbout: String get() = get("artistAbout", "About")
+    val artistVerified: String get() = get("artistVerified", "Verified Artist")
+    val artistFollowers: String get() = get("artistFollowers", "followers")
+    val artistAlbums: String get() = get("artistAlbums", "Albums & Singles")
+    val artistTopSongs: String get() = get("artistTopSongs", "Top Tracks")
+    val artistHighlights: String get() = get("artistHighlights", "Highlights")
+    val playerNowPlaying: String get() = get("playerNowPlaying", "Now Playing")
+    val playerLyrics: String get() = get("playerLyrics", "Lyrics")
+    val playerVideoLyrics: String get() = get("playerVideoLyrics", "Video & Lyrics")
+    val playerSwipeHint: String get() = get("playerSwipeHint", "Swipe left or right to skip")
+    val playerYtUnavailable: String get() = get("playerYtUnavailable", "Video embedding restricted here")
+    val playerFallbackAudio: String get() = get("playerFallbackAudio", "Play Audio")
+    val playerOpenYtMusic: String get() = get("playerOpenYtMusic", "Open in YouTube Music")
+    val playerTrackInfo: String get() = get("playerTrackInfo", "Track Info")
+    val playerQueueTitle: String get() = get("playerQueueTitle", "Playback Queue")
+    val playerSleepTimer: String get() = get("playerSleepTimer", "Sleep Timer")
+    val playerSleepOff: String get() = get("playerSleepOff", "Off")
+    val settingsTitle: String get() = get("settingsTitle", "Settings")
+    val settingsProfileSignIn: String get() = get("settingsProfileSignIn", "Sign in with Google")
+    val settingsProfileSignInSub: String get() = get("settingsProfileSignInSub", "Sync likes, playlists, friends, and Koraka ID")
+    val settingsConnected: String get() = get("settingsConnected", "Connected")
+    val settingsNotSignedIn: String get() = get("settingsNotSignedIn", "Not signed in")
+    val settingsAccount: String get() = get("settingsAccount", "Account & Google")
+    val settingsChangePhoto: String get() = get("settingsChangePhoto", "Change Photo")
+    val settingsResetPhoto: String get() = get("settingsResetPhoto", "Use Google Photo")
+    val settingsPhotoUpdated: String get() = get("settingsPhotoUpdated", "Profile photo updated")
+    val settingsPhotoReset: String get() = get("settingsPhotoReset", "Profile photo restored")
+    val settingsAudio: String get() = get("settingsAudio", "Audio & Playback")
+    val settingsLyrics: String get() = get("settingsLyrics", "Lyrics & Translation")
+    val settingsDisplay: String get() = get("settingsDisplay", "Appearance & Theme")
+    val settingsLanguage: String get() = get("settingsLanguage", "Language & Country")
+    val settingsCatalog: String get() = get("settingsCatalog", "Catalog & Region")
+    val settingsTimer: String get() = get("settingsTimer", "Sleep Timer, Haptics & Alerts")
+    val settingsNotif: String get() = get("settingsNotif", "Notifications")
+    val settingsNotifSub: String get() = get("settingsNotifSub", "Friend messages, shared tracks, & update alerts")
+    val settingsNotifEnabled: String get() = get("settingsNotifEnabled", "Notifications active for friend messages & updates")
+    val settingsNotifDisabled: String get() = get("settingsNotifDisabled", "Notifications are currently disabled")
+    val settingsNotifAllowBtn: String get() = get("settingsNotifAllowBtn", "Allow Notifications")
+    val settingsNotifOpenSettings: String get() = get("settingsNotifOpenSettings", "Notification Settings")
+    val notifFriendAddedBody: String get() = get("notifFriendAddedBody", "added to your Friends list")
+    val notifNewMessageFallback: String get() = get("notifNewMessageFallback", "Sent you a new message")
+    val notifUpdateBody: String get() = get("notifUpdateBody", "New Koraka release is ready to download")
+    val settingsStorage: String get() = get("settingsStorage", "Storage & Privacy")
+    val settingsUpdates: String get() = get("settingsUpdates", "GitHub Updates")
+    val settingsUpdatesSub: String get() = get("settingsUpdatesSub", "Owner-only release repository & APK checks")
+    val settingsUpdatesOwnerLocked: String get() = get("settingsUpdatesOwnerLocked", "Restricted to verified owner KR-1")
+    val settingsAbout: String get() = get("settingsAbout", "About & Legal")
+    val settingsLanguageSearch: String get() = get("settingsLanguageSearch", "Search language or country...")
+    val themeDark: String get() = get("themeDark", "Dark")
+    val themeLight: String get() = get("themeLight", "Light")
+    val themeSystem: String get() = get("themeSystem", "Auto")
+    val surfaceGlass: String get() = get("surfaceGlass", "Liquid Glass")
+    val surfaceNormal: String get() = get("surfaceNormal", "Normal")
+    val surfaceDefault: String get() = get("surfaceDefault", "Default")
+    val onboardingTagline: String get() = get("onboardingTagline", "Music is your way.")
+    val onboardingSub: String get() = get("onboardingSub", "Discover favorites, follow synced lyrics, chat with friends, and craft music posters.")
+    val onboardingLangTitle: String get() = get("onboardingLangTitle", "Choose Your Language")
+    val onboardingLangSub: String get() = get("onboardingLangSub", "The whole interface adapts immediately to your language.")
+    val onboardingLookTitle: String get() = get("onboardingLookTitle", "Style Your Look")
+    val onboardingLookSub: String get() = get("onboardingLookSub", "Pick dark, light, or liquid glass surfaces.")
+    val onboardingGoogleTitle: String get() = get("onboardingGoogleTitle", "Sign In to Koraka")
+    val onboardingGoogleSub: String get() = get("onboardingGoogleSub", "Connect your Google account for your Koraka ID, cloud playlists, and chat.")
+    val onboardingGoogleBtn: String get() = get("onboardingGoogleBtn", "Continue with Google")
+    val onboardingSkipHome: String get() = get("onboardingSkipHome", "Enter Koraka")
+    val studioTitle: String get() = get("studioTitle", "Poster Studio")
+    val studioCardsSubtitle: String get() = get("studioCardsSubtitle", "Drag & adjust 3D cards")
+    val studioUploadPhoto: String get() = get("studioUploadPhoto", "Background")
+    val studioReplacePhoto: String get() = get("studioReplacePhoto", "Change BG")
+    val studioPickSong: String get() = get("studioPickSong", "Songs")
+    val studioPickLyric: String get() = get("studioPickLyric", "Lyric")
+    val studioEditLyric: String get() = get("studioEditLyric", "Edit Lyric")
+    val studioLayerFront: String get() = get("studioLayerFront", "In Front")
+    val studioLayerBack: String get() = get("studioLayerBack", "Behind")
+    val studioLayerSplit: String get() = get("studioLayerSplit", "Split")
+    val studioTabStyle: String get() = get("studioTabStyle", "Style")
+    val studioTabTransform: String get() = get("studioTabTransform", "3D & Pos")
+    val studioTabLayer: String get() = get("studioTabLayer", "Layer")
+    val studioTabMotion: String get() = get("studioTabMotion", "Motion")
+    val studioTabColor: String get() = get("studioTabColor", "Color")
+    val studioSubjectCutoutReady: String get() = get("studioSubjectCutoutReady", "Subject cutout ready")
+    val studioSubjectCutoutHint: String get() = get("studioSubjectCutoutHint", "Pick a photo with a person or subject to place cards behind")
+    val onboardingGoogleWebBtn: String get() = get("onboardingGoogleWebBtn", "Google Browser Sign-In (No SHA-1)")
+    val onboardingConnecting: String get() = get("onboardingConnecting", "Connecting...")
+    val onboardingChipLyrics: String get() = get("onboardingChipLyrics", "Synced Lyrics")
+    val onboardingChipSocial: String get() = get("onboardingChipSocial", "Friends & Chat")
+    val onboardingChipStudio: String get() = get("onboardingChipStudio", "Poster Studio")
+    val onboardingBadgeLanguage: String get() = get("onboardingBadgeLanguage", "LANGUAGE")
+    val onboardingBadgeLook: String get() = get("onboardingBadgeLook", "APPEARANCE")
+    val onboardingPreviewTitle: String get() = get("onboardingPreviewTitle", "Koraka Preview")
+    val onboardingThemeLabel: String get() = get("onboardingThemeLabel", "Theme Mode")
+    val onboardingSurfaceLabel: String get() = get("onboardingSurfaceLabel", "Surface Style")
+    val onboardingAccentLabel: String get() = get("onboardingAccentLabel", "Accent Color")
+    val onboardingPrivacyLink: String get() = get("onboardingPrivacyLink", "Privacy Policy")
+    val onboardingTermsLink: String get() = get("onboardingTermsLink", "Terms of Service")
+    val timeJustNow: String get() = get("timeJustNow", "Just now")
+    val timeMinutesAgoFmt: String get() = get("timeMinutesAgoFmt", "%dm ago")
+    val timeHoursAgoFmt: String get() = get("timeHoursAgoFmt", "%dh ago")
+    val storyTitleCreate: String get() = get("storyTitleCreate", "Create 24h Story")
+    val storyTextPlaceholder: String get() = get("storyTextPlaceholder", "Write a caption, lyric, or mood...")
+    val storyPickPhoto: String get() = get("storyPickPhoto", "Photo")
+    val storyPickVideo: String get() = get("storyPickVideo", "Video")
+    val storyRemoveMedia: String get() = get("storyRemoveMedia", "Remove")
+    val storyAttachTrack: String get() = get("storyAttachTrack", "Include Now Playing track")
+    val storyPublish: String get() = get("storyPublish", "Post Story")
+    val storyDeleteTitle: String get() = get("storyDeleteTitle", "Delete Story?")
+    val storyDeleteConfirm: String get() = get("storyDeleteConfirm", "This story will be deleted permanently and no longer visible.")
+    val storyDeleteBtn: String get() = get("storyDeleteBtn", "Delete")
+    val storyViewersTitle: String get() = get("storyViewersTitle", "Viewed by")
+    val storyNoViewersYet: String get() = get("storyNoViewersYet", "No viewers yet")
+    val storyReplyPlaceholder: String get() = get("storyReplyPlaceholder", "Send a reply...")
+    val storyPublishedNotice: String get() = get("storyPublishedNotice", "Story posted for 24h!")
+    val storyReplySentNotice: String get() = get("storyReplySentNotice", "Reply sent")
+    val storyYourStoryLabel: String get() = get("storyYourStoryLabel", "Your Story")
+    val storyViewCountFmt: String get() = get("storyViewCountFmt", "%d views")
+    val streakDailyTitleFmt: String get() = get("streakDailyTitleFmt", "Your streak is %d days")
+    val streakDailySub: String get() = get("streakDailySub", "Listen daily to evolve your flame gradient")
+    val streakFriendTitleFmt: String get() = get("streakFriendTitleFmt", "Chat streak: %d days")
+    val streakFriendSub: String get() = get("streakFriendSub", "Send a message or song daily with %s")
+    val streakGuideTitle: String get() = get("streakGuideTitle", "Flame Tiers")
+    val homePopularSubtitle: String get() = get("homePopularSubtitle", "Trending & full tracks ready to play")
+    val searchHeroTitle: String get() = get("searchHeroTitle", "Search")
+    val searchHeroSubtitle: String get() = get("searchHeroSubtitle", "Find songs, artists, albums, or trending hits")
+    val searchTrendingNow: String get() = get("searchTrendingNow", "Trending Now")
+    val searchResultsTopNote: String get() = get("searchResultsTopNote", "Sorted by popularity")
+    val providerSheetTitle: String get() = get("providerSheetTitle", "Audio & Video Source")
+    val providerSheetSub: String get() = get("providerSheetSub", "Switch source directly if playback stalls or fails.")
+    val providerYtFullTitle: String get() = get("providerYtFullTitle", "YouTube Full (In-App)")
+    val providerYtFullSub: String get() = get("providerYtFullSub", "Full duration · Keeps running when minimized")
+    val providerMirrorTitle: String get() = get("providerMirrorTitle", "Full Audio Mirror")
+    val providerMirrorSub: String get() = get("providerMirrorSub", "Full-duration audio stream without video")
+    val providerDirectTitle: String get() = get("providerDirectTitle", "Audius / Preview Audio")
+    val providerDirectSub: String get() = get("providerDirectSub", "Direct catalog audio stream")
+    val providerYtMusicTitle: String get() = get("providerYtMusicTitle", "Open in YouTube Music")
+    val providerYtMusicSub: String get() = get("providerYtMusicSub", "Continue in the official YouTube Music app")
+    val providerTryAltYt: String get() = get("providerTryAltYt", "Try Another YouTube Video")
+    val artistBiographyLoading: String get() = get("artistBiographyLoading", "Loading biography...")
+    val friendsIdShareHint: String get() = get("friendsIdShareHint", "Share this ID with friends")
+    val friendsIdLoading: String get() = get("friendsIdLoading", "Loading Koraka ID...")
+    val friendsRequestsTitle: String get() = get("friendsRequestsTitle", "Friend Requests")
+    val friendsChatsTitle: String get() = get("friendsChatsTitle", "Chats")
+    val friendsSuggestedTitle: String get() = get("friendsSuggestedTitle", "Koraka Listeners")
+    val friendsFindSub: String get() = get("friendsFindSub", "Search instantly by Koraka ID or name")
+    val friendsAccept: String get() = get("friendsAccept", "Accept")
+    val friendsDecline: String get() = get("friendsDecline", "Decline")
+    val friendsChatNow: String get() = get("friendsChatNow", "Chat")
+    val friendsRequested: String get() = get("friendsRequested", "Sent")
+    val settingsGoogleWebFallbackBtn: String get() = get("settingsGoogleWebFallbackBtn", "Sign in via Google Browser (No SHA-1)")
+    val homeFocusTitle: String get() = get("homeFocusTitle", "Focus & Study Mode")
+    val homeFocusSub: String get() = get("homeFocusSub", "Pomodoro timer while listening to music")
+    val homeFocusRemainingFmt: String get() = get("homeFocusRemainingFmt", "%dm remaining")
+    val homeTopAlbumsTitle: String get() = get("homeTopAlbumsTitle", "Featured Albums & Releases")
+    val homeTopAlbumsSub: String get() = get("homeTopAlbumsSub", "Curated albums from popular artists")
+}
+private val englishStrings = KorakaStrings(emptyMap(), "en")
 private val indonesianStrings = KorakaStrings(
-    navHome = "Beranda",
-    navSearch = "Cari",
-    navFriends = "Teman",
-    navExplore = "Jelajah",
-    navLibrary = "Koleksi",
-    navAccount = "Setelan",
-    greetMorning = "Selamat pagi",
-    greetAfternoon = "Selamat siang",
-    greetEvening = "Selamat sore",
-    greetNight = "Selamat malam",
-    homePopular = "Populer",
-    homeFullAudioSub = "Lagu audio penuh siap diputar",
-    homeRecent = "Baru Diputar",
-    homeRegional = "Hits",
-    homeArtists = "Artis Populer",
-    homeGlobal = "Tangga Global",
-    homeTopTenSub = "10 besar dunia saat ini",
-    homeMoods = "Suasana & Genre",
-    homeSpotlight = "Sorotan",
-    homeSpotlightSub = "Rilisan pilihan yang sedang menonjol",
-    homeAiTitle = "Asisten Musik AI",
-    homeAiSub = "Ngobrol cari lagu, remix, dan rekomendasi pribadi",
-    homeGenreTitle = "Jelajahi Genre",
-    homeGenreSub = "Ketuk kategori untuk membuka lagu dan artis",
-    actionPlay = "Putar",
-    actionPlayAll = "Putar Semua",
-    actionShuffle = "Acak",
-    actionLyrics = "Lirik",
-    actionVideo = "Video",
-    actionTimer = "Timer",
-    actionQueue = "Antrean",
-    actionStudio = "Studio",
-    actionFollow = "Ikuti",
-    actionFollowing = "Mengikuti",
-    actionUnfollow = "Berhenti",
-    actionTranslate = "Terjemah",
-    actionSearch = "Cari lagu, artis, atau album",
-    actionBack = "Kembali",
-    actionSkip = "Lewati",
-    actionNext = "Lanjut",
-    actionStart = "Mulai Sekarang",
-    actionSave = "Simpan",
-    actionCancel = "Batal",
-    actionCreate = "Buat",
-    actionClear = "Bersihkan",
-    actionShare = "Bagikan",
-    actionRetry = "Coba Lagi",
-    actionClose = "Tutup",
-    actionDone = "Selesai",
-    actionRefresh = "Segarkan",
-    songsUnit = "lagu",
-    albumsUnit = "album",
-    searchSongs = "Lagu",
-    searchAlbums = "Album",
-    searchArtists = "Artis",
-    searchRecent = "Pencarian Terakhir",
-    searchExploreGenre = "Genre & Koleksi",
-    searchExploreGenreSub = "Ketuk genre untuk melihat lagu dan artis pilihan",
-    searchAiTitle = "Cari musik lewat obrolan AI",
-    searchAiSub = "Minta lagu, remix, atau playlist sesuai suasana hatimu",
-    libTitle = "Koleksi",
-    libLiked = "Suka",
-    libLikedSongs = "Lagu Disukai",
-    libPlaylists = "Playlist",
-    libLocal = "File HP",
-    libHistory = "Riwayat",
-    libArtists = "Artis",
-    libStats = "Ringkasan",
-    libNewPlaylist = "Playlist Baru",
-    libImportLocal = "Impor Audio",
-    libSortAz = "Urut: A-Z",
-    libSortRecent = "Urut: Terbaru",
-    libPlaylistDescHint = "Deskripsi (opsional)",
-    libPlaylistNameHint = "Nama playlist",
-    libEmptyLiked = "Belum ada lagu disukai. Ketuk ikon hati pada lagu mana pun.",
-    libEmptyPlaylists = "Belum ada playlist. Buat playlist untuk merapikan lagu favoritmu.",
-    libEmptyLocal = "Belum ada file audio lokal yang diimpor.",
-    libEmptyHistory = "Riwayat putar masih kosong.",
-    libEmptyArtists = "Belum ada artis yang diikuti.",
-    libAddToPlaylistTitle = "Tambah ke Playlist",
-    libNewPlaylistPlaceholder = "Playlist baru...",
-    libNoPlaylistSheetNote = "Belum ada playlist. Buat di atas lalu ketuk untuk menambahkan lagu.",
-    friendsTitle = "Teman & Obrolan",
-    friendsSubtitle = "Chat real-time dan berbagi lagu",
-    friendsYourIdLabel = "ID Koraka Kamu",
-    friendsCopiedId = "ID Koraka disalin",
-    friendsAddBtn = "Tambah Teman",
-    friendsAddTitle = "Cari Teman",
-    friendsSearchHint = "Cari ID Koraka (misal KR-2) atau nama...",
-    friendsSearchPrompt = "Masukkan ID seperti KR-2 atau nama teman untuk terhubung.",
-    friendsSearchEmpty = "Pengguna Koraka tidak ditemukan.",
-    friendsEmptyTitle = "Belum ada teman",
-    friendsEmptySub = "Ketuk Tambah Teman untuk mencari lewat ID Koraka atau nama lalu mulai chat.",
-    friendsRemove = "Hapus",
-    friendsRemoveTitle = "Hapus Teman",
-    friendsRemoveConfirm = "Hapus teman ini dari daftar?",
-    friendsOnline = "Online",
-    friendsOffline = "Offline",
-    friendsTyping = "Mengetik...",
-    friendsLastSeen = "Terakhir aktif",
-    friendsMsgPlaceholder = "Tulis pesan...",
-    friendsSharePlaying = "Kirim lagu yang diputar",
-    friendsTapToPlay = "Ketuk untuk putar lagu",
-    friendsAddedLabel = "Teman",
-    friendsNewIncoming = "Pesan baru",
-    friendsStartChatHint = "Sapa temanmu dan bagikan lagu favorit.",
-    aiTitle = "Koraka AI",
-    aiSubtitle = "Asisten Musik",
-    aiEmptyTitle = "Tanya apa saja soal musik",
-    aiEmptySub = "Ceritakan perasaan, suasana, atau genre. AI akan merespons dan memilihkan minimal 5 lagu siap putar atau remix.",
-    aiStarter1 = "Lagu yang enak didengar pas galau malam-malam apa ya?",
-    aiStarter2 = "Rekomendasi lagu indie akustik buat nemenin ngopi pagi",
-    aiStarter3 = "Lagu remix elektronik yang enak buat lari atau workout",
-    aiStarter4 = "Pilihan lagu R&B santai sebelum tidur",
-    aiPlaceholder = "Tanya lagu, suasana, atau versi remix...",
-    aiThinking = "Memilih lagu...",
-    aiPlayBtn = "Putar",
-    aiRemixBtn = "Remix",
-    aiAddPlaylistBtn = "+ Playlist",
-    aiNewChat = "Chat baru",
-    artistAbout = "Tentang",
-    artistVerified = "Artis Terverifikasi",
-    artistFollowers = "pengikut",
-    artistAlbums = "Album & Single",
-    artistTopSongs = "Lagu Teratas",
-    artistHighlights = "Sorotan",
-    playerNowPlaying = "Diputar",
-    playerLyrics = "Lirik",
-    playerVideoLyrics = "Video & Lirik",
-    playerSwipeHint = "Geser kiri/kanan untuk ganti lagu",
-    playerYtUnavailable = "Video dibatasi untuk pemutaran di sini",
-    playerFallbackAudio = "Putar Audio",
-    playerOpenYtMusic = "Buka di YouTube Music",
-    playerTrackInfo = "Info & Detail Lagu",
-    playerQueueTitle = "Antrean Putar",
-    playerSleepTimer = "Timer Tidur",
-    playerSleepOff = "Nonaktif",
-    settingsTitle = "Setelan",
-    settingsProfileSignIn = "Masuk ke Akun Google",
-    settingsProfileSignInSub = "Sinkronisasi favorit, playlist, teman & ID Koraka",
-    settingsConnected = "Terhubung",
-    settingsNotSignedIn = "Belum masuk",
-    settingsAccount = "Akun & Google",
-    settingsChangePhoto = "Ganti Foto",
-    settingsResetPhoto = "Foto Google",
-    settingsPhotoUpdated = "Foto profil diperbarui",
-    settingsPhotoReset = "Foto dikembalikan ke Google",
-    settingsAudio = "Audio & Pemutaran",
-    settingsLyrics = "Lirik & Terjemahan",
-    settingsDisplay = "Tampilan & Tema",
-    settingsLanguage = "Bahasa & Negara",
-    settingsCatalog = "Katalog & Wilayah",
-    settingsTimer = "Timer, Getar & Notifikasi",
-    settingsNotif = "Notifikasi",
-    settingsNotifSub = "Pesan teman, lagu yang dibagikan, & info pembaruan",
-    settingsNotifEnabled = "Notifikasi aktif untuk pesan teman & pembaruan",
-    settingsNotifDisabled = "Izin notifikasi belum aktif",
-    settingsNotifAllowBtn = "Izinkan Notifikasi",
-    settingsNotifOpenSettings = "Pengaturan HP",
-    notifFriendAddedBody = "ditambahkan ke daftar Teman",
-    notifNewMessageFallback = "Mengirim pesan baru",
-    notifUpdateBody = "Pembaruan baru Koraka siap diunduh",
-    settingsStorage = "Data & Privasi",
-    settingsUpdates = "Pembaruan GitHub",
-    settingsUpdatesSub = "Kelola rilis APK GitHub khusus pemilik KR-1",
-    settingsUpdatesOwnerLocked = "Khusus pemilik terverifikasi KR-1",
-    settingsAbout = "Tentang & Lisensi",
-    settingsLanguageSearch = "Cari bahasa atau negara...",
-    themeDark = "Gelap",
-    themeLight = "Terang",
-    themeSystem = "Otomatis",
-    surfaceGlass = "Liquid Glass",
-    surfaceNormal = "Normal",
-    surfaceDefault = "Default",
-    onboardingTagline = "Musik adalah caramu.",
-    onboardingSub = "Temukan lagu favorit, ikuti lirik real-time, chat teman, dan buat poster musik.",
-    onboardingLangTitle = "Pilih Bahasamu",
-    onboardingLangSub = "Semua teks aplikasi langsung menyesuaikan bahasamu.",
-    onboardingLookTitle = "Atur Tampilan",
-    onboardingLookSub = "Pilih tema gelap, terang, atau kaca cair.",
-    onboardingGoogleTitle = "Masuk ke Koraka",
-    onboardingGoogleSub = "Hubungkan akun Google untuk mendapatkan ID Koraka, cloud playlist, dan chat teman.",
-    onboardingGoogleBtn = "Lanjut dengan Google",
-    onboardingSkipHome = "Masuk ke Koraka",
-    studioTitle = "Poster Studio",
-    studioCardsSubtitle = "Geser & atur kartu 3D",
-    studioUploadPhoto = "Foto Latar",
-    studioReplacePhoto = "Ganti Latar",
-    studioPickSong = "Lagu",
-    studioPickLyric = "Lirik",
-    studioEditLyric = "Edit Lirik",
-    studioLayerFront = "Di Depan",
-    studioLayerBack = "Di Belakang",
-    studioLayerSplit = "Split",
-    studioTabStyle = "Gaya",
-    studioTabTransform = "3D & Posisi",
-    studioTabLayer = "Layer",
-    studioTabMotion = "Gerak",
-    studioTabColor = "Warna",
-    studioSubjectCutoutReady = "Potongan subjek siap",
-    studioSubjectCutoutHint = "Pilih foto dengan subjek agar kartu dapat berada di belakang",
-    onboardingGoogleWebBtn = "Masuk Google via Browser (Tanpa SHA-1)",
-    onboardingConnecting = "Menghubungkan...",
-    onboardingChipLyrics = "Lirik Sinkron",
-    onboardingChipSocial = "Teman & Chat",
-    onboardingChipStudio = "Poster Studio",
-    onboardingBadgeLanguage = "BAHASA",
-    onboardingBadgeLook = "TAMPILAN",
-    onboardingPreviewTitle = "Pratinjau Koraka",
-    onboardingThemeLabel = "Mode Tema",
-    onboardingSurfaceLabel = "Gaya Permukaan",
-    onboardingAccentLabel = "Warna Aksen",
-    onboardingPrivacyLink = "Kebijakan Privasi",
-    onboardingTermsLink = "Ketentuan Layanan",
-    timeJustNow = "Baru saja",
-    timeMinutesAgoFmt = "%d menit lalu",
-    timeHoursAgoFmt = "%d jam lalu",
-    storyTitleCreate = "Buat Story 24 Jam",
-    storyTextPlaceholder = "Tulis cerita, lirik, atau suasana...",
-    storyPickPhoto = "Foto",
-    storyPickVideo = "Video",
-    storyRemoveMedia = "Hapus",
-    storyAttachTrack = "Sertakan Lagu Diputar",
-    storyPublish = "Posting Story",
-    storyDeleteTitle = "Hapus Story?",
-    storyDeleteConfirm = "Story ini akan dihapus permanen dan tidak lagi tampil.",
-    storyDeleteBtn = "Hapus",
-    storyViewersTitle = "Dilihat oleh",
-    storyNoViewersYet = "Belum ada yang melihat",
-    storyReplyPlaceholder = "Kirim balasan...",
-    storyPublishedNotice = "Story tayang 24 jam!",
-    storyReplySentNotice = "Balasan story terkirim",
-    storyYourStoryLabel = "Story Kamu",
-    storyViewCountFmt = "%d dilihat",
-    streakDailyTitleFmt = "Streak-mu selama %d hari",
-    streakDailySub = "Putar lagu setiap hari agar nyala apimu terus berevolusi",
-    streakFriendTitleFmt = "Streak chat selama %d hari",
-    streakFriendSub = "Sapa atau kirim lagu setiap hari bersama %s",
-    streakGuideTitle = "Tingkatan Api Streak",
-    homePopularSubtitle = "Lagu populer & trending siap diputar",
-    searchHeroTitle = "Cari",
-    searchHeroSubtitle = "Temukan lagu, artis, album, atau hits terpopuler",
-    searchTrendingNow = "Lagi Trending",
-    searchResultsTopNote = "Urutan terpopuler",
-    providerSheetTitle = "Sumber Audio & Video",
-    providerSheetSub = "Ganti sumber langsung jika pemutaran error atau lambat.",
-    providerYtFullTitle = "YouTube Full (In-App)",
-    providerYtFullSub = "Durasi penuh · Tetap jalan saat minimize",
-    providerMirrorTitle = "Full Audio Mirror",
-    providerMirrorSub = "Stream audio durasi penuh tanpa video",
-    providerDirectTitle = "Audius / Preview Audio",
-    providerDirectSub = "Putar audio langsung dari katalog",
-    providerYtMusicTitle = "Buka di YouTube Music",
-    providerYtMusicSub = "Lanjutkan di aplikasi resmi YouTube Music",
-    providerTryAltYt = "Coba Kandidat Video YT Lain",
-    artistBiographyLoading = "Memuat biografi artis...",
-    friendsIdShareHint = "Bagikan ID ini ke teman",
-    friendsIdLoading = "Memuat Koraka ID...",
-    friendsRequestsTitle = "Permintaan Teman",
-    friendsChatsTitle = "Obrolan",
-    friendsSuggestedTitle = "Pengguna Koraka",
-    friendsFindSub = "Cari instan lewat Koraka ID atau nama",
-    friendsAccept = "Terima",
-    friendsDecline = "Tolak",
-    friendsChatNow = "Chat",
-    friendsRequested = "Terkirim",
-    settingsGoogleWebFallbackBtn = "Masuk Google Browser (Tanpa SHA-1)",
-    homeFocusTitle = "Mode Fokus & Belajar",
-    homeFocusSub = "Timer Pomodoro sambil dengar musik",
-    homeFocusRemainingFmt = "Sisa %dm aktif",
-    homeTopAlbumsTitle = "Album Pilihan & Rilis Artis",
-    homeTopAlbumsSub = "Album terkurasi dari artis populer"
+    mapOf(
+        "navHome" to "Beranda",
+        "navSearch" to "Cari",
+        "navFriends" to "Teman",
+        "navExplore" to "Jelajah",
+        "navLibrary" to "Koleksi",
+        "navAccount" to "Setelan",
+        "greetMorning" to "Selamat pagi",
+        "greetAfternoon" to "Selamat siang",
+        "greetEvening" to "Selamat sore",
+        "greetNight" to "Selamat malam",
+        "homePopular" to "Populer",
+        "homeFullAudioSub" to "Lagu audio penuh siap diputar",
+        "homeRecent" to "Baru Diputar",
+        "homeRegional" to "Hits",
+        "homeArtists" to "Artis Populer",
+        "homeGlobal" to "Tangga Global",
+        "homeTopTenSub" to "10 besar dunia saat ini",
+        "homeMoods" to "Suasana & Genre",
+        "homeSpotlight" to "Sorotan",
+        "homeSpotlightSub" to "Rilisan pilihan yang sedang menonjol",
+        "homeAiTitle" to "Asisten Musik AI",
+        "homeAiSub" to "Ngobrol cari lagu, remix, dan rekomendasi pribadi",
+        "homeGenreTitle" to "Jelajahi Genre",
+        "homeGenreSub" to "Ketuk kategori untuk membuka lagu dan artis",
+        "actionPlay" to "Putar",
+        "actionPlayAll" to "Putar Semua",
+        "actionShuffle" to "Acak",
+        "actionLyrics" to "Lirik",
+        "actionVideo" to "Video",
+        "actionTimer" to "Timer",
+        "actionQueue" to "Antrean",
+        "actionStudio" to "Studio",
+        "actionFollow" to "Ikuti",
+        "actionFollowing" to "Mengikuti",
+        "actionUnfollow" to "Berhenti",
+        "actionTranslate" to "Terjemah",
+        "actionSearch" to "Cari lagu, artis, atau album",
+        "actionBack" to "Kembali",
+        "actionSkip" to "Lewati",
+        "actionNext" to "Lanjut",
+        "actionStart" to "Mulai Sekarang",
+        "actionSave" to "Simpan",
+        "actionCancel" to "Batal",
+        "actionCreate" to "Buat",
+        "actionClear" to "Bersihkan",
+        "actionShare" to "Bagikan",
+        "actionRetry" to "Coba Lagi",
+        "actionClose" to "Tutup",
+        "actionDone" to "Selesai",
+        "actionRefresh" to "Segarkan",
+        "songsUnit" to "lagu",
+        "albumsUnit" to "album",
+        "searchSongs" to "Lagu",
+        "searchAlbums" to "Album",
+        "searchArtists" to "Artis",
+        "searchRecent" to "Pencarian Terakhir",
+        "searchExploreGenre" to "Genre & Koleksi",
+        "searchExploreGenreSub" to "Ketuk genre untuk melihat lagu dan artis pilihan",
+        "searchAiTitle" to "Cari musik lewat obrolan AI",
+        "searchAiSub" to "Minta lagu, remix, atau playlist sesuai suasana hatimu",
+        "libTitle" to "Koleksi",
+        "libLiked" to "Suka",
+        "libLikedSongs" to "Lagu Disukai",
+        "libPlaylists" to "Playlist",
+        "libLocal" to "File HP",
+        "libHistory" to "Riwayat",
+        "libArtists" to "Artis",
+        "libStats" to "Ringkasan",
+        "libNewPlaylist" to "Playlist Baru",
+        "libImportLocal" to "Impor Audio",
+        "libSortAz" to "Urut: A-Z",
+        "libSortRecent" to "Urut: Terbaru",
+        "libPlaylistDescHint" to "Deskripsi (opsional)",
+        "libPlaylistNameHint" to "Nama playlist",
+        "libEmptyLiked" to "Belum ada lagu disukai. Ketuk ikon hati pada lagu mana pun.",
+        "libEmptyPlaylists" to "Belum ada playlist. Buat playlist untuk merapikan lagu favoritmu.",
+        "libEmptyLocal" to "Belum ada file audio lokal yang diimpor.",
+        "libEmptyHistory" to "Riwayat putar masih kosong.",
+        "libEmptyArtists" to "Belum ada artis yang diikuti.",
+        "libAddToPlaylistTitle" to "Tambah ke Playlist",
+        "libNewPlaylistPlaceholder" to "Playlist baru...",
+        "libNoPlaylistSheetNote" to "Belum ada playlist. Buat di atas lalu ketuk untuk menambahkan lagu.",
+        "friendsTitle" to "Teman & Obrolan",
+        "friendsSubtitle" to "Chat real-time dan berbagi lagu",
+        "friendsYourIdLabel" to "ID Koraka Kamu",
+        "friendsCopiedId" to "ID Koraka disalin",
+        "friendsAddBtn" to "Tambah Teman",
+        "friendsAddTitle" to "Cari Teman",
+        "friendsSearchHint" to "Cari ID Koraka (misal KR-2) atau nama...",
+        "friendsSearchPrompt" to "Masukkan ID seperti KR-2 atau nama teman untuk terhubung.",
+        "friendsSearchEmpty" to "Pengguna Koraka tidak ditemukan.",
+        "friendsEmptyTitle" to "Belum ada teman",
+        "friendsEmptySub" to "Ketuk Tambah Teman untuk mencari lewat ID Koraka atau nama lalu mulai chat.",
+        "friendsRemove" to "Hapus",
+        "friendsRemoveTitle" to "Hapus Teman",
+        "friendsRemoveConfirm" to "Hapus teman ini dari daftar?",
+        "friendsOnline" to "Online",
+        "friendsOffline" to "Offline",
+        "friendsTyping" to "Mengetik...",
+        "friendsLastSeen" to "Terakhir aktif",
+        "friendsMsgPlaceholder" to "Tulis pesan...",
+        "friendsSharePlaying" to "Kirim lagu yang diputar",
+        "friendsTapToPlay" to "Ketuk untuk putar lagu",
+        "friendsAddedLabel" to "Teman",
+        "friendsNewIncoming" to "Pesan baru",
+        "friendsStartChatHint" to "Sapa temanmu dan bagikan lagu favorit.",
+        "aiTitle" to "Koraka AI",
+        "aiSubtitle" to "Asisten Musik",
+        "aiEmptyTitle" to "Tanya apa saja soal musik",
+        "aiEmptySub" to "Ceritakan perasaan, suasana, atau genre. AI akan merespons dan memilihkan minimal 5 lagu siap putar atau remix.",
+        "aiStarter1" to "Lagu yang enak didengar pas galau malam-malam apa ya?",
+        "aiStarter2" to "Rekomendasi lagu indie akustik buat nemenin ngopi pagi",
+        "aiStarter3" to "Lagu remix elektronik yang enak buat lari atau workout",
+        "aiStarter4" to "Pilihan lagu R&B santai sebelum tidur",
+        "aiPlaceholder" to "Tanya lagu, suasana, atau versi remix...",
+        "aiThinking" to "Memilih lagu...",
+        "aiPlayBtn" to "Putar",
+        "aiRemixBtn" to "Remix",
+        "aiAddPlaylistBtn" to "+ Playlist",
+        "aiNewChat" to "Chat baru",
+        "artistAbout" to "Tentang",
+        "artistVerified" to "Artis Terverifikasi",
+        "artistFollowers" to "pengikut",
+        "artistAlbums" to "Album & Single",
+        "artistTopSongs" to "Lagu Teratas",
+        "artistHighlights" to "Sorotan",
+        "playerNowPlaying" to "Diputar",
+        "playerLyrics" to "Lirik",
+        "playerVideoLyrics" to "Video & Lirik",
+        "playerSwipeHint" to "Geser kiri/kanan untuk ganti lagu",
+        "playerYtUnavailable" to "Video dibatasi untuk pemutaran di sini",
+        "playerFallbackAudio" to "Putar Audio",
+        "playerOpenYtMusic" to "Buka di YouTube Music",
+        "playerTrackInfo" to "Info & Detail Lagu",
+        "playerQueueTitle" to "Antrean Putar",
+        "playerSleepTimer" to "Timer Tidur",
+        "playerSleepOff" to "Nonaktif",
+        "settingsTitle" to "Setelan",
+        "settingsProfileSignIn" to "Masuk ke Akun Google",
+        "settingsProfileSignInSub" to "Sinkronisasi favorit, playlist, teman & ID Koraka",
+        "settingsConnected" to "Terhubung",
+        "settingsNotSignedIn" to "Belum masuk",
+        "settingsAccount" to "Akun & Google",
+        "settingsChangePhoto" to "Ganti Foto",
+        "settingsResetPhoto" to "Foto Google",
+        "settingsPhotoUpdated" to "Foto profil diperbarui",
+        "settingsPhotoReset" to "Foto dikembalikan ke Google",
+        "settingsAudio" to "Audio & Pemutaran",
+        "settingsLyrics" to "Lirik & Terjemahan",
+        "settingsDisplay" to "Tampilan & Tema",
+        "settingsLanguage" to "Bahasa & Negara",
+        "settingsCatalog" to "Katalog & Wilayah",
+        "settingsTimer" to "Timer, Getar & Notifikasi",
+        "settingsNotif" to "Notifikasi",
+        "settingsNotifSub" to "Pesan teman, lagu yang dibagikan, & info pembaruan",
+        "settingsNotifEnabled" to "Notifikasi aktif untuk pesan teman & pembaruan",
+        "settingsNotifDisabled" to "Izin notifikasi belum aktif",
+        "settingsNotifAllowBtn" to "Izinkan Notifikasi",
+        "settingsNotifOpenSettings" to "Pengaturan HP",
+        "notifFriendAddedBody" to "ditambahkan ke daftar Teman",
+        "notifNewMessageFallback" to "Mengirim pesan baru",
+        "notifUpdateBody" to "Pembaruan baru Koraka siap diunduh",
+        "settingsStorage" to "Data & Privasi",
+        "settingsUpdates" to "Pembaruan GitHub",
+        "settingsUpdatesSub" to "Kelola rilis APK GitHub khusus pemilik KR-1",
+        "settingsUpdatesOwnerLocked" to "Khusus pemilik terverifikasi KR-1",
+        "settingsAbout" to "Tentang & Lisensi",
+        "settingsLanguageSearch" to "Cari bahasa atau negara...",
+        "themeDark" to "Gelap",
+        "themeLight" to "Terang",
+        "themeSystem" to "Otomatis",
+        "surfaceGlass" to "Liquid Glass",
+        "surfaceNormal" to "Normal",
+        "surfaceDefault" to "Default",
+        "onboardingTagline" to "Musik adalah caramu.",
+        "onboardingSub" to "Temukan lagu favorit, ikuti lirik real-time, chat teman, dan buat poster musik.",
+        "onboardingLangTitle" to "Pilih Bahasamu",
+        "onboardingLangSub" to "Semua teks aplikasi langsung menyesuaikan bahasamu.",
+        "onboardingLookTitle" to "Atur Tampilan",
+        "onboardingLookSub" to "Pilih tema gelap, terang, atau kaca cair.",
+        "onboardingGoogleTitle" to "Masuk ke Koraka",
+        "onboardingGoogleSub" to "Hubungkan akun Google untuk mendapatkan ID Koraka, cloud playlist, dan chat teman.",
+        "onboardingGoogleBtn" to "Lanjut dengan Google",
+        "onboardingSkipHome" to "Masuk ke Koraka",
+        "studioTitle" to "Poster Studio",
+        "studioCardsSubtitle" to "Geser & atur kartu 3D",
+        "studioUploadPhoto" to "Foto Latar",
+        "studioReplacePhoto" to "Ganti Latar",
+        "studioPickSong" to "Lagu",
+        "studioPickLyric" to "Lirik",
+        "studioEditLyric" to "Edit Lirik",
+        "studioLayerFront" to "Di Depan",
+        "studioLayerBack" to "Di Belakang",
+        "studioLayerSplit" to "Split",
+        "studioTabStyle" to "Gaya",
+        "studioTabTransform" to "3D & Posisi",
+        "studioTabLayer" to "Layer",
+        "studioTabMotion" to "Gerak",
+        "studioTabColor" to "Warna",
+        "studioSubjectCutoutReady" to "Potongan subjek siap",
+        "studioSubjectCutoutHint" to "Pilih foto dengan subjek agar kartu dapat berada di belakang",
+        "onboardingGoogleWebBtn" to "Masuk Google via Browser (Tanpa SHA-1)",
+        "onboardingConnecting" to "Menghubungkan...",
+        "onboardingChipLyrics" to "Lirik Sinkron",
+        "onboardingChipSocial" to "Teman & Chat",
+        "onboardingChipStudio" to "Poster Studio",
+        "onboardingBadgeLanguage" to "BAHASA",
+        "onboardingBadgeLook" to "TAMPILAN",
+        "onboardingPreviewTitle" to "Pratinjau Koraka",
+        "onboardingThemeLabel" to "Mode Tema",
+        "onboardingSurfaceLabel" to "Gaya Permukaan",
+        "onboardingAccentLabel" to "Warna Aksen",
+        "onboardingPrivacyLink" to "Kebijakan Privasi",
+        "onboardingTermsLink" to "Ketentuan Layanan",
+        "timeJustNow" to "Baru saja",
+        "timeMinutesAgoFmt" to "%d menit lalu",
+        "timeHoursAgoFmt" to "%d jam lalu",
+        "storyTitleCreate" to "Buat Story 24 Jam",
+        "storyTextPlaceholder" to "Tulis cerita, lirik, atau suasana...",
+        "storyPickPhoto" to "Foto",
+        "storyPickVideo" to "Video",
+        "storyRemoveMedia" to "Hapus",
+        "storyAttachTrack" to "Sertakan Lagu Diputar",
+        "storyPublish" to "Posting Story",
+        "storyDeleteTitle" to "Hapus Story?",
+        "storyDeleteConfirm" to "Story ini akan dihapus permanen dan tidak lagi tampil.",
+        "storyDeleteBtn" to "Hapus",
+        "storyViewersTitle" to "Dilihat oleh",
+        "storyNoViewersYet" to "Belum ada yang melihat",
+        "storyReplyPlaceholder" to "Kirim balasan...",
+        "storyPublishedNotice" to "Story tayang 24 jam!",
+        "storyReplySentNotice" to "Balasan story terkirim",
+        "storyYourStoryLabel" to "Story Kamu",
+        "storyViewCountFmt" to "%d dilihat",
+        "streakDailyTitleFmt" to "Streak-mu selama %d hari",
+        "streakDailySub" to "Putar lagu setiap hari agar nyala apimu terus berevolusi",
+        "streakFriendTitleFmt" to "Streak chat selama %d hari",
+        "streakFriendSub" to "Sapa atau kirim lagu setiap hari bersama %s",
+        "streakGuideTitle" to "Tingkatan Api Streak",
+        "homePopularSubtitle" to "Lagu populer & trending siap diputar",
+        "searchHeroTitle" to "Cari",
+        "searchHeroSubtitle" to "Temukan lagu, artis, album, atau hits terpopuler",
+        "searchTrendingNow" to "Lagi Trending",
+        "searchResultsTopNote" to "Urutan terpopuler",
+        "providerSheetTitle" to "Sumber Audio & Video",
+        "providerSheetSub" to "Ganti sumber langsung jika pemutaran error atau lambat.",
+        "providerYtFullTitle" to "YouTube Full (In-App)",
+        "providerYtFullSub" to "Durasi penuh · Tetap jalan saat minimize",
+        "providerMirrorTitle" to "Full Audio Mirror",
+        "providerMirrorSub" to "Stream audio durasi penuh tanpa video",
+        "providerDirectTitle" to "Audius / Preview Audio",
+        "providerDirectSub" to "Putar audio langsung dari katalog",
+        "providerYtMusicTitle" to "Buka di YouTube Music",
+        "providerYtMusicSub" to "Lanjutkan di aplikasi resmi YouTube Music",
+        "providerTryAltYt" to "Coba Kandidat Video YT Lain",
+        "artistBiographyLoading" to "Memuat biografi artis...",
+        "friendsIdShareHint" to "Bagikan ID ini ke teman",
+        "friendsIdLoading" to "Memuat Koraka ID...",
+        "friendsRequestsTitle" to "Permintaan Teman",
+        "friendsChatsTitle" to "Obrolan",
+        "friendsSuggestedTitle" to "Pengguna Koraka",
+        "friendsFindSub" to "Cari instan lewat Koraka ID atau nama",
+        "friendsAccept" to "Terima",
+        "friendsDecline" to "Tolak",
+        "friendsChatNow" to "Chat",
+        "friendsRequested" to "Terkirim",
+        "settingsGoogleWebFallbackBtn" to "Masuk Google Browser (Tanpa SHA-1)",
+        "homeFocusTitle" to "Mode Fokus & Belajar",
+        "homeFocusSub" to "Timer Pomodoro sambil dengar musik",
+        "homeFocusRemainingFmt" to "Sisa %dm aktif",
+        "homeTopAlbumsTitle" to "Album Pilihan & Rilis Artis",
+        "homeTopAlbumsSub" to "Album terkurasi dari artis populer"
+    ),
+    "id"
 )
 
 fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
     "id" -> indonesianStrings
-    "en" -> KorakaStrings()
-    "ja" -> KorakaStrings(
-        navHome = "ホーム", navSearch = "検索", navFriends = "友達", navExplore = "見つける", navLibrary = "ライブラリ", navAccount = "設定",
-        greetMorning = "おはよう", greetAfternoon = "こんにちは", greetEvening = "こんばんは", greetNight = "おやすみ",
-        homePopular = "人気", homeRecent = "最近の再生", homeRegional = "急上昇", homeArtists = "人気アーティスト",
-        homeGlobal = "グローバル", homeMoods = "ムード・ジャンル", homeSpotlight = "注目", homeAiTitle = "Koraka AI アシスタント",
-        homeGenreTitle = "ジャンルから探す", actionPlay = "再生", actionPlayAll = "すべて再生", actionShuffle = "シャッフル",
-        actionLyrics = "歌詞", actionVideo = "動画", actionTimer = "タイマー", actionQueue = "キュー", actionStudio = "スタジオ",
-        actionFollow = "フォロー", actionFollowing = "フォロー中", actionUnfollow = "解除", actionTranslate = "翻訳",
-        actionSearch = "曲・アーティスト・アルバムを検索", actionBack = "戻る", actionSkip = "スキップ", actionNext = "次へ",
-        actionStart = "はじめる", actionSave = "保存", actionCancel = "キャンセル", actionCreate = "作成", actionClear = "消去",
-        actionShare = "共有", actionRetry = "再試行", actionClose = "閉じる", actionDone = "完了", actionRefresh = "更新",
-        songsUnit = "曲", albumsUnit = "アルバム",
-        searchSongs = "曲", searchAlbums = "アルバム", searchArtists = "アーティスト", searchRecent = "最近の検索",
-        searchExploreGenre = "ジャンル・コレクション", aiTitle = "Koraka AI", aiPlayBtn = "再生", aiRemixBtn = "Remix",
-        aiAddPlaylistBtn = "+ リスト", aiNewChat = "新しいチャット",
-        libTitle = "ライブラリ", libLiked = "いいね", libLikedSongs = "いいねした曲", libPlaylists = "プレイリスト",
-        libLocal = "端末", libHistory = "履歴", libArtists = "アーティスト", libStats = "統計",
-        libNewPlaylist = "新規作成", libImportLocal = "読込",
-        friendsTitle = "友達とチャット", friendsAddBtn = "友達追加", friendsAddTitle = "友達を探す",
-        friendsOnline = "オンライン", friendsOffline = "オフライン", friendsTyping = "入力中...",
-        friendsMsgPlaceholder = "メッセージを入力...", friendsRemove = "削除",
-        artistAbout = "プロフィール", artistFollowers = "フォロワー", artistAlbums = "アルバム", artistTopSongs = "人気曲",
-        playerNowPlaying = "再生中", playerLyrics = "歌詞", playerFallbackAudio = "オーディオ再生",
-        settingsTitle = "設定", settingsAccount = "アカウント", settingsAudio = "オーディオ", settingsLyrics = "歌詞と翻訳",
-        settingsDisplay = "表示とテーマ", settingsLanguage = "言語と国", settingsCatalog = "地域", settingsTimer = "タイマー",
-        settingsStorage = "データ管理", settingsUpdates = "GitHub 更新", settingsAbout = "アプリ情報",
-        themeDark = "ダーク", themeLight = "ライト", themeSystem = "自動",
-        onboardingTagline = "音楽はあなたらしく。", onboardingGoogleBtn = "Googleで続行", onboardingSkipHome = "Korakaへ",
-        studioTitle = "ポスタースタジオ", studioUploadPhoto = "背景写真", studioPickSong = "曲を選択"
+    "en" -> englishStrings
+    "ja" -> KorakaStrings(mapOf(
+        "navHome" to "ホーム",
+        "navSearch" to "検索",
+        "navFriends" to "友達",
+        "navExplore" to "見つける",
+        "navLibrary" to "ライブラリ",
+        "navAccount" to "設定",
+        "greetMorning" to "おはよう",
+        "greetAfternoon" to "こんにちは",
+        "greetEvening" to "こんばんは",
+        "greetNight" to "おやすみ",
+        "homePopular" to "人気",
+        "homeRecent" to "最近の再生",
+        "homeRegional" to "急上昇",
+        "homeArtists" to "人気アーティスト",
+        "homeGlobal" to "グローバル",
+        "homeMoods" to "ムード・ジャンル",
+        "homeSpotlight" to "注目",
+        "homeAiTitle" to "Koraka AI アシスタント",
+        "homeGenreTitle" to "ジャンルから探す",
+        "actionPlay" to "再生",
+        "actionPlayAll" to "すべて再生",
+        "actionShuffle" to "シャッフル",
+        "actionLyrics" to "歌詞",
+        "actionVideo" to "動画",
+        "actionTimer" to "タイマー",
+        "actionQueue" to "キュー",
+        "actionStudio" to "スタジオ",
+        "actionFollow" to "フォロー",
+        "actionFollowing" to "フォロー中",
+        "actionUnfollow" to "解除",
+        "actionTranslate" to "翻訳",
+        "actionSearch" to "曲・アーティスト・アルバムを検索",
+        "actionBack" to "戻る",
+        "actionSkip" to "スキップ",
+        "actionNext" to "次へ",
+        "actionStart" to "はじめる",
+        "actionSave" to "保存",
+        "actionCancel" to "キャンセル",
+        "actionCreate" to "作成",
+        "actionClear" to "消去",
+        "actionShare" to "共有",
+        "actionRetry" to "再試行",
+        "actionClose" to "閉じる",
+        "actionDone" to "完了",
+        "actionRefresh" to "更新",
+        "songsUnit" to "曲",
+        "albumsUnit" to "アルバム",
+        "searchSongs" to "曲",
+        "searchAlbums" to "アルバム",
+        "searchArtists" to "アーティスト",
+        "searchRecent" to "最近の検索",
+        "searchExploreGenre" to "ジャンル・コレクション",
+        "aiTitle" to "Koraka AI",
+        "aiPlayBtn" to "再生",
+        "aiRemixBtn" to "Remix",
+        "aiAddPlaylistBtn" to "+ リスト",
+        "aiNewChat" to "新しいチャット",
+        "libTitle" to "ライブラリ",
+        "libLiked" to "いいね",
+        "libLikedSongs" to "いいねした曲",
+        "libPlaylists" to "プレイリスト",
+        "libLocal" to "端末",
+        "libHistory" to "履歴",
+        "libArtists" to "アーティスト",
+        "libStats" to "統計",
+        "libNewPlaylist" to "新規作成",
+        "libImportLocal" to "読込",
+        "friendsTitle" to "友達とチャット",
+        "friendsAddBtn" to "友達追加",
+        "friendsAddTitle" to "友達を探す",
+        "friendsOnline" to "オンライン",
+        "friendsOffline" to "オフライン",
+        "friendsTyping" to "入力中...",
+        "friendsMsgPlaceholder" to "メッセージを入力...",
+        "friendsRemove" to "削除",
+        "artistAbout" to "プロフィール",
+        "artistFollowers" to "フォロワー",
+        "artistAlbums" to "アルバム",
+        "artistTopSongs" to "人気曲",
+        "playerNowPlaying" to "再生中",
+        "playerLyrics" to "歌詞",
+        "playerFallbackAudio" to "オーディオ再生",
+        "settingsTitle" to "設定",
+        "settingsAccount" to "アカウント",
+        "settingsAudio" to "オーディオ",
+        "settingsLyrics" to "歌詞と翻訳",
+        "settingsDisplay" to "表示とテーマ",
+        "settingsLanguage" to "言語と国",
+        "settingsCatalog" to "地域",
+        "settingsTimer" to "タイマー",
+        "settingsStorage" to "データ管理",
+        "settingsUpdates" to "GitHub 更新",
+        "settingsAbout" to "アプリ情報",
+        "themeDark" to "ダーク",
+        "themeLight" to "ライト",
+        "themeSystem" to "自動",
+        "onboardingTagline" to "音楽はあなたらしく。",
+        "onboardingGoogleBtn" to "Googleで続行",
+        "onboardingSkipHome" to "Korakaへ",
+        "studioTitle" to "ポスタースタジオ",
+        "studioUploadPhoto" to "背景写真",
+        "studioPickSong" to "曲を選択"
+    ), "ja")
+    "ko" -> KorakaStrings(mapOf(
+        "navHome" to "홈",
+        "navSearch" to "검색",
+        "navFriends" to "친구",
+        "navExplore" to "탐색",
+        "navLibrary" to "보관함",
+        "navAccount" to "설정",
+        "greetMorning" to "좋은 아침이에요",
+        "greetAfternoon" to "안녕하세요",
+        "greetEvening" to "좋은 저녁이에요",
+        "greetNight" to "편안한 밤 되세요",
+        "homePopular" to "인기",
+        "homeRecent" to "최근 재생",
+        "homeRegional" to "트렌드",
+        "homeArtists" to "인기 아티스트",
+        "homeGlobal" to "글로벌 차트",
+        "homeMoods" to "무드 및 장르",
+        "homeSpotlight" to "주목할 곡",
+        "homeAiTitle" to "Koraka AI 음악 비서",
+        "homeGenreTitle" to "장르별 탐색",
+        "actionPlay" to "재생",
+        "actionPlayAll" to "전체 재생",
+        "actionShuffle" to "셔플",
+        "actionLyrics" to "가사",
+        "actionVideo" to "비디오",
+        "actionTimer" to "타이머",
+        "actionQueue" to "재생목록",
+        "actionStudio" to "스튜디오",
+        "actionFollow" to "팔로우",
+        "actionFollowing" to "팔로잉",
+        "actionUnfollow" to "취소",
+        "actionTranslate" to "번역",
+        "actionSearch" to "곡, 아티스트, 앨범 검색",
+        "actionBack" to "뒤로",
+        "actionSkip" to "건너뛰기",
+        "actionNext" to "다음",
+        "actionStart" to "시작하기",
+        "actionSave" to "저장",
+        "actionCancel" to "취소",
+        "actionCreate" to "만들기",
+        "actionClear" to "지우기",
+        "actionShare" to "공유",
+        "actionRetry" to "다시 시도",
+        "actionClose" to "닫기",
+        "actionDone" to "완료",
+        "songsUnit" to "곡",
+        "albumsUnit" to "앨범",
+        "searchSongs" to "곡",
+        "searchAlbums" to "앨범",
+        "searchArtists" to "아티스트",
+        "searchRecent" to "최근 검색",
+        "aiPlayBtn" to "재생",
+        "aiRemixBtn" to "리믹스",
+        "aiAddPlaylistBtn" to "+ 플레이리스트",
+        "aiNewChat" to "새 채팅",
+        "libTitle" to "보관함",
+        "libLiked" to "좋아요",
+        "libLikedSongs" to "좋아요 표시한 곡",
+        "libPlaylists" to "플레이리스트",
+        "libLocal" to "기기",
+        "libHistory" to "기록",
+        "libArtists" to "아티스트",
+        "libStats" to "요약",
+        "friendsTitle" to "친구 & 채팅",
+        "friendsAddBtn" to "친구 추가",
+        "friendsAddTitle" to "친구 찾기",
+        "friendsOnline" to "온라인",
+        "friendsOffline" to "오프라인",
+        "friendsTyping" to "입력 중...",
+        "friendsMsgPlaceholder" to "메시지 입력...",
+        "friendsRemove" to "삭제",
+        "artistAbout" to "소개",
+        "artistFollowers" to "팔로워",
+        "artistAlbums" to "앨범 & 싱글",
+        "artistTopSongs" to "인기 곡",
+        "playerNowPlaying" to "재생 중",
+        "playerLyrics" to "가사",
+        "settingsTitle" to "설정",
+        "settingsAccount" to "계정",
+        "settingsAudio" to "오디오",
+        "settingsLyrics" to "가사 & 번역",
+        "settingsDisplay" to "화면 & 테마",
+        "settingsLanguage" to "언어 & 국가",
+        "settingsCatalog" to "지역",
+        "settingsTimer" to "타이머",
+        "settingsStorage" to "저장공간",
+        "settingsUpdates" to "GitHub 업데이트",
+        "settingsAbout" to "정보",
+        "themeDark" to "다크",
+        "themeLight" to "라이트",
+        "themeSystem" to "자동",
+        "onboardingTagline" to "음악은 당신만의 방식.",
+        "onboardingGoogleBtn" to "Google로 계속",
+        "onboardingSkipHome" to "Koraka 시작",
+        "studioTitle" to "포스터 스튜디오",
+        "studioUploadPhoto" to "배경 사진",
+        "studioPickSong" to "노래 선택"
+    ), "ko")
+    "ms" -> indonesianStrings.withOverrides(
+        "navHome" to "Utama",
+        "navSearch" to "Cari",
+        "navFriends" to "Rakan",
+        "navExplore" to "Teroka",
+        "navLibrary" to "Koleksi",
+        "navAccount" to "Tetapan",
+        "homePopular" to "Popular",
+        "homeRecent" to "Baru Dimainkan",
+        "homeRegional" to "Terkini",
+        "homeArtists" to "Artis Popular",
+        "homeGlobal" to "Carta Global",
+        "actionFollow" to "Ikut",
+        "actionFollowing" to "Mengikuti",
+        "friendsTitle" to "Rakan & Sembang",
+        "friendsAddBtn" to "Tambah Rakan",
+        "onboardingTagline" to "Muzik adalah caramu.",
+        "onboardingLangTitle" to "Pilih Bahasa"
     )
-    "ko" -> KorakaStrings(
-        navHome = "홈", navSearch = "검색", navFriends = "친구", navExplore = "탐색", navLibrary = "보관함", navAccount = "설정",
-        greetMorning = "좋은 아침이에요", greetAfternoon = "안녕하세요", greetEvening = "좋은 저녁이에요", greetNight = "편안한 밤 되세요",
-        homePopular = "인기", homeRecent = "최근 재생", homeRegional = "트렌드", homeArtists = "인기 아티스트",
-        homeGlobal = "글로벌 차트", homeMoods = "무드 및 장르", homeSpotlight = "주목할 곡", homeAiTitle = "Koraka AI 음악 비서",
-        homeGenreTitle = "장르별 탐색", actionPlay = "재생", actionPlayAll = "전체 재생", actionShuffle = "셔플",
-        actionLyrics = "가사", actionVideo = "비디오", actionTimer = "타이머", actionQueue = "재생목록", actionStudio = "스튜디오",
-        actionFollow = "팔로우", actionFollowing = "팔로잉", actionUnfollow = "취소", actionTranslate = "번역",
-        actionSearch = "곡, 아티스트, 앨범 검색", actionBack = "뒤로", actionSkip = "건너뛰기", actionNext = "다음",
-        actionStart = "시작하기", actionSave = "저장", actionCancel = "취소", actionCreate = "만들기", actionClear = "지우기",
-        actionShare = "공유", actionRetry = "다시 시도", actionClose = "닫기", actionDone = "완료",
-        songsUnit = "곡", albumsUnit = "앨범",
-        searchSongs = "곡", searchAlbums = "앨범", searchArtists = "아티스트", searchRecent = "최근 검색",
-        aiPlayBtn = "재생", aiRemixBtn = "리믹스", aiAddPlaylistBtn = "+ 플레이리스트", aiNewChat = "새 채팅",
-        libTitle = "보관함", libLiked = "좋아요", libLikedSongs = "좋아요 표시한 곡", libPlaylists = "플레이리스트",
-        libLocal = "기기", libHistory = "기록", libArtists = "아티스트", libStats = "요약",
-        friendsTitle = "친구 & 채팅", friendsAddBtn = "친구 추가", friendsAddTitle = "친구 찾기",
-        friendsOnline = "온라인", friendsOffline = "오프라인", friendsTyping = "입력 중...",
-        friendsMsgPlaceholder = "메시지 입력...", friendsRemove = "삭제",
-        artistAbout = "소개", artistFollowers = "팔로워", artistAlbums = "앨범 & 싱글", artistTopSongs = "인기 곡",
-        playerNowPlaying = "재생 중", playerLyrics = "가사",
-        settingsTitle = "설정", settingsAccount = "계정", settingsAudio = "오디오", settingsLyrics = "가사 & 번역",
-        settingsDisplay = "화면 & 테마", settingsLanguage = "언어 & 국가", settingsCatalog = "지역", settingsTimer = "타이머",
-        settingsStorage = "저장공간", settingsUpdates = "GitHub 업데이트", settingsAbout = "정보",
-        themeDark = "다크", themeLight = "라이트", themeSystem = "자동",
-        onboardingTagline = "음악은 당신만의 방식.", onboardingGoogleBtn = "Google로 계속", onboardingSkipHome = "Koraka 시작",
-        studioTitle = "포스터 스튜디오", studioUploadPhoto = "배경 사진", studioPickSong = "노래 선택"
-    )
-    "ms" -> indonesianStrings.copy(
-        navHome = "Utama", navSearch = "Cari", navFriends = "Rakan", navExplore = "Teroka", navLibrary = "Koleksi", navAccount = "Tetapan",
-        homePopular = "Popular", homeRecent = "Baru Dimainkan", homeRegional = "Terkini", homeArtists = "Artis Popular",
-        homeGlobal = "Carta Global", actionFollow = "Ikut", actionFollowing = "Mengikuti",
-        friendsTitle = "Rakan & Sembang", friendsAddBtn = "Tambah Rakan",
-        onboardingTagline = "Muzik adalah caramu.", onboardingLangTitle = "Pilih Bahasa"
-    )
-    "es" -> KorakaStrings(
-        navHome = "Inicio", navSearch = "Buscar", navFriends = "Amigos", navExplore = "Explorar", navLibrary = "Biblioteca", navAccount = "Ajustes",
-        greetMorning = "Buenos días", greetAfternoon = "Buenas tardes", greetEvening = "Buenas noches", greetNight = "Buenas noches",
-        homePopular = "Populares", homeRecent = "Recientes", homeRegional = "Tendencias", homeArtists = "Artistas",
-        homeGlobal = "Éxitos Globales", homeMoods = "Ambiente y Géneros", homeSpotlight = "Destacados",
-        actionPlay = "Reproducir", actionPlayAll = "Todo", actionShuffle = "Aleatorio", actionLyrics = "Letra",
-        actionFollow = "Seguir", actionFollowing = "Siguiendo", actionTranslate = "Traducir",
-        actionSearch = "Buscar canciones o artistas", actionBack = "Atrás", actionSkip = "Omitir", actionNext = "Siguiente",
-        actionSave = "Guardar", actionCancel = "Cancelar", actionCreate = "Crear", actionShare = "Compartir",
-        friendsTitle = "Amigos y Chat", friendsAddBtn = "Añadir Amigo", friendsTyping = "Escribiendo...",
-        libTitle = "Biblioteca", libLiked = "Favoritas", libPlaylists = "Playlists", libLocal = "Local", libHistory = "Historial", libArtists = "Artistas",
-        settingsTitle = "Ajustes", settingsAccount = "Cuenta", settingsAudio = "Audio", settingsLyrics = "Letra y Traducción",
-        settingsDisplay = "Tema y Apariencia", settingsLanguage = "Idioma y País", settingsUpdates = "Actualizaciones GitHub",
-        themeDark = "Oscuro", themeLight = "Claro", themeSystem = "Auto",
-        onboardingTagline = "La música a tu manera.", studioTitle = "Estudio de Póster"
-    )
-    "fr" -> KorakaStrings(
-        navHome = "Accueil", navSearch = "Rechercher", navFriends = "Amis", navExplore = "Explorer", navLibrary = "Bibliothèque", navAccount = "Réglages",
-        greetMorning = "Bonjour", greetAfternoon = "Bon après-midi", greetEvening = "Bonsoir", greetNight = "Bonne nuit",
-        homePopular = "Populaires", homeRecent = "Récents", homeArtists = "Artistes", homeGlobal = "Top Mondial",
-        actionPlay = "Lire", actionPlayAll = "Tout lire", actionShuffle = "Aléatoire", actionLyrics = "Paroles",
-        actionFollow = "Suivre", actionFollowing = "Abonné", actionTranslate = "Traduire",
-        actionSearch = "Rechercher titres ou artistes", actionBack = "Retour", actionSave = "Enregistrer", actionCancel = "Annuler",
-        friendsTitle = "Amis et Chat", friendsAddBtn = "Ajouter", friendsTyping = "Écrit...",
-        libTitle = "Bibliothèque", libLiked = "Aimés", libPlaylists = "Playlists", libLocal = "Appareil", libHistory = "Historique", libArtists = "Artistes",
-        settingsTitle = "Réglages", settingsAccount = "Compte", settingsDisplay = "Apparence", settingsLanguage = "Langue et Pays",
-        themeDark = "Sombre", themeLight = "Clair", themeSystem = "Auto",
-        onboardingTagline = "La musique à votre façon."
-    )
-    "de" -> KorakaStrings(
-        navHome = "Start", navSearch = "Suche", navFriends = "Freunde", navExplore = "Entdecken", navLibrary = "Bibliothek", navAccount = "Einstell.",
-        greetMorning = "Guten Morgen", greetAfternoon = "Guten Tag", greetEvening = "Guten Abend", greetNight = "Gute Nacht",
-        homePopular = "Beliebt", homeRecent = "Zuletzt gespielt", homeArtists = "Künstler", homeGlobal = "Global Charts",
-        actionPlay = "Abspielen", actionPlayAll = "Alle", actionShuffle = "Zufällig", actionLyrics = "Songtext",
-        actionFollow = "Folgen", actionFollowing = "Gefolgt", actionTranslate = "Übersetzen",
-        actionSearch = "Songs, Künstler oder Alben suchen", actionBack = "Zurück", actionSave = "Speichern", actionCancel = "Abbrechen",
-        friendsTitle = "Freunde & Chat", friendsAddBtn = "Hinzufügen", friendsTyping = "Schreibt...",
-        libTitle = "Bibliothek", libLiked = "Favoriten", libPlaylists = "Playlists", libLocal = "Gerät", libHistory = "Verlauf", libArtists = "Künstler",
-        settingsTitle = "Einstellungen", settingsDisplay = "Darstellung", settingsLanguage = "Sprache & Land",
-        themeDark = "Dunkel", themeLight = "Hell", themeSystem = "Auto",
-        onboardingTagline = "Musik ist dein Weg."
-    )
-    "zh", "zh-tw" -> KorakaStrings(
-        navHome = "首页", navSearch = "搜索", navFriends = "好友", navExplore = "发现", navLibrary = "音乐库", navAccount = "设置",
-        greetMorning = "早上好", greetAfternoon = "下午好", greetEvening = "晚上好", greetNight = "晚安",
-        homePopular = "热门", homeRecent = "最近播放", homeArtists = "热门歌手", homeGlobal = "全球榜单", homeMoods = "心情与流派",
-        actionPlay = "播放", actionPlayAll = "全部播放", actionShuffle = "随机", actionLyrics = "歌词",
-        actionFollow = "关注", actionFollowing = "已关注", actionTranslate = "翻译",
-        actionSearch = "搜索歌曲、歌手或专辑", actionBack = "返回", actionSave = "保存", actionCancel = "取消",
-        friendsTitle = "好友聊天", friendsAddBtn = "添加好友", friendsTyping = "正在输入...",
-        libTitle = "音乐库", libLiked = "喜欢", libPlaylists = "歌单", libLocal = "本地", libHistory = "历史", libArtists = "歌手",
-        settingsTitle = "设置", settingsDisplay = "外观与主题", settingsLanguage = "语言与国家",
-        themeDark = "深色", themeLight = "浅色", themeSystem = "自动",
-        onboardingTagline = "音乐由你定义。", studioTitle = "海报工作室"
-    )
-    "ar" -> KorakaStrings(
-        navHome = "الرئيسية", navSearch = "بحث", navFriends = "الأصدقاء", navExplore = "استكشاف", navLibrary = "المكتبة", navAccount = "الإعدادات",
-        greetMorning = "صباح الخير", greetAfternoon = "مساء الخير", greetEvening = "مساء النور", greetNight = "ليلة سعيدة",
-        homePopular = "شائع", homeRecent = "استمعت مؤخراً", homeArtists = "فنانون", homeGlobal = "العالمية",
-        actionPlay = "تشغيل", actionShuffle = "عشوائي", actionLyrics = "كلمات", actionFollow = "متابعة", actionFollowing = "متابَع",
-        actionTranslate = "ترجمة", actionBack = "رجوع", actionSave = "حفظ", actionCancel = "إلغاء",
-        friendsTitle = "الأصدقاء والدردشة", friendsAddBtn = "إضافة صديق", friendsTyping = "يكتب...",
-        settingsTitle = "الإعدادات", settingsDisplay = "المظهر", settingsLanguage = "اللغة والبلد",
-        themeDark = "داكن", themeLight = "فاتح", themeSystem = "تلقائي",
-        onboardingTagline = "الموسيقى بطريقتك."
-    )
-    "th" -> KorakaStrings(
-        navHome = "หน้าแรก", navSearch = "ค้นหา", navFriends = "เพื่อน", navExplore = "สำรวจ", navLibrary = "คลัง", navAccount = "ตั้งค่า",
-        homePopular = "ยอดนิยม", homeArtists = "ศิลปิน", actionPlay = "เล่น", actionLyrics = "เนื้อเพลง",
-        friendsTitle = "เพื่อนและแชท", friendsAddBtn = "เพิ่มเพื่อน", friendsTyping = "กำลังพิมพ์...",
-        settingsTitle = "ตั้งค่า", settingsLanguage = "ภาษาและประเทศ", themeDark = "มืด", themeLight = "สว่าง",
-        onboardingTagline = "ดนตรีในแบบของคุณ"
-    )
-    "vi" -> KorakaStrings(
-        navHome = "Trang chủ", navSearch = "Tìm", navFriends = "Bạn bè", navExplore = "Khám phá", navLibrary = "Thư viện", navAccount = "Cài đặt",
-        homePopular = "Phổ biến", homeArtists = "Nghệ sĩ", actionPlay = "Phát", actionLyrics = "Lời bài hát",
-        friendsTitle = "Bạn bè & Trò chuyện", friendsAddBtn = "Thêm bạn", friendsTyping = "Đang nhập...",
-        settingsTitle = "Cài đặt", settingsLanguage = "Ngôn ngữ & Quốc gia", themeDark = "Tối", themeLight = "Sáng",
-        onboardingTagline = "Âm nhạc theo cách của bạn."
-    )
-    "pt" -> KorakaStrings(
-        navHome = "Início", navSearch = "Buscar", navFriends = "Amigos", navExplore = "Explorar", navLibrary = "Biblioteca", navAccount = "Ajustes",
-        homePopular = "Populares", homeArtists = "Artistas", actionPlay = "Tocar", actionLyrics = "Letra",
-        friendsTitle = "Amigos e Chat", friendsAddBtn = "Adicionar", friendsTyping = "Digitando...",
-        settingsTitle = "Ajustes", settingsLanguage = "Idioma e País", themeDark = "Escuro", themeLight = "Claro",
-        onboardingTagline = "Música do seu jeito."
-    )
-    "hi" -> KorakaStrings(
-        navHome = "होम", navSearch = "खोजें", navFriends = "दोस्त", navExplore = "एक्सप्लोर", navLibrary = "लाइब्रेरी", navAccount = "सेटिंग्स",
-        homePopular = "लोकप्रिय", homeArtists = "कलाकार", actionPlay = "चलाएँ", actionLyrics = "बोल",
-        friendsTitle = "दोस्त और चैट", friendsAddBtn = "दोस्त जोड़ें", friendsTyping = "लिख रहा है...",
-        settingsTitle = "सेटिंग्स", settingsLanguage = "भाषा और देश", themeDark = "डार्क", themeLight = "लाइट",
-        onboardingTagline = "संगीत आपके अंदाज़ में।"
-    )
-    "ru" -> KorakaStrings(
-        navHome = "Главная", navSearch = "Поиск", navFriends = "Друзья", navExplore = "Обзор", navLibrary = "Медиатека", navAccount = "Настройки",
-        homePopular = "Популярное", homeArtists = "Артисты", actionPlay = "Слушать", actionLyrics = "Текст",
-        friendsTitle = "Друзья и чат", friendsAddBtn = "Добавить", friendsTyping = "Печатает...",
-        settingsTitle = "Настройки", settingsLanguage = "Язык и страна", themeDark = "Тёмная", themeLight = "Светлая",
-        onboardingTagline = "Музыка по-твоему."
-    )
-    "tr" -> KorakaStrings(
-        navHome = "Ana Sayfa", navSearch = "Ara", navFriends = "Arkadaşlar", navExplore = "Keşfet", navLibrary = "Kitaplık", navAccount = "Ayarlar",
-        homePopular = "Popüler", homeArtists = "Sanatçılar", actionPlay = "Çal", actionLyrics = "Sözler",
-        friendsTitle = "Arkadaşlar ve Sohbet", friendsAddBtn = "Arkadaş Ekle", friendsTyping = "Yazıyor...",
-        settingsTitle = "Ayarlar", settingsLanguage = "Dil ve Ülke", themeDark = "Koyu", themeLight = "Açık",
-        onboardingTagline = "Müzik senin tarzın."
-    )
-    "it" -> KorakaStrings(
-        navHome = "Home", navSearch = "Cerca", navFriends = "Amici", navExplore = "Esplora", navLibrary = "Libreria", navAccount = "Impostazioni",
-        homePopular = "Popolari", homeArtists = "Artisti", actionPlay = "Riproduci", actionLyrics = "Testo",
-        friendsTitle = "Amici e Chat", friendsAddBtn = "Aggiungi", friendsTyping = "Sta scrivendo...",
-        settingsTitle = "Impostazioni", settingsLanguage = "Lingua e Paese", themeDark = "Scuro", themeLight = "Chiaro",
-        onboardingTagline = "La musica a modo tuo."
-    )
-    "nl" -> KorakaStrings(
-        navHome = "Home", navSearch = "Zoeken", navFriends = "Vrienden", navExplore = "Ontdek", navLibrary = "Bibliotheek", navAccount = "Instellingen",
-        homePopular = "Populair", homeArtists = "Artiesten", actionPlay = "Speel", actionLyrics = "Songtekst",
-        friendsTitle = "Vrienden & Chat", friendsAddBtn = "Toevoegen", friendsTyping = "Aan het typen...",
-        settingsTitle = "Instellingen", settingsLanguage = "Taal & Land", themeDark = "Donker", themeLight = "Licht",
-        onboardingTagline = "Muziek op jouw manier."
-    )
-    "pl" -> KorakaStrings(
-        navHome = "Start", navSearch = "Szukaj", navFriends = "Znajomi", navExplore = "Odkrywaj", navLibrary = "Biblioteka", navAccount = "Ustawienia",
-        homePopular = "Popularne", homeArtists = "Artyści", actionPlay = "Odtwórz", actionLyrics = "Tekst",
-        friendsTitle = "Znajomi i Czat", friendsAddBtn = "Dodaj", friendsTyping = "Pisze...",
-        settingsTitle = "Ustawienia", settingsLanguage = "Język i kraj", themeDark = "Ciemny", themeLight = "Jasny",
-        onboardingTagline = "Muzyka po Twojemu."
-    )
-    "tl" -> KorakaStrings(
-        navHome = "Bahay", navSearch = "Hanap", navFriends = "Kaibigan", navExplore = "Tuklas", navLibrary = "Koleksyon", navAccount = "Settings",
-        homePopular = "Sikat", homeArtists = "Mga Artist", actionPlay = "I-play", actionLyrics = "Lyrics",
-        friendsTitle = "Mga Kaibigan at Chat", friendsAddBtn = "Magdagdag", friendsTyping = "Nagta-type...",
-        settingsTitle = "Settings", settingsLanguage = "Wika at Bansa", themeDark = "Madilim", themeLight = "Maliwanag",
-        onboardingTagline = "Musika sa sarili mong paraan."
-    )
-    "sv" -> KorakaStrings(
-        navHome = "Hem", navSearch = "Sök", navFriends = "Vänner", navExplore = "Utforska", navLibrary = "Bibliotek", navAccount = "Inställn.",
-        homePopular = "Populärt", homeArtists = "Artister", actionPlay = "Spela", actionLyrics = "Text",
-        friendsTitle = "Vänner & Chatt", friendsAddBtn = "Lägg till", friendsTyping = "Skriver...",
-        settingsTitle = "Inställningar", settingsLanguage = "Språk och land", themeDark = "Mörkt", themeLight = "Ljust",
-        onboardingTagline = "Musik på ditt sätt."
-    )
-    "el" -> KorakaStrings(
-        navHome = "Αρχική", navSearch = "Αναζήτηση", navFriends = "Φίλοι", navExplore = "Εξερεύνηση", navLibrary = "Βιβλιοθήκη", navAccount = "Ρυθμίσεις",
-        homePopular = "Δημοφιλή", homeArtists = "Καλλιτέχνες", actionPlay = "Αναπαραγωγή", actionLyrics = "Στίχοι",
-        friendsTitle = "Φίλοι & Συνομιλία", friendsAddBtn = "Προσθήκη", friendsTyping = "Πληκτρολογεί...",
-        settingsTitle = "Ρυθμίσεις", settingsLanguage = "Γλώσσα και Χώρα", themeDark = "Σκούρο", themeLight = "Φωτεινό",
-        onboardingTagline = "Η μουσική με τον τρόπο σου."
-    )
-    "uk" -> KorakaStrings(
-        navHome = "Головна", navSearch = "Пошук", navFriends = "Друзі", navExplore = "Огляд", navLibrary = "Бібліотека", navAccount = "Налаштув.",
-        homePopular = "Популярне", homeArtists = "Виконавці", actionPlay = "Слухати", actionLyrics = "Текст",
-        friendsTitle = "Друзі та Чат", friendsAddBtn = "Додати", friendsTyping = "Друкує...",
-        settingsTitle = "Налаштування", settingsLanguage = "Мова та країна", themeDark = "Темна", themeLight = "Світла",
-        onboardingTagline = "Музика по-твоєму."
-    )
-    else -> KorakaStrings()
+    "es" -> KorakaStrings(mapOf(
+        "navHome" to "Inicio",
+        "navSearch" to "Buscar",
+        "navFriends" to "Amigos",
+        "navExplore" to "Explorar",
+        "navLibrary" to "Biblioteca",
+        "navAccount" to "Ajustes",
+        "greetMorning" to "Buenos días",
+        "greetAfternoon" to "Buenas tardes",
+        "greetEvening" to "Buenas noches",
+        "greetNight" to "Buenas noches",
+        "homePopular" to "Populares",
+        "homeRecent" to "Recientes",
+        "homeRegional" to "Tendencias",
+        "homeArtists" to "Artistas",
+        "homeGlobal" to "Éxitos Globales",
+        "homeMoods" to "Ambiente y Géneros",
+        "homeSpotlight" to "Destacados",
+        "actionPlay" to "Reproducir",
+        "actionPlayAll" to "Todo",
+        "actionShuffle" to "Aleatorio",
+        "actionLyrics" to "Letra",
+        "actionFollow" to "Seguir",
+        "actionFollowing" to "Siguiendo",
+        "actionTranslate" to "Traducir",
+        "actionSearch" to "Buscar canciones o artistas",
+        "actionBack" to "Atrás",
+        "actionSkip" to "Omitir",
+        "actionNext" to "Siguiente",
+        "actionSave" to "Guardar",
+        "actionCancel" to "Cancelar",
+        "actionCreate" to "Crear",
+        "actionShare" to "Compartir",
+        "friendsTitle" to "Amigos y Chat",
+        "friendsAddBtn" to "Añadir Amigo",
+        "friendsTyping" to "Escribiendo...",
+        "libTitle" to "Biblioteca",
+        "libLiked" to "Favoritas",
+        "libPlaylists" to "Playlists",
+        "libLocal" to "Local",
+        "libHistory" to "Historial",
+        "libArtists" to "Artistas",
+        "settingsTitle" to "Ajustes",
+        "settingsAccount" to "Cuenta",
+        "settingsAudio" to "Audio",
+        "settingsLyrics" to "Letra y Traducción",
+        "settingsDisplay" to "Tema y Apariencia",
+        "settingsLanguage" to "Idioma y País",
+        "settingsUpdates" to "Actualizaciones GitHub",
+        "themeDark" to "Oscuro",
+        "themeLight" to "Claro",
+        "themeSystem" to "Auto",
+        "onboardingTagline" to "La música a tu manera.",
+        "studioTitle" to "Estudio de Póster"
+    ), "es")
+    "fr" -> KorakaStrings(mapOf(
+        "navHome" to "Accueil",
+        "navSearch" to "Rechercher",
+        "navFriends" to "Amis",
+        "navExplore" to "Explorer",
+        "navLibrary" to "Bibliothèque",
+        "navAccount" to "Réglages",
+        "greetMorning" to "Bonjour",
+        "greetAfternoon" to "Bon après-midi",
+        "greetEvening" to "Bonsoir",
+        "greetNight" to "Bonne nuit",
+        "homePopular" to "Populaires",
+        "homeRecent" to "Récents",
+        "homeArtists" to "Artistes",
+        "homeGlobal" to "Top Mondial",
+        "actionPlay" to "Lire",
+        "actionPlayAll" to "Tout lire",
+        "actionShuffle" to "Aléatoire",
+        "actionLyrics" to "Paroles",
+        "actionFollow" to "Suivre",
+        "actionFollowing" to "Abonné",
+        "actionTranslate" to "Traduire",
+        "actionSearch" to "Rechercher titres ou artistes",
+        "actionBack" to "Retour",
+        "actionSave" to "Enregistrer",
+        "actionCancel" to "Annuler",
+        "friendsTitle" to "Amis et Chat",
+        "friendsAddBtn" to "Ajouter",
+        "friendsTyping" to "Écrit...",
+        "libTitle" to "Bibliothèque",
+        "libLiked" to "Aimés",
+        "libPlaylists" to "Playlists",
+        "libLocal" to "Appareil",
+        "libHistory" to "Historique",
+        "libArtists" to "Artistes",
+        "settingsTitle" to "Réglages",
+        "settingsAccount" to "Compte",
+        "settingsDisplay" to "Apparence",
+        "settingsLanguage" to "Langue et Pays",
+        "themeDark" to "Sombre",
+        "themeLight" to "Clair",
+        "themeSystem" to "Auto",
+        "onboardingTagline" to "La musique à votre façon."
+    ), "fr")
+    "de" -> KorakaStrings(mapOf(
+        "navHome" to "Start",
+        "navSearch" to "Suche",
+        "navFriends" to "Freunde",
+        "navExplore" to "Entdecken",
+        "navLibrary" to "Bibliothek",
+        "navAccount" to "Einstell.",
+        "greetMorning" to "Guten Morgen",
+        "greetAfternoon" to "Guten Tag",
+        "greetEvening" to "Guten Abend",
+        "greetNight" to "Gute Nacht",
+        "homePopular" to "Beliebt",
+        "homeRecent" to "Zuletzt gespielt",
+        "homeArtists" to "Künstler",
+        "homeGlobal" to "Global Charts",
+        "actionPlay" to "Abspielen",
+        "actionPlayAll" to "Alle",
+        "actionShuffle" to "Zufällig",
+        "actionLyrics" to "Songtext",
+        "actionFollow" to "Folgen",
+        "actionFollowing" to "Gefolgt",
+        "actionTranslate" to "Übersetzen",
+        "actionSearch" to "Songs, Künstler oder Alben suchen",
+        "actionBack" to "Zurück",
+        "actionSave" to "Speichern",
+        "actionCancel" to "Abbrechen",
+        "friendsTitle" to "Freunde & Chat",
+        "friendsAddBtn" to "Hinzufügen",
+        "friendsTyping" to "Schreibt...",
+        "libTitle" to "Bibliothek",
+        "libLiked" to "Favoriten",
+        "libPlaylists" to "Playlists",
+        "libLocal" to "Gerät",
+        "libHistory" to "Verlauf",
+        "libArtists" to "Künstler",
+        "settingsTitle" to "Einstellungen",
+        "settingsDisplay" to "Darstellung",
+        "settingsLanguage" to "Sprache & Land",
+        "themeDark" to "Dunkel",
+        "themeLight" to "Hell",
+        "themeSystem" to "Auto",
+        "onboardingTagline" to "Musik ist dein Weg."
+    ), "de")
+    "zh", "zh-tw" -> KorakaStrings(mapOf(
+        "navHome" to "首页",
+        "navSearch" to "搜索",
+        "navFriends" to "好友",
+        "navExplore" to "发现",
+        "navLibrary" to "音乐库",
+        "navAccount" to "设置",
+        "greetMorning" to "早上好",
+        "greetAfternoon" to "下午好",
+        "greetEvening" to "晚上好",
+        "greetNight" to "晚安",
+        "homePopular" to "热门",
+        "homeRecent" to "最近播放",
+        "homeArtists" to "热门歌手",
+        "homeGlobal" to "全球榜单",
+        "homeMoods" to "心情与流派",
+        "actionPlay" to "播放",
+        "actionPlayAll" to "全部播放",
+        "actionShuffle" to "随机",
+        "actionLyrics" to "歌词",
+        "actionFollow" to "关注",
+        "actionFollowing" to "已关注",
+        "actionTranslate" to "翻译",
+        "actionSearch" to "搜索歌曲、歌手或专辑",
+        "actionBack" to "返回",
+        "actionSave" to "保存",
+        "actionCancel" to "取消",
+        "friendsTitle" to "好友聊天",
+        "friendsAddBtn" to "添加好友",
+        "friendsTyping" to "正在输入...",
+        "libTitle" to "音乐库",
+        "libLiked" to "喜欢",
+        "libPlaylists" to "歌单",
+        "libLocal" to "本地",
+        "libHistory" to "历史",
+        "libArtists" to "歌手",
+        "settingsTitle" to "设置",
+        "settingsDisplay" to "外观与主题",
+        "settingsLanguage" to "语言与国家",
+        "themeDark" to "深色",
+        "themeLight" to "浅色",
+        "themeSystem" to "自动",
+        "onboardingTagline" to "音乐由你定义。",
+        "studioTitle" to "海报工作室"
+    ), "zhzhtw")
+    "ar" -> KorakaStrings(mapOf(
+        "navHome" to "الرئيسية",
+        "navSearch" to "بحث",
+        "navFriends" to "الأصدقاء",
+        "navExplore" to "استكشاف",
+        "navLibrary" to "المكتبة",
+        "navAccount" to "الإعدادات",
+        "greetMorning" to "صباح الخير",
+        "greetAfternoon" to "مساء الخير",
+        "greetEvening" to "مساء النور",
+        "greetNight" to "ليلة سعيدة",
+        "homePopular" to "شائع",
+        "homeRecent" to "استمعت مؤخراً",
+        "homeArtists" to "فنانون",
+        "homeGlobal" to "العالمية",
+        "actionPlay" to "تشغيل",
+        "actionShuffle" to "عشوائي",
+        "actionLyrics" to "كلمات",
+        "actionFollow" to "متابعة",
+        "actionFollowing" to "متابَع",
+        "actionTranslate" to "ترجمة",
+        "actionBack" to "رجوع",
+        "actionSave" to "حفظ",
+        "actionCancel" to "إلغاء",
+        "friendsTitle" to "الأصدقاء والدردشة",
+        "friendsAddBtn" to "إضافة صديق",
+        "friendsTyping" to "يكتب...",
+        "settingsTitle" to "الإعدادات",
+        "settingsDisplay" to "المظهر",
+        "settingsLanguage" to "اللغة والبلد",
+        "themeDark" to "داكن",
+        "themeLight" to "فاتح",
+        "themeSystem" to "تلقائي",
+        "onboardingTagline" to "الموسيقى بطريقتك."
+    ), "ar")
+    "th" -> KorakaStrings(mapOf(
+        "navHome" to "หน้าแรก",
+        "navSearch" to "ค้นหา",
+        "navFriends" to "เพื่อน",
+        "navExplore" to "สำรวจ",
+        "navLibrary" to "คลัง",
+        "navAccount" to "ตั้งค่า",
+        "homePopular" to "ยอดนิยม",
+        "homeArtists" to "ศิลปิน",
+        "actionPlay" to "เล่น",
+        "actionLyrics" to "เนื้อเพลง",
+        "friendsTitle" to "เพื่อนและแชท",
+        "friendsAddBtn" to "เพิ่มเพื่อน",
+        "friendsTyping" to "กำลังพิมพ์...",
+        "settingsTitle" to "ตั้งค่า",
+        "settingsLanguage" to "ภาษาและประเทศ",
+        "themeDark" to "มืด",
+        "themeLight" to "สว่าง",
+        "onboardingTagline" to "ดนตรีในแบบของคุณ"
+    ), "th")
+    "vi" -> KorakaStrings(mapOf(
+        "navHome" to "Trang chủ",
+        "navSearch" to "Tìm",
+        "navFriends" to "Bạn bè",
+        "navExplore" to "Khám phá",
+        "navLibrary" to "Thư viện",
+        "navAccount" to "Cài đặt",
+        "homePopular" to "Phổ biến",
+        "homeArtists" to "Nghệ sĩ",
+        "actionPlay" to "Phát",
+        "actionLyrics" to "Lời bài hát",
+        "friendsTitle" to "Bạn bè & Trò chuyện",
+        "friendsAddBtn" to "Thêm bạn",
+        "friendsTyping" to "Đang nhập...",
+        "settingsTitle" to "Cài đặt",
+        "settingsLanguage" to "Ngôn ngữ & Quốc gia",
+        "themeDark" to "Tối",
+        "themeLight" to "Sáng",
+        "onboardingTagline" to "Âm nhạc theo cách của bạn."
+    ), "vi")
+    "pt" -> KorakaStrings(mapOf(
+        "navHome" to "Início",
+        "navSearch" to "Buscar",
+        "navFriends" to "Amigos",
+        "navExplore" to "Explorar",
+        "navLibrary" to "Biblioteca",
+        "navAccount" to "Ajustes",
+        "homePopular" to "Populares",
+        "homeArtists" to "Artistas",
+        "actionPlay" to "Tocar",
+        "actionLyrics" to "Letra",
+        "friendsTitle" to "Amigos e Chat",
+        "friendsAddBtn" to "Adicionar",
+        "friendsTyping" to "Digitando...",
+        "settingsTitle" to "Ajustes",
+        "settingsLanguage" to "Idioma e País",
+        "themeDark" to "Escuro",
+        "themeLight" to "Claro",
+        "onboardingTagline" to "Música do seu jeito."
+    ), "pt")
+    "hi" -> KorakaStrings(mapOf(
+        "navHome" to "होम",
+        "navSearch" to "खोजें",
+        "navFriends" to "दोस्त",
+        "navExplore" to "एक्सप्लोर",
+        "navLibrary" to "लाइब्रेरी",
+        "navAccount" to "सेटिंग्स",
+        "homePopular" to "लोकप्रिय",
+        "homeArtists" to "कलाकार",
+        "actionPlay" to "चलाएँ",
+        "actionLyrics" to "बोल",
+        "friendsTitle" to "दोस्त और चैट",
+        "friendsAddBtn" to "दोस्त जोड़ें",
+        "friendsTyping" to "लिख रहा है...",
+        "settingsTitle" to "सेटिंग्स",
+        "settingsLanguage" to "भाषा और देश",
+        "themeDark" to "डार्क",
+        "themeLight" to "लाइट",
+        "onboardingTagline" to "संगीत आपके अंदाज़ में।"
+    ), "hi")
+    "ru" -> KorakaStrings(mapOf(
+        "navHome" to "Главная",
+        "navSearch" to "Поиск",
+        "navFriends" to "Друзья",
+        "navExplore" to "Обзор",
+        "navLibrary" to "Медиатека",
+        "navAccount" to "Настройки",
+        "homePopular" to "Популярное",
+        "homeArtists" to "Артисты",
+        "actionPlay" to "Слушать",
+        "actionLyrics" to "Текст",
+        "friendsTitle" to "Друзья и чат",
+        "friendsAddBtn" to "Добавить",
+        "friendsTyping" to "Печатает...",
+        "settingsTitle" to "Настройки",
+        "settingsLanguage" to "Язык и страна",
+        "themeDark" to "Тёмная",
+        "themeLight" to "Светлая",
+        "onboardingTagline" to "Музыка по-твоему."
+    ), "ru")
+    "tr" -> KorakaStrings(mapOf(
+        "navHome" to "Ana Sayfa",
+        "navSearch" to "Ara",
+        "navFriends" to "Arkadaşlar",
+        "navExplore" to "Keşfet",
+        "navLibrary" to "Kitaplık",
+        "navAccount" to "Ayarlar",
+        "homePopular" to "Popüler",
+        "homeArtists" to "Sanatçılar",
+        "actionPlay" to "Çal",
+        "actionLyrics" to "Sözler",
+        "friendsTitle" to "Arkadaşlar ve Sohbet",
+        "friendsAddBtn" to "Arkadaş Ekle",
+        "friendsTyping" to "Yazıyor...",
+        "settingsTitle" to "Ayarlar",
+        "settingsLanguage" to "Dil ve Ülke",
+        "themeDark" to "Koyu",
+        "themeLight" to "Açık",
+        "onboardingTagline" to "Müzik senin tarzın."
+    ), "tr")
+    "it" -> KorakaStrings(mapOf(
+        "navHome" to "Home",
+        "navSearch" to "Cerca",
+        "navFriends" to "Amici",
+        "navExplore" to "Esplora",
+        "navLibrary" to "Libreria",
+        "navAccount" to "Impostazioni",
+        "homePopular" to "Popolari",
+        "homeArtists" to "Artisti",
+        "actionPlay" to "Riproduci",
+        "actionLyrics" to "Testo",
+        "friendsTitle" to "Amici e Chat",
+        "friendsAddBtn" to "Aggiungi",
+        "friendsTyping" to "Sta scrivendo...",
+        "settingsTitle" to "Impostazioni",
+        "settingsLanguage" to "Lingua e Paese",
+        "themeDark" to "Scuro",
+        "themeLight" to "Chiaro",
+        "onboardingTagline" to "La musica a modo tuo."
+    ), "it")
+    "nl" -> KorakaStrings(mapOf(
+        "navHome" to "Home",
+        "navSearch" to "Zoeken",
+        "navFriends" to "Vrienden",
+        "navExplore" to "Ontdek",
+        "navLibrary" to "Bibliotheek",
+        "navAccount" to "Instellingen",
+        "homePopular" to "Populair",
+        "homeArtists" to "Artiesten",
+        "actionPlay" to "Speel",
+        "actionLyrics" to "Songtekst",
+        "friendsTitle" to "Vrienden & Chat",
+        "friendsAddBtn" to "Toevoegen",
+        "friendsTyping" to "Aan het typen...",
+        "settingsTitle" to "Instellingen",
+        "settingsLanguage" to "Taal & Land",
+        "themeDark" to "Donker",
+        "themeLight" to "Licht",
+        "onboardingTagline" to "Muziek op jouw manier."
+    ), "nl")
+    "pl" -> KorakaStrings(mapOf(
+        "navHome" to "Start",
+        "navSearch" to "Szukaj",
+        "navFriends" to "Znajomi",
+        "navExplore" to "Odkrywaj",
+        "navLibrary" to "Biblioteka",
+        "navAccount" to "Ustawienia",
+        "homePopular" to "Popularne",
+        "homeArtists" to "Artyści",
+        "actionPlay" to "Odtwórz",
+        "actionLyrics" to "Tekst",
+        "friendsTitle" to "Znajomi i Czat",
+        "friendsAddBtn" to "Dodaj",
+        "friendsTyping" to "Pisze...",
+        "settingsTitle" to "Ustawienia",
+        "settingsLanguage" to "Język i kraj",
+        "themeDark" to "Ciemny",
+        "themeLight" to "Jasny",
+        "onboardingTagline" to "Muzyka po Twojemu."
+    ), "pl")
+    "tl" -> KorakaStrings(mapOf(
+        "navHome" to "Bahay",
+        "navSearch" to "Hanap",
+        "navFriends" to "Kaibigan",
+        "navExplore" to "Tuklas",
+        "navLibrary" to "Koleksyon",
+        "navAccount" to "Settings",
+        "homePopular" to "Sikat",
+        "homeArtists" to "Mga Artist",
+        "actionPlay" to "I-play",
+        "actionLyrics" to "Lyrics",
+        "friendsTitle" to "Mga Kaibigan at Chat",
+        "friendsAddBtn" to "Magdagdag",
+        "friendsTyping" to "Nagta-type...",
+        "settingsTitle" to "Settings",
+        "settingsLanguage" to "Wika at Bansa",
+        "themeDark" to "Madilim",
+        "themeLight" to "Maliwanag",
+        "onboardingTagline" to "Musika sa sarili mong paraan."
+    ), "tl")
+    "sv" -> KorakaStrings(mapOf(
+        "navHome" to "Hem",
+        "navSearch" to "Sök",
+        "navFriends" to "Vänner",
+        "navExplore" to "Utforska",
+        "navLibrary" to "Bibliotek",
+        "navAccount" to "Inställn.",
+        "homePopular" to "Populärt",
+        "homeArtists" to "Artister",
+        "actionPlay" to "Spela",
+        "actionLyrics" to "Text",
+        "friendsTitle" to "Vänner & Chatt",
+        "friendsAddBtn" to "Lägg till",
+        "friendsTyping" to "Skriver...",
+        "settingsTitle" to "Inställningar",
+        "settingsLanguage" to "Språk och land",
+        "themeDark" to "Mörkt",
+        "themeLight" to "Ljust",
+        "onboardingTagline" to "Musik på ditt sätt."
+    ), "sv")
+    "el" -> KorakaStrings(mapOf(
+        "navHome" to "Αρχική",
+        "navSearch" to "Αναζήτηση",
+        "navFriends" to "Φίλοι",
+        "navExplore" to "Εξερεύνηση",
+        "navLibrary" to "Βιβλιοθήκη",
+        "navAccount" to "Ρυθμίσεις",
+        "homePopular" to "Δημοφιλή",
+        "homeArtists" to "Καλλιτέχνες",
+        "actionPlay" to "Αναπαραγωγή",
+        "actionLyrics" to "Στίχοι",
+        "friendsTitle" to "Φίλοι & Συνομιλία",
+        "friendsAddBtn" to "Προσθήκη",
+        "friendsTyping" to "Πληκτρολογεί...",
+        "settingsTitle" to "Ρυθμίσεις",
+        "settingsLanguage" to "Γλώσσα και Χώρα",
+        "themeDark" to "Σκούρο",
+        "themeLight" to "Φωτεινό",
+        "onboardingTagline" to "Η μουσική με τον τρόπο σου."
+    ), "el")
+    "uk" -> KorakaStrings(mapOf(
+        "navHome" to "Головна",
+        "navSearch" to "Пошук",
+        "navFriends" to "Друзі",
+        "navExplore" to "Огляд",
+        "navLibrary" to "Бібліотека",
+        "navAccount" to "Налаштув.",
+        "homePopular" to "Популярне",
+        "homeArtists" to "Виконавці",
+        "actionPlay" to "Слухати",
+        "actionLyrics" to "Текст",
+        "friendsTitle" to "Друзі та Чат",
+        "friendsAddBtn" to "Додати",
+        "friendsTyping" to "Друкує...",
+        "settingsTitle" to "Налаштування",
+        "settingsLanguage" to "Мова та країна",
+        "themeDark" to "Темна",
+        "themeLight" to "Світла",
+        "onboardingTagline" to "Музика по-твоєму."
+    ), "uk")
+    else -> englishStrings
 }
 
-val LocalKorakaStrings = compositionLocalOf { KorakaStrings() }
+val LocalKorakaStrings = compositionLocalOf { englishStrings }

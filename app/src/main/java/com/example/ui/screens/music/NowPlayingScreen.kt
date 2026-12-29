@@ -4,7 +4,12 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -49,6 +54,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -609,7 +615,7 @@ fun NowPlayingScreen(
                             .testTag("player_artist_btn")
                     ) {
                         Text(
-                            text = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" • "),
+                            text = track.artist,
                             style = MaterialTheme.typography.bodyMedium,
                             color = KorakaTextSecondary,
                             maxLines = 1,
@@ -1330,7 +1336,22 @@ private fun AutoFollowLyricsPanel(
                     }
                 }
                 lyrics.instrumental -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("♪ Musik Instrumental ♪", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = "Instrumental",
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Text(
+                            text = "Instrumental",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                    }
                 }
                 else -> {
                     // 60fps smooth clock interpolator between player ticks so lyric sweep never stutters
@@ -1370,6 +1391,7 @@ private fun AutoFollowLyricsPanel(
                         itemsIndexed(lyrics.syncedLines) { idx, line ->
                             val isActive = idx == activeIdx
                             val isPast = activeIdx >= 0 && idx < activeIdx
+                            val isInstrumental = isInstrumentalLyricLine(line.text)
                             val nextTs = lyrics.syncedLines.getOrNull(idx + 1)?.timestampMs ?: (line.timestampMs + 4_000L)
                             val lineDuration = (nextTs - line.timestampMs).coerceAtLeast(800L)
                             val lineProgress = when {
@@ -1377,7 +1399,7 @@ private fun AutoFollowLyricsPanel(
                                 isActive -> ((smoothLyricPosMs - line.timestampMs).toFloat() / lineDuration.toFloat()).coerceIn(0f, 1f)
                                 else -> 0f
                             }
-                            val translatedLine = if (showTranslation) {
+                            val translatedLine = if (showTranslation && !isInstrumental) {
                                 lyrics.translatedLines.getOrNull(idx)
                                     ?.takeIf { it.isNotBlank() && !it.equals(line.text, ignoreCase = true) }
                             } else null
@@ -1406,25 +1428,34 @@ private fun AutoFollowLyricsPanel(
                                     modifier = Modifier.weight(1f),
                                     horizontalAlignment = colAlign
                                 ) {
-                                    if (isActive && sweepEffect) {
-                                        MultiLineSweepLyricText(
-                                            text = line.text,
-                                            style = activeStyle.copy(fontWeight = FontWeight.ExtraBold),
-                                            textAlign = textAlign,
-                                            progress = lineProgress
-                                        )
-                                    } else {
-                                        Text(
-                                            text = line.text,
-                                            style = activeStyle,
-                                            color = when {
-                                                isActive -> Color.White
-                                                isPast -> Color.White.copy(alpha = 0.34f)
-                                                else -> Color.White.copy(alpha = 0.48f)
-                                            },
-                                            fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
-                                            textAlign = textAlign
-                                        )
+                                    when {
+                                        isInstrumental -> {
+                                            InstrumentalLyricNote(
+                                                isActive = isActive,
+                                                isPast = isPast
+                                            )
+                                        }
+                                        isActive && sweepEffect -> {
+                                            MultiLineSweepLyricText(
+                                                text = line.text,
+                                                style = activeStyle.copy(fontWeight = FontWeight.ExtraBold),
+                                                textAlign = textAlign,
+                                                progress = lineProgress
+                                            )
+                                        }
+                                        else -> {
+                                            Text(
+                                                text = line.text,
+                                                style = activeStyle,
+                                                color = when {
+                                                    isActive -> Color.White
+                                                    isPast -> Color.White.copy(alpha = 0.34f)
+                                                    else -> Color.White.copy(alpha = 0.48f)
+                                                },
+                                                fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
+                                                textAlign = textAlign
+                                            )
+                                        }
                                     }
                                     if (!translatedLine.isNullOrBlank()) {
                                         Text(
@@ -1436,7 +1467,7 @@ private fun AutoFollowLyricsPanel(
                                         )
                                     }
                                 }
-                                if (isActive) {
+                                if (isActive && !isInstrumental) {
                                     IconButton(onClick = { onSendLineToStudio(line.text) }) {
                                         Icon(
                                             imageVector = Icons.Rounded.AutoAwesome,
@@ -1461,6 +1492,58 @@ private fun AutoFollowLyricsPanel(
             }
         }
     }
+}
+
+private fun isInstrumentalLyricLine(raw: String): Boolean {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return true
+    val lower = trimmed.lowercase()
+    return lower == "♪" ||
+        lower == "♫" ||
+        lower == "🎵" ||
+        lower == "🎶" ||
+        lower == "♪ ♪" ||
+        lower == "♪♪" ||
+        lower == "[instrumental]" ||
+        lower == "(instrumental)" ||
+        lower == "instrumental" ||
+        lower == "[music]" ||
+        lower == "(music)" ||
+        lower == "music" ||
+        trimmed.all { it == '♪' || it == '♫' || it == '♬' || it == '♩' || it.isWhitespace() }
+}
+
+@Composable
+private fun InstrumentalLyricNote(
+    isActive: Boolean,
+    isPast: Boolean
+) {
+    val pulse = if (isActive) {
+        val infinite = rememberInfiniteTransition(label = "inst_note_pulse")
+        val value by infinite.animateFloat(
+            initialValue = 0.92f,
+            targetValue = 1.12f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(720, easing = LinearEasing),
+                repeatMode = AnimRepeatMode.Reverse
+            ),
+            label = "inst_note_scale"
+        )
+        value
+    } else 1f
+    val tint = when {
+        isActive -> Color.White
+        isPast -> Color.White.copy(alpha = 0.34f)
+        else -> Color.White.copy(alpha = 0.48f)
+    }
+    Icon(
+        imageVector = Icons.Rounded.MusicNote,
+        contentDescription = "Instrumental",
+        tint = tint,
+        modifier = Modifier
+            .size(if (isActive) 28.dp else 22.dp)
+            .scale(pulse)
+    )
 }
 
 /**

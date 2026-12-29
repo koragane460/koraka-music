@@ -205,8 +205,8 @@ fun KorakaDynamicIslandCard(
                             totalDragY = accumY
                             onDragDelta?.invoke(dragAmount.x, dragAmount.y)
                         } else {
-                            val clampedX = accumX.coerceIn(-260f, 260f)
-                            val clampedY = accumY.coerceIn(-260f, 200f)
+                            val clampedX = accumX.coerceIn(-120f, 120f)
+                            val clampedY = accumY.coerceIn(-140f, 160f)
                             scope.launch {
                                 localDragX.snapTo(clampedX)
                                 localDragY.snapTo(clampedY)
@@ -497,19 +497,36 @@ fun KorakaDynamicIslandCard(
                                         },
                                         label = "di_lyric_line"
                                     ) { line ->
-                                        Text(
-                                            text = "\"$line\"",
-                                            color = fgPrimary.copy(alpha = 0.94f),
-                                            fontFamily = InterFamily,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            fontStyle = FontStyle.Italic,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            lineHeight = 16.5.sp,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
+                                        val isInst = line == "♪" || line == "♫" || line == "🎵" || line == "🎶" ||
+                                            line.equals("[instrumental]", ignoreCase = true) ||
+                                            line.equals("instrumental", ignoreCase = true)
+                                        if (isInst) {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.MusicNote,
+                                                    contentDescription = "Instrumental",
+                                                    tint = fgPrimary.copy(alpha = 0.92f),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = "\"$line\"",
+                                                color = fgPrimary.copy(alpha = 0.94f),
+                                                fontFamily = InterFamily,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontStyle = FontStyle.Italic,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                lineHeight = 16.5.sp,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
                                     }
                                 }
                             }

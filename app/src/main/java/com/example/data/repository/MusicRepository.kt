@@ -598,20 +598,52 @@ class MusicRepository(
         val cleanArtist = cleanArtistName(track.artist)
         val scored = mutableMapOf<String, Int>()
 
+        val requestedLower = cleanTitle.lowercase()
+        val cleanTitleTokens = requestedLower.split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }
+        val cleanArtistTokens = cleanArtist.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }
+
         fun scoreCandidate(vid: String, rawTitle: String, rawChannel: String, baseBonus: Int) {
             if (vid.isBlank()) return
             val title = rawTitle.lowercase()
             val channel = rawChannel.lowercase()
             var score = baseBonus
-            if (channel.contains("topic")) score += 45
-            if (title.contains("official audio") || title.contains("audio")) score += 28
-            if (title.contains("lyric") || title.contains("lirik")) score += 24
-            if (cleanTitle.isNotBlank() && title.contains(cleanTitle.lowercase())) score += 12
-            if (cleanArtist.isNotBlank() && (title.contains(cleanArtist.lowercase()) || channel.contains(cleanArtist.lowercase()))) score += 10
-            if (channel.contains("vevo")) score -= 18
-            if (title.contains("official music video") || title.contains("official video") || title.contains(" mv")) score -= 12
-            if (title.contains("cover") || title.contains("karaoke") || title.contains("shorts") || title.contains("reaction") || title.contains("live")) score -= 35
-            if (title.contains("1 hour") || title.contains("slowed") || title.contains("sped up")) score -= 30
+            if (channel.contains("topic")) score += 55
+            if (title.contains("official audio") || title.contains("audio")) score += 30
+            if (title.contains("lyric") || title.contains("lirik")) score += 16
+
+            // Strong title matching (exact phrase + word-by-word coverage)
+            val matchedTitleTokens = cleanTitleTokens.count { title.contains(it) }
+            if (requestedLower.isNotBlank() && title.contains(requestedLower)) {
+                score += 26
+            } else if (cleanTitleTokens.isNotEmpty()) {
+                val ratio = matchedTitleTokens.toFloat() / cleanTitleTokens.size
+                if (ratio < 0.6f) score -= 55
+                else score += (ratio * 18).toInt()
+            }
+
+            // Strong artist matching
+            val artistMatched = cleanArtist.isNotBlank() && (
+                title.contains(cleanArtist.lowercase()) ||
+                    channel.contains(cleanArtist.lowercase()) ||
+                    (cleanArtistTokens.isNotEmpty() && cleanArtistTokens.all { title.contains(it) || channel.contains(it) })
+                )
+            if (artistMatched) score += 28 else if (cleanArtist.isNotBlank()) score -= 30
+
+            // Strictly avoid remixes, drum covers, edits, sped-up, slowed, etc. unless the track itself asks for it
+            val remixOrAlterWords = listOf(
+                "remix", "mashup", "bootleg", "flip", "rework", "edit", "drum", "drums",
+                "drum cover", "percussion", "phonk", "drill", "trap", "nightcore", "bass boosted",
+                "8d", "reverb", "slowed", "sped up", "speed up", "karaoke", "cover",
+                "instrumental", "reaction", "shorts", "1 hour", "live", "unplugged", "acoustic"
+            )
+            for (word in remixOrAlterWords) {
+                if (title.contains(word) && !requestedLower.contains(word)) {
+                    score -= 75
+                }
+            }
+
+            if (channel.contains("vevo")) score -= 14
+            if (title.contains("official music video") || title.contains("official video") || title.contains(" mv")) score -= 10
             val existing = scored[vid]
             if (existing == null || score > existing) {
                 scored[vid] = score
@@ -1058,19 +1090,28 @@ class MusicRepository(
             }.getOrDefault(emptyList()).let { candidates.addAll(it) }
         }
 
+        val normTitle = cleanTitle.lowercase().trim()
+        val normArtist = primaryArtist.lowercase().trim()
+        val artistTokens = normArtist.split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }
+
         val bestLrc = candidates
             .filter { !it.syncedLyrics.isNullOrBlank() || !it.plainLyrics.isNullOrBlank() || it.instrumental }
             .distinctBy { it.id ?: it.hashCode().toLong() }
             .map { dto -> dto to scoreLyricCandidate(dto, cleanTitle, primaryArtist, durationSec) }
             .filter { (dto, score) ->
-                // Strict identity check: reject mismatched songs even if they have synced lyrics
-                val t = dto.trackName.orEmpty().lowercase()
-                val a = dto.artistName.orEmpty().lowercase()
-                val qt = cleanTitle.lowercase()
-                val qa = primaryArtist.lowercase()
-                val titleMatches = qt.length >= 2 && (t == qt || t.contains(qt) || qt.contains(t))
-                val artistMatches = qa.length >= 2 && (a == qa || a.contains(qa) || qa.contains(a))
-                (titleMatches && artistMatches) || (titleMatches && score >= 145)
+                val t = cleanSongTitle(dto.trackName.orEmpty()).lowercase().trim()
+                val a = cleanArtistName(dto.artistName.orEmpty()).lowercase().trim()
+                val exactTitle = normTitle.isNotEmpty() && t == normTitle
+                val looseTitle = normTitle.length >= 4 && (t.contains(normTitle) || normTitle.contains(t))
+                val artistMatches = normArtist.length >= 2 && (
+                    a == normArtist ||
+                        a.contains(normArtist) ||
+                        normArtist.contains(a) ||
+                        (artistTokens.isNotEmpty() && artistTokens.count { a.contains(it) } >= artistTokens.size)
+                    )
+                val durationOk = durationSec == null || dto.duration == null || dto.duration <= 0.0 ||
+                    abs(dto.duration - durationSec) <= 22.0
+                durationOk && ((exactTitle && artistMatches) || (looseTitle && artistMatches && score >= 90))
             }
             .maxByOrNull { it.second }
             ?.first
@@ -1202,10 +1243,13 @@ class MusicRepository(
                 diff > 20.0 -> score -= 65
             }
         }
-        val unwantedVariants = listOf("live", "remix", "sped up", "slowed", "reverb", "cover", "karaoke", "acoustic", "instrumental", "8d")
+        val unwantedVariants = listOf(
+            "live", "remix", "mashup", "drum", "flip", "edit", "drill", "trap",
+            "sped up", "slowed", "reverb", "cover", "karaoke", "acoustic", "instrumental", "8d"
+        )
         for (variant in unwantedVariants) {
             if (t.contains(variant) && !qt.contains(variant)) {
-                score -= 45
+                score -= 75
             }
         }
         return score

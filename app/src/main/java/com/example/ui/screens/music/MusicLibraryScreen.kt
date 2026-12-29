@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -59,6 +60,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -497,37 +499,85 @@ fun MusicLibraryScreen(
                         }
                     }
                 } else {
-                    itemsIndexed(followedArtists, key = { i, a -> "lib_art_${i}_${a.id}" }) { _, artist ->
-                        Surface(
-                            color = cs.surfaceVariant,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(0.75.dp, cs.outlineVariant),
+                    val artistRows = followedArtists.chunked(2)
+                    itemsIndexed(artistRows, key = { i, pair -> "lib_art_row_${i}_${pair.first().id}" }) { _, pair ->
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { onArtistClick(artist) }
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AsyncImage(
-                                    model = artist.pictureUrl,
-                                    contentDescription = artist.name,
-                                    contentScale = ContentScale.Crop,
+                            pair.forEach { artist ->
+                                Column(
                                     modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(artist.name, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, fontWeight = FontWeight.SemiBold)
-                                    Text("${artist.albumCount} ${strings.albumsUnit}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { onArtistClick(artist) }
+                                        .padding(vertical = 8.dp, horizontal = 6.dp)
+                                        .testTag("lib_artist_card_${artist.id}"),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.TopEnd,
+                                        modifier = Modifier.size(124.dp)
+                                    ) {
+                                        AsyncImage(
+                                            model = artist.pictureUrl,
+                                            contentDescription = artist.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(CircleShape)
+                                                .background(cs.surfaceVariant)
+                                                .border(1.dp, cs.outlineVariant, CircleShape)
+                                        )
+                                        IconButton(
+                                            onClick = { onUnfollowArtist(artist) },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("lib_artist_unfollow_${artist.id}")
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .size(26.dp)
+                                                    .clip(CircleShape)
+                                                    .background(cs.surface.copy(alpha = 0.86f))
+                                                    .border(0.75.dp, cs.outlineVariant, CircleShape)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = strings.actionUnfollow,
+                                                    tint = cs.onSurface,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = artist.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = cs.onSurface,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Text(
+                                        text = "${artist.albumCount} ${strings.albumsUnit}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                 }
-                                TextButton(onClick = { onUnfollowArtist(artist) }) {
-                                    Text(strings.actionUnfollow, color = cs.onSurfaceVariant)
-                                }
+                            }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
