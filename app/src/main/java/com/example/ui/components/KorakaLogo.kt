@@ -203,13 +203,13 @@ fun KorakaLyricsIcon(
 }
 
 /**
- * Official-icon-matched Koraka Splash:
- * Choreographs the exact architectural geometry of `koraka_app_icon.png`:
+ * Pure unboxed architectural Koraka Splash:
+ * Choreographs the exact geometry of the Koraka monogram directly on the solid
+ * edge-to-edge canvas (ZERO bitmap square edge, ZERO crossfade jump):
  * 1) hollow ivory "K" vertical stem,
  * 2) sweeping concentric acoustic wave arcs ending in the diagonal play foot,
  * 3) sage-green inner acoustic dot,
- * 4) sage-green hollow play-wedge at top-right,
- * then crossfades seamlessly into the exact official `R.drawable.koraka_app_icon` artwork.
+ * 4) sage-green hollow triangular play-wedge pointing upper-right.
  */
 @Composable
 fun KorakaSplashOverlay(
@@ -223,36 +223,36 @@ fun KorakaSplashOverlay(
     val waveAnim = remember { Animatable(0f) }
     val dotAnim = remember { Animatable(0f) }
     val wedgeAnim = remember { Animatable(0f) }
-    val iconCrossfade = remember { Animatable(0f) }
-    val logoScale = remember { Animatable(0.90f) }
+    val finishGlow = remember { Animatable(0f) }
+    val logoScale = remember { Animatable(0.92f) }
     val exitAlpha = remember { Animatable(1f) }
 
     LaunchedEffect(Unit) {
         val springSpec = spring<Float>(dampingRatio = 0.72f, stiffness = 240f)
 
         launch {
-            logoScale.animateTo(1.03f, tween(480, easing = FastOutSlowInEasing))
+            logoScale.animateTo(1.03f, tween(520, easing = FastOutSlowInEasing))
             logoScale.animateTo(1.0f, spring(dampingRatio = 0.78f, stiffness = 220f))
         }
         launch {
-            stemAnim.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
+            stemAnim.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
         }
         launch {
-            delay(130)
-            waveAnim.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+            delay(140)
+            waveAnim.animateTo(1f, tween(400, easing = FastOutSlowInEasing))
         }
         launch {
-            delay(280)
-            dotAnim.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 320f))
+            delay(300)
+            dotAnim.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 300f))
         }
         launch {
-            delay(340)
+            delay(360)
             wedgeAnim.animateTo(1f, springSpec)
         }
-        delay(620)
-        iconCrossfade.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
-        delay(420)
-        exitAlpha.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
+        delay(640)
+        finishGlow.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+        finishGlow.animateTo(0.25f, tween(340, easing = FastOutSlowInEasing))
+        exitAlpha.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
         onFinished()
     }
 
@@ -269,39 +269,38 @@ fun KorakaSplashOverlay(
     ) {
         Box(
             modifier = Modifier
-                .size(210.dp)
+                .size(220.dp)
                 .scale(logoScale.value),
             contentAlignment = Alignment.Center
         ) {
-            // Subtle breathing sage ambient glow directly behind the icon mark
+            // Ultra-soft multi-stop radial ambient glow (zero circular edge banding)
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val glowAlpha = (0.14f * (waveAnim.value + iconCrossfade.value * 0.4f)).coerceIn(0f, 0.22f)
-                drawCircle(
+                val glowAlpha = (0.14f * waveAnim.value + 0.10f * finishGlow.value).coerceIn(0f, 0.24f)
+                drawRect(
                     brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                        colors = listOf(sageColor.copy(alpha = glowAlpha), Color.Transparent),
+                        0.0f to sageColor.copy(alpha = glowAlpha),
+                        0.45f to sageColor.copy(alpha = glowAlpha * 0.42f),
+                        0.78f to sageColor.copy(alpha = glowAlpha * 0.10f),
+                        1.0f to Color.Transparent,
                         center = Offset(size.width * 0.5f, size.height * 0.5f),
-                        radius = size.minDimension * 0.56f
+                        radius = size.minDimension * 0.55f
                     )
                 )
             }
 
-            // Vector-matched geometric build mirroring koraka_app_icon.png
-            Canvas(
-                modifier = Modifier
-                    .size(164.dp)
-                    .alpha(1f - iconCrossfade.value)
-            ) {
+            // Pure vector monogram matching the exact proportions of koraka_app_icon.png
+            Canvas(modifier = Modifier.size(168.dp)) {
                 val w = size.width
                 val h = size.height
-                val sw = w * 0.048f
+                val sw = w * 0.044f
 
-                // 1. Hollow ivory vertical "K" stem (top-left to bottom-left)
+                // 1. Hollow ivory vertical "K" stem
                 val sP = stemAnim.value
                 if (sP > 0f) {
                     val leftX = w * 0.28f
                     val rightX = w * 0.39f
-                    val topY = h * 0.24f
-                    val botY = topY + h * 0.52f * sP
+                    val topY = h * 0.23f
+                    val botY = topY + h * 0.54f * sP
                     val stemPath = Path().apply {
                         moveTo(leftX, botY)
                         lineTo(leftX, topY)
@@ -316,76 +315,74 @@ fun KorakaSplashOverlay(
                     )
                 }
 
-                // 2. Two sweeping concentric acoustic wave arcs curving from stem to diagonal foot
+                // 2. Two sweeping concentric acoustic wave arcs ending in the diagonal play foot
                 val wP = waveAnim.value
                 if (wP > 0f) {
                     val innerArc = Path().apply {
-                        moveTo(w * 0.30f, h * 0.57f)
+                        moveTo(w * 0.295f, h * 0.58f)
                         cubicTo(
-                            w * 0.37f, h * 0.42f,
-                            w * 0.53f, h * 0.46f,
-                            w * 0.50f, h * 0.66f
+                            w * 0.365f, h * 0.415f,
+                            w * 0.535f, h * 0.455f,
+                            w * 0.50f, h * 0.665f
                         )
                     }
                     drawPath(
                         path = innerArc,
                         color = ivoryColor.copy(alpha = wP),
-                        style = Stroke(width = sw * 1.15f, cap = StrokeCap.Butt, join = StrokeJoin.Round)
+                        style = Stroke(width = sw * 1.18f, cap = StrokeCap.Butt, join = StrokeJoin.Round)
                     )
 
                     val outerArc = Path().apply {
-                        moveTo(w * 0.41f, h * 0.40f)
+                        moveTo(w * 0.41f, h * 0.395f)
                         cubicTo(
-                            w * 0.56f, h * 0.40f,
-                            w * 0.64f, h * 0.56f,
-                            w * 0.57f, h * 0.72f
+                            w * 0.565f, h * 0.395f,
+                            w * 0.645f, h * 0.56f,
+                            w * 0.575f, h * 0.725f
                         )
-                        lineTo(w * 0.68f, h * 0.72f)
+                        lineTo(w * 0.685f, h * 0.725f)
                     }
                     drawPath(
                         path = outerArc,
                         color = ivoryColor.copy(alpha = wP),
-                        style = Stroke(width = sw * 1.15f, cap = StrokeCap.Square, join = StrokeJoin.Miter)
+                        style = Stroke(width = sw * 1.18f, cap = StrokeCap.Square, join = StrokeJoin.Miter)
                     )
                 }
 
                 // 3. Sage-green solid inner dot nestled under the acoustic arch
                 val dP = dotAnim.value
                 if (dP > 0f) {
+                    val dotCenter = Offset(w * 0.45f, h * 0.585f)
+                    if (finishGlow.value > 0f) {
+                        drawCircle(
+                            color = sageColor.copy(alpha = 0.22f * finishGlow.value),
+                            radius = w * 0.075f * (0.9f + finishGlow.value * 0.25f),
+                            center = dotCenter
+                        )
+                    }
                     drawCircle(
                         color = sageColor.copy(alpha = dP),
-                        radius = w * 0.042f * dP,
-                        center = Offset(w * 0.45f, h * 0.58f)
+                        radius = w * 0.043f * dP,
+                        center = dotCenter
                     )
                 }
 
                 // 4. Sage-green hollow triangular play-wedge pointing upper-right
                 val tP = wedgeAnim.value
                 if (tP > 0f) {
-                    val slideOffset = (1f - tP) * w * 0.09f
+                    val slideOffset = (1f - tP) * w * 0.08f
                     val wedgePath = Path().apply {
-                        moveTo(w * 0.51f + slideOffset, h * 0.33f - slideOffset)
-                        lineTo(w * 0.71f + slideOffset, h * 0.25f - slideOffset)
-                        lineTo(w * 0.62f + slideOffset, h * 0.39f - slideOffset)
+                        moveTo(w * 0.51f + slideOffset, h * 0.325f - slideOffset)
+                        lineTo(w * 0.71f + slideOffset, h * 0.245f - slideOffset)
+                        lineTo(w * 0.62f + slideOffset, h * 0.385f - slideOffset)
                         close()
                     }
                     drawPath(
                         path = wedgePath,
                         color = sageColor.copy(alpha = tP),
-                        style = Stroke(width = sw * 0.92f, cap = StrokeCap.Square, join = StrokeJoin.Miter)
+                        style = Stroke(width = sw * 0.94f, cap = StrokeCap.Square, join = StrokeJoin.Miter)
                     )
                 }
             }
-
-            // Final pixel-perfect lock into the official launcher icon artwork (zero box border)
-            Image(
-                painter = painterResource(id = R.drawable.koraka_app_icon),
-                contentDescription = "Koraka",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .size(180.dp)
-                    .alpha(iconCrossfade.value)
-            )
         }
     }
 }

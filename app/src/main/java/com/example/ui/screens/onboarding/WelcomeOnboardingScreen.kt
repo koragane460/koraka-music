@@ -47,8 +47,10 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,10 +59,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,8 +84,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,6 +97,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.ui.auth.getAppSigningSha1
 import com.example.ui.components.KorakaLegalDialog
 import com.example.ui.components.KorakaLegalDoc
 import com.example.ui.theme.DmSansFontFamily
@@ -122,6 +130,7 @@ fun WelcomeOnboardingScreen(
     onLyricSweepChange: (Boolean) -> Unit = {},
     onDynamicIslandChange: (Boolean) -> Unit = {},
     onGoogleWebSignIn: () -> Unit,
+    onOpenManualWebAuth: () -> Unit = onGoogleWebSignIn,
     onComplete: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -273,6 +282,7 @@ fun WelcomeOnboardingScreen(
                         accountState = accountState,
                         ctaEnterLabel = strings.onboardingSkipHome,
                         onGoogleWebSignIn = onGoogleWebSignIn,
+                        onOpenManualWebAuth = onOpenManualWebAuth,
                         onEnterApp = onComplete
                     )
                 }
@@ -621,14 +631,18 @@ private fun FullscreenGoogleWebSignInStep(
     accountState: AccountUiState,
     ctaEnterLabel: String,
     onGoogleWebSignIn: () -> Unit,
+    onOpenManualWebAuth: () -> Unit,
     onEnterApp: () -> Unit
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val cs = MaterialTheme.colorScheme
     val strings = LocalKorakaStrings.current
     val isDark = LocalIsKorakaDark.current
     val isIndo = strings.actionClose.equals("Tutup", ignoreCase = true)
     val user = accountState.user
     var activeLegalDoc by remember { mutableStateOf<KorakaLegalDoc?>(null) }
+    var shaCopied by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -668,44 +682,32 @@ private fun FullscreenGoogleWebSignInStep(
 
             Spacer(modifier = Modifier.height(26.dp))
 
-            // Open 2x2 capability highlight grid (zero heavy boxes, crisp minimal labels)
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    LoginHighlightItem(
-                        icon = Icons.Rounded.CloudDone,
-                        label = "Cloud Sync",
-                        modifier = Modifier.weight(1f)
-                    )
-                    LoginHighlightItem(
-                        icon = Icons.Rounded.Forum,
-                        label = if (isIndo) "Teman & Streak" else "Friends & Streak",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    LoginHighlightItem(
-                        icon = Icons.Rounded.Palette,
-                        label = "Studio Poster",
-                        modifier = Modifier.weight(1f)
-                    )
-                    LoginHighlightItem(
-                        icon = Icons.Rounded.AutoAwesome,
-                        label = if (isIndo) "AI Musik" else "AI Music",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+            // Full-width unboxed capability list (zero truncation, clean hairline dividers)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+                LoginHighlightRow(
+                    icon = Icons.Rounded.CloudDone,
+                    label = "Cloud Sync"
+                )
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.28f))
+                LoginHighlightRow(
+                    icon = Icons.Rounded.Forum,
+                    label = if (isIndo) "Teman & Streak" else "Friends & Streak"
+                )
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.28f))
+                LoginHighlightRow(
+                    icon = Icons.Rounded.Palette,
+                    label = "Studio Poster"
+                )
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.28f))
+                LoginHighlightRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    label = if (isIndo) "AI Musik" else "AI Music"
+                )
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
             }
 
-            Spacer(modifier = Modifier.height(34.dp))
+            Spacer(modifier = Modifier.height(30.dp))
 
             if (user != null) {
                 Surface(
@@ -852,14 +854,90 @@ private fun FullscreenGoogleWebSignInStep(
             }
 
             if (accountState.isError && !accountState.syncMessage.isNullOrBlank()) {
+                val rawErr = accountState.syncMessage
+                val isCertError = rawErr.contains("certificate", ignoreCase = true) ||
+                    rawErr.contains("hash", ignoreCase = true) ||
+                    rawErr.contains("SHA", ignoreCase = true) ||
+                    rawErr.contains("28444") ||
+                    rawErr.contains("10:")
+                val appSha1 = remember(context, isCertError) {
+                    if (isCertError) getAppSigningSha1(context) else null
+                }
+
                 Spacer(modifier = Modifier.height(16.dp))
                 SelectionContainer {
                     Text(
-                        text = accountState.syncMessage,
+                        text = if (isCertError) {
+                            if (isIndo) {
+                                "Sidik jari APK belum terdaftar di Firebase Console. Salin SHA-1 di bawah lalu tambahkan sekali di pengaturan proyek Firebase agar pilih akun Google berjalan mulus."
+                            } else {
+                                "This APK certificate is not registered in Firebase Console yet. Copy SHA-1 below and add it once in Firebase Project Settings."
+                            }
+                        } else {
+                            rawErr
+                        },
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
                         color = cs.error,
                         textAlign = TextAlign.Center
                     )
+                }
+                if (isCertError) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!appSha1.isNullOrBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(appSha1))
+                                    shaCopied = true
+                                },
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("copy_sha1_btn")
+                            ) {
+                                Icon(
+                                    imageVector = if (shaCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                    contentDescription = null,
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (shaCopied) {
+                                        if (isIndo) "SHA-1 Disalin" else "SHA-1 Copied"
+                                    } else {
+                                        if (isIndo) "Salin SHA-1" else "Copy SHA-1"
+                                    },
+                                    color = cs.primary,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = onOpenManualWebAuth,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("open_manual_web_auth_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Public,
+                                contentDescription = null,
+                                tint = cs.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isIndo) "Web Manual" else "Manual Web",
+                                color = cs.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -904,20 +982,21 @@ private fun FullscreenGoogleWebSignInStep(
 }
 
 @Composable
-private fun LoginHighlightItem(
+private fun LoginHighlightRow(
     icon: ImageVector,
-    label: String,
-    modifier: Modifier = Modifier
+    label: String
 ) {
     val cs = MaterialTheme.colorScheme
     Row(
-        modifier = modifier.padding(vertical = 4.dp, horizontal = 6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(38.dp)
                 .clip(CircleShape)
                 .background(cs.primary.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
@@ -926,18 +1005,24 @@ private fun LoginHighlightItem(
                 imageVector = icon,
                 contentDescription = label,
                 tint = cs.primary,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
         Text(
             text = label,
             style = MaterialTheme.typography.titleSmall.copy(
                 fontFamily = DmSansFontFamily,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp
             ),
             color = cs.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            imageVector = Icons.Rounded.Check,
+            contentDescription = null,
+            tint = cs.primary.copy(alpha = 0.65f),
+            modifier = Modifier.size(18.dp)
         )
     }
 }

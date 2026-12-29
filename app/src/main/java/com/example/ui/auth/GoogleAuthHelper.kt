@@ -43,7 +43,7 @@ private fun resolveDefaultWebClientId(context: Context): String? {
 }
 
 @Suppress("DEPRECATION")
-private fun getAppSigningSha1(context: Context): String? = runCatching {
+internal fun getAppSigningSha1(context: Context): String? = runCatching {
     val pm = context.packageManager
     val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)

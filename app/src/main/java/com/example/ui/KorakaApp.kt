@@ -1125,6 +1125,7 @@ fun KorakaApp(
                     onLyricSweepChange = viewModel::setLyricSweepEffect,
                     onDynamicIslandChange = viewModel::setDynamicIslandEnabled,
                     onGoogleWebSignIn = { viewModel.signInWithGoogleWeb(context) },
+                    onOpenManualWebAuth = { showGoogleWebAuth = true },
                     onComplete = { viewModel.setOnboardingCompleted(true) }
                 )
             }

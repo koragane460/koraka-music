@@ -100,9 +100,9 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Fullscreen ambient acoustic wave + radial aura backdrop shared across all onboarding
- * steps (Welcome, Language, Appearance, Permissions, and Login) so every screen feels
- * expansive, atmospheric, and deeply cohesive with the current theme and accent palette.
+ * Cinema-grade fullscreen ambient aurora backdrop shared across Welcome 1-4 and Login.
+ * Uses multi-stop seamless radial light washes (zero hard circular banding), a gentle
+ * diagonal glass sheen, floating micro-dust motes, and a faint breathing soundbar horizon.
  */
 @Composable
 fun KorakaOnboardingAmbientBackdrop(
@@ -111,100 +111,156 @@ fun KorakaOnboardingAmbientBackdrop(
     primary: Color,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "onboarding_ambient")
-    val phase by transition.animateFloat(
+    val transition = rememberInfiniteTransition(label = "onboarding_aurora")
+    val drift by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(9000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "aurora_drift"
+    )
+    val floatPhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Restart),
+        label = "dust_phase"
+    )
+    val shimmer by transition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
-        label = "wave_phase"
-    )
-    val drift by transition.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(6500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "orb_drift"
+        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
+        label = "eq_shimmer"
     )
 
-    val orbAlpha = if (isDark) 0.24f else 0.16f
-    val waveAlpha = if (isDark) 0.14f else 0.11f
+    val secondary = if (isDark) Color(0xFF4F87A8) else Color(0xFF7CB49E)
+    val warmTint = if (isDark) Color(0xFF7FA992) else Color(0xFFB5D6C7)
+    val peakAlpha = if (isDark) 0.22f else 0.14f
+
+    // Pre-seeded floating mote coordinates (deterministic, silky, zero allocation per frame)
+    val motes = remember {
+        listOf(
+            Triple(0.12f, 0.18f, 2.0f),
+            Triple(0.28f, 0.72f, 1.5f),
+            Triple(0.41f, 0.34f, 2.2f),
+            Triple(0.58f, 0.15f, 1.6f),
+            Triple(0.73f, 0.44f, 2.4f),
+            Triple(0.86f, 0.28f, 1.7f),
+            Triple(0.19f, 0.52f, 1.4f),
+            Triple(0.64f, 0.78f, 2.1f),
+            Triple(0.82f, 0.66f, 1.5f),
+            Triple(0.35f, 0.88f, 1.8f),
+            Triple(0.91f, 0.84f, 1.9f),
+            Triple(0.08f, 0.38f, 1.6f)
+        )
+    }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
 
-        val topAnchorX = when (step) {
-            0 -> w * 0.50f
-            1 -> w * 0.22f
-            2 -> w * 0.78f
-            3 -> w * 0.30f
-            else -> w * 0.50f
+        val (c1x, c1y) = when (step) {
+            0 -> (0.25f + drift * 0.16f) to (0.16f + drift * 0.05f)
+            1 -> (0.18f + drift * 0.12f) to (0.14f + drift * 0.04f)
+            2 -> (0.76f - drift * 0.14f) to (0.18f + drift * 0.05f)
+            3 -> (0.28f + drift * 0.15f) to (0.22f + drift * 0.05f)
+            else -> (0.50f + (drift - 0.5f) * 0.18f) to (0.18f + drift * 0.04f)
         }
-        val topAnchorY = when (step) {
-            0 -> h * 0.30f
-            2 -> h * 0.22f
-            4 -> h * 0.26f
-            else -> h * 0.18f
+        val (c2x, c2y) = when (step) {
+            0 -> (0.82f - drift * 0.12f) to (0.38f - drift * 0.06f)
+            2 -> (0.22f + drift * 0.14f) to (0.54f - drift * 0.05f)
+            else -> (0.78f - drift * 0.12f) to (0.74f - drift * 0.06f)
         }
 
-        // Primary radial aurora glow sweeping edge-to-edge
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(primary.copy(alpha = orbAlpha), Color.Transparent),
-                center = Offset(topAnchorX + drift * w * 0.06f, topAnchorY),
-                radius = w * 0.92f
+        // Layer 1: Seamless diagonal light wash from top corner
+        drawRect(
+            brush = Brush.linearGradient(
+                0.0f to primary.copy(alpha = if (isDark) 0.11f else 0.07f),
+                0.42f to Color.Transparent,
+                0.78f to Color.Transparent,
+                1.0f to secondary.copy(alpha = if (isDark) 0.09f else 0.05f),
+                start = Offset(0f, 0f),
+                end = Offset(w, h)
             )
         )
 
-        // Secondary subtle counter-glow at bottom
-        drawCircle(
+        // Layer 2: Primary diffused aurora bloom (drawRect avoids clipped hard circle edges!)
+        drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(primary.copy(alpha = orbAlpha * 0.55f), Color.Transparent),
-                center = Offset(w - topAnchorX - drift * w * 0.05f, h * 0.88f),
-                radius = w * 0.78f
+                0.0f to primary.copy(alpha = peakAlpha),
+                0.30f to primary.copy(alpha = peakAlpha * 0.55f),
+                0.62f to primary.copy(alpha = peakAlpha * 0.16f),
+                1.0f to Color.Transparent,
+                center = Offset(w * c1x, h * c1y),
+                radius = maxOf(w, h) * 0.62f
             )
         )
 
-        // Concentric sonic rings subtly expanding on Welcome & Login steps
-        if (step == 0 || step == 4) {
-            val ringCenter = Offset(w * 0.5f, h * if (step == 0) 0.30f else 0.23f)
-            val pulseNorm = (drift + 1f) * 0.5f
-            listOf(0.28f, 0.44f, 0.62f).forEachIndexed { idx, ratio ->
-                val r = w * (ratio + pulseNorm * 0.04f)
+        // Layer 3: Secondary counter-hue diffused mesh bloom for chromatic depth
+        drawRect(
+            brush = Brush.radialGradient(
+                0.0f to secondary.copy(alpha = peakAlpha * 0.72f),
+                0.35f to warmTint.copy(alpha = peakAlpha * 0.34f),
+                0.68f to secondary.copy(alpha = peakAlpha * 0.08f),
+                1.0f to Color.Transparent,
+                center = Offset(w * c2x, h * c2y),
+                radius = maxOf(w, h) * 0.58f
+            )
+        )
+
+        // Layer 4: Diagonal soft glass light beam gliding gently near the top
+        val beamStartX = w * (-0.15f + drift * 0.25f)
+        drawRect(
+            brush = Brush.linearGradient(
+                0.0f to Color.Transparent,
+                0.46f to primary.copy(alpha = if (isDark) 0.045f else 0.03f),
+                0.50f to Color.White.copy(alpha = if (isDark) 0.055f else 0.08f),
+                0.54f to primary.copy(alpha = if (isDark) 0.035f else 0.02f),
+                1.0f to Color.Transparent,
+                start = Offset(beamStartX, 0f),
+                end = Offset(beamStartX + w * 0.72f, h * 0.55f)
+            )
+        )
+
+        // Layer 5: Floating micro starlight motes drifting smoothly upward
+        motes.forEachIndexed { idx, (bx, by, radiusDp) ->
+            val offsetT = (by - floatPhase * (0.28f + (idx % 3) * 0.08f) + 2f) % 1f
+            val swayX = sin(floatPhase * 2f * PI.toFloat() + idx * 0.9f) * 14.dp.toPx()
+            val edgeFade = sin(offsetT * PI.toFloat()).coerceIn(0f, 1f)
+            val alpha = (if (isDark) 0.32f else 0.22f) * edgeFade
+            if (alpha > 0.02f) {
                 drawCircle(
-                    color = primary.copy(alpha = (waveAlpha * (1f - idx * 0.28f)).coerceAtLeast(0.03f)),
-                    radius = r,
-                    center = ringCenter,
-                    style = Stroke(width = 1.2.dp.toPx())
+                    color = if (idx % 2 == 0) primary.copy(alpha = alpha) else Color.White.copy(alpha = alpha * 0.7f),
+                    radius = radiusDp.dp.toPx(),
+                    center = Offset(w * bx + swayX, h * offsetT)
                 )
             }
         }
 
-        // Flowing acoustic wave ribbons across the full width
-        val baseY = h * when (step) {
-            0 -> 0.56f
-            1 -> 0.82f
-            2 -> 0.34f
-            3 -> 0.78f
-            else -> 0.64f
-        }
-        repeat(3) { layer ->
-            val path = Path()
-            val amp = (14f + layer * 10f).dp.toPx()
-            val freq = 1.35f + layer * 0.42f
-            val yOffset = (layer - 1) * 26.dp.toPx()
-            val pShift = phase + layer * 1.15f
-            val steps = 40
-            for (i in 0..steps) {
-                val t = i / steps.toFloat()
-                val x = t * w
-                val y = baseY + yOffset + sin(t * freq * PI.toFloat() * 2f + pShift) * amp
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        // Layer 6: Ultra-subtle minimalist ambient equalizer shimmer anchored cleanly at bottom edge
+        if (step == 0 || step == 4) {
+            val barCount = 24
+            val stepW = w / (barCount + 1)
+            val barW = 2.6.dp.toPx()
+            val maxBarH = 44.dp.toPx()
+            for (i in 1..barCount) {
+                val norm = i / (barCount + 1f)
+                val envelope = sin(norm * PI.toFloat()).coerceIn(0f, 1f)
+                val wave = 0.28f + 0.72f * ((sin(shimmer + i * 0.55f) + 1f) * 0.5f)
+                val barH = maxBarH * envelope * wave
+                val barAlpha = (if (isDark) 0.14f else 0.11f) * envelope
+                val x = i * stepW
+                drawLine(
+                    brush = Brush.verticalGradient(
+                        0.0f to primary.copy(alpha = 0f),
+                        1.0f to primary.copy(alpha = barAlpha),
+                        startY = h - barH,
+                        endY = h
+                    ),
+                    start = Offset(x, h - barH),
+                    end = Offset(x, h),
+                    strokeWidth = barW,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
             }
-            drawPath(
-                path = path,
-                color = primary.copy(alpha = (waveAlpha * (1f - layer * 0.24f)).coerceAtLeast(0.04f)),
-                style = Stroke(width = (1.6f - layer * 0.3f).dp.toPx())
-            )
         }
     }
 }
