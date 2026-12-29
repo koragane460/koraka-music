@@ -143,9 +143,9 @@ fun MusicSearchScreen(
             KorakaFullBleedHeroHeader(
                 imageRes = R.drawable.img_header_search,
                 eyebrow = "KORAKA DISCOVER",
-                title = strings.navSearch,
-                subtitle = strings.searchExploreGenreSub,
-                height = 204.dp
+                title = strings.searchHeroTitle,
+                subtitle = strings.searchHeroSubtitle,
+                height = 148.dp
             )
         }
 
@@ -153,8 +153,8 @@ fun MusicSearchScreen(
             modifier = Modifier
                 .then(if (query.isNotBlank()) Modifier.statusBarsPadding() else Modifier)
                 .padding(horizontal = 16.dp)
-                .padding(top = if (query.isBlank()) 4.dp else 10.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(top = if (query.isBlank()) 0.dp else 8.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (query.isNotBlank()) {
                 Row(
@@ -163,13 +163,13 @@ fun MusicSearchScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = strings.navSearch,
+                        text = strings.searchHeroTitle,
                         style = MaterialTheme.typography.headlineSmall,
                         color = cs.onBackground,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Full Audio",
+                        text = strings.searchResultsTopNote,
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
                         color = cs.primary
                     )
@@ -209,7 +209,7 @@ fun MusicSearchScreen(
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "Cari lagu, artis, atau album...",
+                                text = strings.actionSearch,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = cs.onSurfaceVariant.copy(alpha = 0.82f),
                                 maxLines = 1,
@@ -360,7 +360,7 @@ fun MusicSearchScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = "Lagi Trending",
+                                    text = strings.searchTrendingNow,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = cs.onBackground,
                                     fontWeight = FontWeight.Bold
@@ -482,7 +482,7 @@ fun MusicSearchScreen(
                                 if (restTracks.isNotEmpty()) {
                                     item {
                                         Text(
-                                            text = "Lagu Terkait",
+                                            text = strings.searchResultsTopNote,
                                             style = MaterialTheme.typography.titleSmall,
                                             color = cs.onSurfaceVariant,
                                             fontWeight = FontWeight.SemiBold,
@@ -635,7 +635,7 @@ private fun TopResultHeroCard(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = "HASIL TERATAS",
+                            text = LocalKorakaStrings.current.homeSpotlight.uppercase(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMono,
                                 letterSpacing = 1.sp,
@@ -709,7 +709,7 @@ private fun TopResultHeroCard(
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = "Putar hasil teratas",
+                            contentDescription = LocalKorakaStrings.current.actionPlay,
                             tint = cs.onPrimary,
                             modifier = Modifier.size(28.dp)
                         )
@@ -723,6 +723,7 @@ private fun TopResultHeroCard(
 @Composable
 private fun SearchEmptyState(query: String) {
     val cs = MaterialTheme.colorScheme
+    val strings = LocalKorakaStrings.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -737,13 +738,13 @@ private fun SearchEmptyState(query: String) {
             modifier = Modifier.size(38.dp)
         )
         Text(
-            text = "Tidak menemukan \"$query\"",
+            text = "\"$query\"",
             style = MaterialTheme.typography.titleMedium,
             color = cs.onSurface,
             fontWeight = FontWeight.SemiBold
         )
         Text(
-            text = "Coba kata kunci lain atau ketuk judul artis lengkap.",
+            text = strings.friendsSearchEmpty,
             style = MaterialTheme.typography.bodySmall,
             color = cs.onSurfaceVariant
         )

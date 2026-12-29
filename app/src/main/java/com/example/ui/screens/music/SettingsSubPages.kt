@@ -125,6 +125,7 @@ private val repeatOptions = listOf("Mati", "Semua", "Satu")
 
 data class SettingsActions(
     val onGoogleSignIn: () -> Unit,
+    val onGoogleWebSignIn: () -> Unit = onGoogleSignIn,
     val onSignOut: () -> Unit,
     val onSyncNow: () -> Unit,
     val onSpeedChange: (Float) -> Unit,
@@ -345,10 +346,27 @@ internal fun AccountGoogleSubPage(
                             if (accountState.isAuthLoading) {
                                 CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Menghubungkan…")
+                                Text(strings.onboardingConnecting)
                             } else {
-                                Text("Masuk dengan Google", fontWeight = FontWeight.Bold)
+                                Text(strings.onboardingGoogleBtn, fontWeight = FontWeight.Bold)
                             }
+                        }
+                        OutlinedButton(
+                            onClick = actions.onGoogleWebSignIn,
+                            enabled = !accountState.isAuthLoading,
+                            border = BorderStroke(1.dp, cs.outline),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("google_web_sign_in_btn")
+                        ) {
+                            Icon(Icons.Rounded.Public, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.settingsGoogleWebFallbackBtn,
+                                color = cs.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     } else {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -510,7 +528,7 @@ internal fun AudioSubPage(
                     Icons.Rounded.OpenInNew,
                     Color(0xFFEF4444),
                     "Pemutar YouTube di Koraka",
-                    if (isYouTubeApiConfigured) "YOUTUBE_API_KEY aktif • Video resmi siap diputar" else "Belum aktif • Tambahkan YOUTUBE_API_KEY di Secrets",
+                    if (isYouTubeApiConfigured) "YOUTUBE_API_KEY aktif • Video & Mirror siap diputar" else "Pencarian bawaan & Full Audio Mirror aktif (tanpa API key)",
                     audioSettings.inAppYoutubePlayer,
                     actions.onInAppYoutubePlayerChange
                 )

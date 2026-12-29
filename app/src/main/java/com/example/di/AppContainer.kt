@@ -80,7 +80,8 @@ class AppContainer(context: Context) {
             lyricsOvhApi = lyricsOvhApi,
             youTubeApi = youTubeApi,
             lyricsTranslator = lyricsTranslator,
-            dao = database.musicDao()
+            dao = database.musicDao(),
+            okHttpClient = okHttpClient
         )
     }
 

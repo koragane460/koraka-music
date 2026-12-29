@@ -156,6 +156,7 @@ fun NowPlayingScreen(
     lyricAlignment: String = "Kiri",
     posterGlassEffect: Boolean = true,
     inAppYoutubePlayer: Boolean = true,
+    activeAudioProvider: String = "direct",
     onYouTubePlaybackActive: (Boolean) -> Unit = {},
     onYouTubeProgress: (Long, Long, Boolean) -> Unit = { _, _, _ -> },
     onYouTubeEnded: () -> Unit = {},
@@ -304,31 +305,34 @@ fun NowPlayingScreen(
                         Text(
                             text = when {
                                 showLyrics -> strings.playerLyrics.uppercase()
-                                isFullYtPlaying -> "FULL • YOUTUBE"
+                                isFullYtPlaying || activeAudioProvider == "youtube" -> "FULL • YOUTUBE"
+                                activeAudioProvider == "mirror" -> "FULL • MIRROR"
                                 track.isFullTrack && playerState.durationMs > 35_000L -> "FULL • ${track.sourceLabel.uppercase()}"
                                 else -> strings.playerNowPlaying.uppercase()
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isFullYtPlaying) Color(0xFF34D399) else if (showLyrics) KorakaGold else KorakaCyan,
+                            color = if (isFullYtPlaying || activeAudioProvider == "youtube" || activeAudioProvider == "mirror") Color(0xFF34D399) else if (showLyrics) KorakaGold else KorakaCyan,
                             fontWeight = FontWeight.Bold
                         )
                         Icon(
                             imageVector = Icons.Rounded.SwapHoriz,
-                            contentDescription = "Ganti sumber audio",
+                            contentDescription = strings.providerSheetTitle,
                             tint = Color.White.copy(alpha = 0.65f),
                             modifier = Modifier.size(13.dp)
                         )
                     }
                     Text(
                         text = when {
-                            isFullYtPlaying && playerState.isBuffering -> "Memuat YouTube…"
-                            isFullYtPlaying -> "Durasi Penuh • Ganti sumber"
-                            track.isFullTrack && playerState.durationMs > 35_000L -> "${track.sourceLabel} • Durasi Penuh"
-                            playerState.durationMs in 1..35_000L -> "${track.sourceLabel} • Preview 30d"
-                            else -> "Ketuk untuk pilih sumber"
+                            isFullYtPlaying && playerState.isBuffering -> "${strings.providerYtFullTitle}…"
+                            isFullYtPlaying || activeAudioProvider == "youtube" -> strings.providerYtFullSub
+                            activeAudioProvider == "mirror" -> strings.providerMirrorSub
+                            track.isFullTrack && playerState.durationMs > 35_000L -> "${track.sourceLabel} · Full"
+                            else -> strings.providerSheetSub
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isFullYtPlaying || (track.isFullTrack && playerState.durationMs > 35_000L)) Color(0xFF34D399) else KorakaTextSecondary
+                        color = if (isFullYtPlaying || activeAudioProvider == "youtube" || activeAudioProvider == "mirror" || (track.isFullTrack && playerState.durationMs > 35_000L)) Color(0xFF34D399) else KorakaTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(
@@ -964,6 +968,12 @@ fun NowPlayingScreen(
     if (showVideoUnavailableSheet) {
         VideoUnavailableSheet(
             track = track,
+            onTryMirror = {
+                showVideoUnavailableSheet = false
+                showVideoPlayer = false
+                KorakaYouTubeBridge.updateSlot(null, false)
+                onSwitchProvider("mirror")
+            },
             onOpenYtMusic = {
                 showVideoUnavailableSheet = false
                 val url = if (!track.youtubeVideoId.isNullOrBlank()) {
@@ -982,13 +992,19 @@ fun NowPlayingScreen(
     if (showProviderSheet) {
         ProviderSwitcherSheet(
             track = track,
-            isYouTubeActive = isFullYtPlaying,
+            activeProvider = if (isFullYtPlaying) "youtube" else activeAudioProvider,
             candidateCount = ytState.candidates.size,
             onSelectYouTube = {
                 showProviderSheet = false
                 showLyrics = false
                 showVideoPlayer = true
                 onSwitchProvider("youtube")
+            },
+            onSelectMirror = {
+                showProviderSheet = false
+                showVideoPlayer = false
+                KorakaYouTubeBridge.updateSlot(null, false)
+                onSwitchProvider("mirror")
             },
             onTryNextCandidate = {
                 showProviderSheet = false
@@ -998,7 +1014,7 @@ fun NowPlayingScreen(
                 showProviderSheet = false
                 showVideoPlayer = false
                 KorakaYouTubeBridge.updateSlot(null, false)
-                onSwitchProvider("audius")
+                onSwitchProvider("direct")
             },
             onOpenYtMusic = {
                 showProviderSheet = false
@@ -1939,9 +1955,11 @@ private fun SleepTimerSheet(
 @Composable
 private fun VideoUnavailableSheet(
     track: MusicTrack,
+    onTryMirror: () -> Unit,
     onOpenYtMusic: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalKorakaStrings.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = KorakaCardSurface
@@ -1964,33 +1982,40 @@ private fun VideoUnavailableSheet(
                     modifier = Modifier.size(26.dp)
                 )
                 Text(
-                    text = "Video & Audio Penuh",
+                    text = strings.providerSheetTitle,
                     style = MaterialTheme.typography.titleLarge,
                     color = KorakaTextPrimary,
                     fontWeight = FontWeight.Bold
                 )
             }
             Text(
-                text = "Lagu \"${track.title}\" dari katalog Deezer hanya menyediakan preview 30 detik karena secret YOUTUBE_API_KEY belum aktif pada build APK ini dan versi penuhnya tidak ditemukan di Audius.",
+                text = "\"${track.title}\" — ${strings.providerSheetSub}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = KorakaTextSecondary
             )
-            Text(
-                text = "Untuk memutar video penuh langsung di dalam Koraka, tambahkan secret YOUTUBE_API_KEY di GitHub Secrets lalu build ulang APK.",
-                style = MaterialTheme.typography.bodySmall,
-                color = KorakaTextMuted
-            )
             Button(
-                onClick = onOpenYtMusic,
+                onClick = onTryMirror,
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = KorakaCoral, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
             ) {
-                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Putar Full di YouTube Music", fontWeight = FontWeight.SemiBold)
+                Text(strings.providerMirrorTitle, fontWeight = FontWeight.SemiBold)
+            }
+            OutlinedButton(
+                onClick = onOpenYtMusic,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(0.85.dp, KorakaCoral.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = KorakaCoral, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(strings.providerYtMusicTitle, color = KorakaCoral, fontWeight = FontWeight.SemiBold)
             }
             OutlinedButton(
                 onClick = onDismiss,
@@ -2000,7 +2025,7 @@ private fun VideoUnavailableSheet(
                     .fillMaxWidth()
                     .height(48.dp)
             ) {
-                Text("Tutup", color = KorakaTextPrimary)
+                Text(strings.actionClose, color = KorakaTextPrimary)
             }
         }
     }
@@ -2010,14 +2035,20 @@ private fun VideoUnavailableSheet(
 @Composable
 private fun ProviderSwitcherSheet(
     track: MusicTrack,
-    isYouTubeActive: Boolean,
+    activeProvider: String,
     candidateCount: Int,
     onSelectYouTube: () -> Unit,
+    onSelectMirror: () -> Unit,
     onTryNextCandidate: () -> Unit,
     onSelectAudioPreview: () -> Unit,
     onOpenYtMusic: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalKorakaStrings.current
+    val isYtSelected = activeProvider == "youtube"
+    val isMirrorSelected = activeProvider == "mirror"
+    val isDirectSelected = activeProvider != "youtube" && activeProvider != "mirror"
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = KorakaCardSurface,
@@ -2031,48 +2062,60 @@ private fun ProviderSwitcherSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Sumber Audio & Video",
+                text = strings.providerSheetTitle,
                 style = MaterialTheme.typography.titleLarge,
                 color = KorakaTextPrimary,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Kalau sumber utama error atau lama memuat, ganti langsung ke provider lain di bawah ini.",
+                text = strings.providerSheetSub,
                 style = MaterialTheme.typography.bodySmall,
                 color = KorakaTextMuted
             )
             Spacer(modifier = Modifier.height(4.dp))
 
+            // Provider 1: YouTube Full (In-App)
             ProviderOptionRow(
                 icon = Icons.Rounded.SmartDisplay,
-                title = "YouTube Full (In-App)",
-                subtitle = "Durasi penuh • Tetap jalan saat minimize",
-                accent = if (isYouTubeActive) Color(0xFF34D399) else KorakaCoral,
-                selected = isYouTubeActive,
+                title = strings.providerYtFullTitle,
+                subtitle = strings.providerYtFullSub,
+                accent = if (isYtSelected) Color(0xFF34D399) else KorakaCoral,
+                selected = isYtSelected,
                 onClick = onSelectYouTube
             )
-            if (isYouTubeActive || candidateCount > 1 || !track.youtubeVideoId.isNullOrBlank()) {
+            if (isYtSelected || candidateCount > 1 || !track.youtubeVideoId.isNullOrBlank()) {
                 ProviderOptionRow(
                     icon = Icons.Rounded.Refresh,
-                    title = "Coba Kandidat Video YT Lain",
-                    subtitle = if (candidateCount > 1) "$candidateCount kandidat tersedia" else "Cari & muat video alternatif",
+                    title = strings.providerTryAltYt,
+                    subtitle = if (candidateCount > 1) "$candidateCount" else track.title,
                     accent = KorakaCyan,
                     selected = false,
                     onClick = onTryNextCandidate
                 )
             }
+            // Provider 2: Full Audio Mirror (Audio-only stream via Piped/Invidious)
+            ProviderOptionRow(
+                icon = Icons.Rounded.Radio,
+                title = strings.providerMirrorTitle,
+                subtitle = strings.providerMirrorSub,
+                accent = if (isMirrorSelected) Color(0xFF34D399) else KorakaCyan,
+                selected = isMirrorSelected,
+                onClick = onSelectMirror
+            )
+            // Provider 3: Audius / Direct Catalog Audio
             ProviderOptionRow(
                 icon = Icons.Rounded.GraphicEq,
-                title = "Audius / Preview Audio",
-                subtitle = "Putar audio langsung tanpa embed video",
+                title = strings.providerDirectTitle,
+                subtitle = strings.providerDirectSub,
                 accent = KorakaGold,
-                selected = !isYouTubeActive,
+                selected = isDirectSelected,
                 onClick = onSelectAudioPreview
             )
+            // Provider 4: Open in YouTube Music app
             ProviderOptionRow(
                 icon = Icons.Rounded.OpenInNew,
-                title = "Buka di YouTube Music",
-                subtitle = "Lanjutkan di aplikasi resmi YouTube Music",
+                title = strings.providerYtMusicTitle,
+                subtitle = strings.providerYtMusicSub,
                 accent = Color.White,
                 selected = false,
                 onClick = onOpenYtMusic

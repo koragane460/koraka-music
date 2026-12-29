@@ -87,11 +87,11 @@ private data class HomeGenreTile(
 
 private val homeGenreTiles = listOf(
     HomeGenreTile("01", "Pop", "Pop", Color(0xFF4F8E6E), "Mainstream & Hits"),
-    HomeGenreTile("02", "Indie", "Indie", Color(0xFF5A80A8), "Alternatif & Hangat"),
-    HomeGenreTile("03", "Lo-Fi", "Lo-Fi", Color(0xFFB08A54), "Santai & Fokus"),
-    HomeGenreTile("04", "Jazz", "Jazz", Color(0xFF836EA8), "Midnight & Akustik"),
+    HomeGenreTile("02", "Indie", "Indie", Color(0xFF5A80A8), "Indie & Warm"),
+    HomeGenreTile("03", "Lo-Fi", "Lo-Fi", Color(0xFFB08A54), "Chill & Focus"),
+    HomeGenreTile("04", "Jazz", "Jazz", Color(0xFF836EA8), "Midnight Acoustic"),
     HomeGenreTile("05", "R&B", "RnB", Color(0xFFB56666), "Groove & Soul"),
-    HomeGenreTile("06", "Electronic", "Electronic", Color(0xFF4B899E), "Synth & Energi")
+    HomeGenreTile("06", "Electronic", "Electronic", Color(0xFF4B899E), "Synth & Energy")
 )
 
 private val homeMoodOptions = listOf(
@@ -414,7 +414,7 @@ fun MusicHomeScreen(
                             isCurrent = playerState.currentTrack?.id == track.id,
                             isPlaying = playerState.isPlaying && playerState.currentTrack?.id == track.id,
                             onClick = { onPlayTrack(track, spotlightTracks) },
-                            badgeText = "Pilihan"
+                            badgeText = strings.homeSpotlight
                         )
                     }
                 }
@@ -451,14 +451,16 @@ fun MusicHomeScreen(
                         )
                         Column {
                             Text(
-                                text = "Mode Fokus & Belajar",
+                                text = strings.homeFocusTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = cs.onSurface,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
                             Text(
-                                text = focusMinutesRemaining?.let { "Sisa ${it}m aktif" } ?: "Timer Pomodoro sambil dengar musik",
+                                text = focusMinutesRemaining?.let {
+                                    String.format(java.util.Locale.getDefault(), strings.homeFocusRemainingFmt, it)
+                                } ?: strings.homeFocusSub,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (focusMinutesRemaining != null) cs.primary else cs.onSurfaceVariant,
                                 maxLines = 1
@@ -484,7 +486,7 @@ fun MusicHomeScreen(
                                     modifier = Modifier.padding(horizontal = 11.dp)
                                 ) {
                                     Text(
-                                        text = if (focusMinutesRemaining != null && active) "Stop" else lbl,
+                                        text = if (focusMinutesRemaining != null && active) strings.actionClose else lbl,
                                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
                                         color = if (active) cs.onPrimary else cs.onSurface,
                                         fontWeight = FontWeight.SemiBold
@@ -573,8 +575,8 @@ fun MusicHomeScreen(
         if (uiState.topAlbums.isNotEmpty()) {
             item {
                 SectionHeader(
-                    title = "Album Pilihan & Rilis Artis",
-                    subtitle = "Album terkurasi dari artis populer"
+                    title = strings.homeTopAlbumsTitle,
+                    subtitle = strings.homeTopAlbumsSub
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 LazyRow(
@@ -624,7 +626,7 @@ fun MusicHomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = album.artist.ifBlank { "Album Pilihan" },
+                                text = album.artist.ifBlank { strings.searchAlbums },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                                 maxLines = 1,

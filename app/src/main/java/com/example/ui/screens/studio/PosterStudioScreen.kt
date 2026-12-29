@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -20,6 +21,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +42,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -77,6 +80,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +101,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -118,10 +123,15 @@ import com.example.ui.theme.KorakaCyan
 import com.example.ui.theme.KorakaEmerald
 import com.example.ui.theme.KorakaGold
 import com.example.ui.theme.KorakaObsidian
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
 private const val MAX_STUDIO_CARDS = 4
@@ -265,6 +275,8 @@ fun PosterStudioScreen(
     }
 
     var selectedPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var subjectBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isSegmentingSubject by remember { mutableStateOf(false) }
     var posterStyle by remember { mutableStateOf(PosterStyle.LIQUID_GLASS) }
     var layerMode by remember { mutableStateOf(PosterLayerMode.FRONT) }
     var motionMode by remember { mutableStateOf(PosterMotionMode.FLOAT) }
@@ -277,6 +289,19 @@ fun PosterStudioScreen(
     var showSongSheet by remember { mutableStateOf(false) }
     var showLyricSheet by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedPhotoUri) {
+        val uri = selectedPhotoUri
+        if (uri == null) {
+            subjectBitmap = null
+            isSegmentingSubject = false
+            return@LaunchedEffect
+        }
+        isSegmentingSubject = true
+        val decoded = withContext(Dispatchers.IO) { decodeSampledBitmap(context, uri, maxDim = 1080) }
+        subjectBitmap = if (decoded != null) segmentForegroundSubject(decoded) else null
+        isSegmentingSubject = false
+    }
 
     // Zero-permission Android Photo Picker
     val photoPicker = rememberLauncherForActivityResult(
@@ -433,11 +458,12 @@ fun PosterStudioScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Live Interactive Poster Canvas (recorded via graphicsLayer for real Save/Share!)
+            // Live Interactive 9:16 Poster Canvas (recorded via graphicsLayer for real Save/Share!)
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.94f)
-                    .aspectRatio(4f / 5f)
+                    .widthIn(max = 264.dp)
+                    .fillMaxWidth(0.76f)
+                    .aspectRatio(9f / 16f)
                     .drawWithContent {
                         graphicsLayer.record {
                             this@drawWithContent.drawContent()
@@ -602,27 +628,13 @@ fun PosterStudioScreen(
                         )
                     }
 
-                    // Layer 3 ("Di Belakang" Character Depth Mask)
+                    // Layer 3 ("Behind" Character Depth Cutout: real ML Kit SubjectSegmentation foreground + fallback)
                     if (layerMode == PosterLayerMode.BEHIND && photoModel != null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                .drawWithContent {
-                                    drawContent()
-                                    drawRect(
-                                        brush = Brush.radialGradient(
-                                            0f to Color.Black,
-                                            (cutoutSize * 0.72f).coerceIn(0.15f, 0.8f) to Color.Black.copy(alpha = 0.94f),
-                                            cutoutSize.coerceIn(0.28f, 0.95f) to Color.Transparent
-                                        ),
-                                        blendMode = BlendMode.DstIn
-                                    )
-                                }
-                        ) {
-                            AsyncImage(
-                                model = photoModel,
-                                contentDescription = null,
+                        val cutoutBmp = subjectBitmap
+                        if (cutoutBmp != null) {
+                            Image(
+                                bitmap = cutoutBmp.asImageBitmap(),
+                                contentDescription = strings.studioSubjectCutoutReady,
                                 contentScale = ContentScale.Crop,
                                 colorFilter = colorFilter,
                                 modifier = Modifier
@@ -634,6 +646,38 @@ fun PosterStudioScreen(
                                         scaleY = if (motionMode != PosterMotionMode.STATIC) 1.06f else 1f
                                     }
                             )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                    .drawWithContent {
+                                        drawContent()
+                                        drawRect(
+                                            brush = Brush.radialGradient(
+                                                0f to Color.Black,
+                                                (cutoutSize * 0.72f).coerceIn(0.15f, 0.8f) to Color.Black.copy(alpha = 0.94f),
+                                                cutoutSize.coerceIn(0.28f, 0.95f) to Color.Transparent
+                                            ),
+                                            blendMode = BlendMode.DstIn
+                                        )
+                                    }
+                            ) {
+                                AsyncImage(
+                                    model = photoModel,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    colorFilter = colorFilter,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            translationX = -animOffsetX * 0.22f
+                                            translationY = -animOffsetY * 0.22f
+                                            scaleX = if (motionMode != PosterMotionMode.STATIC) 1.06f else 1f
+                                            scaleY = if (motionMode != PosterMotionMode.STATIC) 1.06f else 1f
+                                        }
+                                )
+                            }
                         }
                     }
                 }
@@ -895,17 +939,28 @@ fun PosterStudioScreen(
                         StudioControlTab.LAYER -> {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PosterLayerMode.entries.forEach { lm ->
-                                    StudioChip(lm.label, layerMode == lm, KorakaEmerald, Modifier.weight(1f)) { layerMode = lm }
+                                    val lbl = when (lm) {
+                                        PosterLayerMode.FRONT -> strings.studioLayerFront
+                                        PosterLayerMode.BEHIND -> strings.studioLayerBack
+                                        PosterLayerMode.SPLIT -> strings.studioLayerSplit
+                                    }
+                                    StudioChip(lbl, layerMode == lm, KorakaEmerald, Modifier.weight(1f)) { layerMode = lm }
                                 }
                             }
                             if (layerMode == PosterLayerMode.BEHIND) {
                                 Text(
-                                    text = "Tips: Geser kartu musik ke area belakang objek utama pada foto latar.",
+                                    text = when {
+                                        isSegmentingSubject -> "ML Kit…"
+                                        subjectBitmap != null -> strings.studioSubjectCutoutReady
+                                        else -> strings.studioSubjectCutoutHint
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = KorakaEmerald
                                 )
-                                StudioSliderRow("Area Karakter Depan", "${(cutoutSize * 100).toInt()}%", cutoutSize, 0.3f..0.9f, KorakaEmerald) {
-                                    cutoutSize = it
+                                if (subjectBitmap == null) {
+                                    StudioSliderRow("Area Karakter Depan", "${(cutoutSize * 100).toInt()}%", cutoutSize, 0.3f..0.9f, KorakaEmerald) {
+                                        cutoutSize = it
+                                    }
                                 }
                             }
                         }
@@ -1372,6 +1427,46 @@ private fun StudioSliderRow(
         )
     }
 }
+
+private fun decodeSampledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
+    return try {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        var sample = 1
+        while ((opts.outWidth / sample) > maxDim || (opts.outHeight / sample) > maxDim) {
+            sample *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+private suspend fun segmentForegroundSubject(bitmap: Bitmap): Bitmap? =
+    suspendCancellableCoroutine { cont ->
+        try {
+            val options = SubjectSegmenterOptions.Builder()
+                .enableForegroundBitmap()
+                .build()
+            val client = SubjectSegmentation.getClient(options)
+            val image = InputImage.fromBitmap(bitmap, 0)
+            client.process(image)
+                .addOnSuccessListener { result ->
+                    if (cont.isActive) cont.resume(result.foregroundBitmap)
+                    runCatching { client.close() }
+                }
+                .addOnFailureListener {
+                    if (cont.isActive) cont.resume(null)
+                    runCatching { client.close() }
+                }
+        } catch (_: Throwable) {
+            if (cont.isActive) cont.resume(null)
+        }
+    }
 
 private fun saveBitmapToGallery(context: Context, bitmap: Bitmap, title: String): Uri? {
     val cleanTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24).ifBlank { "Poster" }

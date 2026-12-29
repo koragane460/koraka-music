@@ -80,19 +80,25 @@ object KorakaPlaybackBridge {
             snap.hasTrack &&
             (snap.isPlaying || canShowOverlay)
 
-        runCatching {
+        try {
             if (shouldShow) {
                 val intent = Intent(context, KorakaDynamicIslandService::class.java).apply {
                     action = KorakaDynamicIslandService.ACTION_SHOW
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
+                    try {
+                        context.startForegroundService(intent)
+                    } catch (e: Exception) {
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                            context.startService(intent)
+                        }
+                    }
                 } else {
                     context.startService(intent)
                 }
             } else {
                 context.stopService(Intent(context, KorakaDynamicIslandService::class.java))
             }
-        }
+        } catch (_: Exception) {}
     }
 }

@@ -35,6 +35,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.abs
 
 class MusicRepository(
@@ -44,7 +48,8 @@ class MusicRepository(
     private val lyricsOvhApi: LyricsOvhApiService,
     private val youTubeApi: YouTubeDataApiService,
     private val lyricsTranslator: LyricsTranslator,
-    private val dao: MusicDao
+    private val dao: MusicDao,
+    private val okHttpClient: OkHttpClient
 ) {
     val likedTracksFlow: Flow<List<MusicTrack>> = dao.observeLikedTracks().map { list ->
         list.map { it.toDomain() }
@@ -570,6 +575,8 @@ class MusicRepository(
     }
 
     private val ytVideoCandidatesCache = mutableMapOf<String, List<String>>()
+    private val fullAudioMirrorCache = mutableMapOf<String, String>()
+    private val artistBioCache = mutableMapOf<String, String>()
 
     fun isYouTubeApiConfigured(): Boolean {
         val key = BuildConfig.YOUTUBE_API_KEY.trim()
@@ -583,54 +590,131 @@ class MusicRepository(
     suspend fun resolveYouTubeVideoCandidates(track: MusicTrack): List<String> {
         val preset = listOfNotNull(track.youtubeVideoId?.takeIf { it.isNotBlank() }) + track.youtubeFallbackIds
         if (preset.isNotEmpty()) return preset.distinct()
-        if (!isYouTubeApiConfigured()) return emptyList()
+
         val cacheKey = "${track.title.lowercase().trim()}|${track.artist.lowercase().trim()}"
         ytVideoCandidatesCache[cacheKey]?.let { return it }
 
         val cleanTitle = cleanSongTitle(track.title)
         val cleanArtist = cleanArtistName(track.artist)
-        val apiKey = BuildConfig.YOUTUBE_API_KEY.trim()
-
         val scored = mutableMapOf<String, Int>()
 
-        suspend fun searchAndScore(query: String, bonus: Int) {
-            runCatching {
-                val items = youTubeApi.searchVideos(
-                    query = query,
-                    apiKey = apiKey,
-                    videoEmbeddable = "true",
-                    videoSyndicated = "true",
-                    maxResults = 10
-                ).items
-                items.forEachIndexed { idx, item ->
-                    val vid = item.id?.videoId?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
-                    val title = item.snippet?.title.orEmpty().lowercase()
-                    val channel = item.snippet?.channelTitle.orEmpty().lowercase()
-                    var score = bonus + (10 - idx).coerceAtLeast(0)
-                    // Strongly prefer Auto-Generated Topic & Lyric/Audio uploads (rarely block embedding!)
-                    if (channel.contains("topic")) score += 45
-                    if (title.contains("official audio") || title.contains("audio")) score += 28
-                    if (title.contains("lyric") || title.contains("lirik")) score += 24
-                    if (title.contains(cleanTitle.lowercase())) score += 12
-                    if (title.contains(cleanArtist.lowercase()) || channel.contains(cleanArtist.lowercase())) score += 10
-                    // Penalize VEVO / MV / Shorts / Covers that frequently block embed (Error 101/150)
-                    if (channel.contains("vevo")) score -= 18
-                    if (title.contains("official music video") || title.contains("official video") || title.contains(" mv")) score -= 12
-                    if (title.contains("cover") || title.contains("karaoke") || title.contains("shorts") || title.contains("reaction") || title.contains("live")) score -= 35
-                    if (title.contains("1 hour") || title.contains("slowed") || title.contains("sped up")) score -= 30
-                    val existing = scored[vid]
-                    if (existing == null || score > existing) {
-                        scored[vid] = score
-                    }
-                }
+        fun scoreCandidate(vid: String, rawTitle: String, rawChannel: String, baseBonus: Int) {
+            if (vid.isBlank()) return
+            val title = rawTitle.lowercase()
+            val channel = rawChannel.lowercase()
+            var score = baseBonus
+            if (channel.contains("topic")) score += 45
+            if (title.contains("official audio") || title.contains("audio")) score += 28
+            if (title.contains("lyric") || title.contains("lirik")) score += 24
+            if (cleanTitle.isNotBlank() && title.contains(cleanTitle.lowercase())) score += 12
+            if (cleanArtist.isNotBlank() && (title.contains(cleanArtist.lowercase()) || channel.contains(cleanArtist.lowercase()))) score += 10
+            if (channel.contains("vevo")) score -= 18
+            if (title.contains("official music video") || title.contains("official video") || title.contains(" mv")) score -= 12
+            if (title.contains("cover") || title.contains("karaoke") || title.contains("shorts") || title.contains("reaction") || title.contains("live")) score -= 35
+            if (title.contains("1 hour") || title.contains("slowed") || title.contains("sped up")) score -= 30
+            val existing = scored[vid]
+            if (existing == null || score > existing) {
+                scored[vid] = score
             }
         }
 
-        // Primary query targets clean Topic/Audio version (most likely to embed cleanly inside WebView)
-        searchAndScore("$cleanTitle $cleanArtist official audio", bonus = 10)
-        // Secondary fallback query if we got fewer than 3 good candidates
-        if (scored.size < 3) {
-            searchAndScore("$cleanTitle $cleanArtist lyrics", bonus = 0)
+        if (isYouTubeApiConfigured()) {
+            val apiKey = BuildConfig.YOUTUBE_API_KEY.trim()
+            suspend fun searchOfficialAndScore(query: String, bonus: Int) {
+                runCatching {
+                    val items = youTubeApi.searchVideos(
+                        query = query,
+                        apiKey = apiKey,
+                        videoEmbeddable = "true",
+                        videoSyndicated = "true",
+                        maxResults = 10
+                    ).items
+                    items.forEachIndexed { idx, item ->
+                        val vid = item.id?.videoId?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
+                        scoreCandidate(
+                            vid = vid,
+                            rawTitle = item.snippet?.title.orEmpty(),
+                            rawChannel = item.snippet?.channelTitle.orEmpty(),
+                            baseBonus = bonus + (10 - idx).coerceAtLeast(0)
+                        )
+                    }
+                }
+            }
+            searchOfficialAndScore("$cleanTitle $cleanArtist official audio", bonus = 10)
+            if (scored.size < 3) {
+                searchOfficialAndScore("$cleanTitle $cleanArtist lyrics", bonus = 0)
+            }
+        }
+
+        // Keyless Piped / Invidious search fallback so YouTube Full & Audio Mirror work even without YOUTUBE_API_KEY or when quota hits
+        if (scored.isEmpty()) {
+            withContext(Dispatchers.IO) {
+                val query = Uri.encode("$cleanTitle $cleanArtist official audio".trim())
+                val pipedInstances = listOf(
+                    "https://pipedapi.kavin.rocks",
+                    "https://pipedapi.adminforge.de",
+                    "https://api.piped.private.coffee"
+                )
+                for (host in pipedInstances) {
+                    if (scored.size >= 4) break
+                    runCatching {
+                        val req = Request.Builder()
+                            .url("$host/search?q=$query&filter=music_songs")
+                            .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
+                            .build()
+                        okHttpClient.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) return@use
+                            val body = resp.body?.string().orEmpty()
+                            val arr = JSONObject(body).optJSONArray("items") ?: JSONArray()
+                            for (i in 0 until minOf(arr.length(), 8)) {
+                                val item = arr.optJSONObject(i) ?: continue
+                                val rawUrl = item.optString("url")
+                                val vid = extractYouTubeIdFromPath(rawUrl) ?: continue
+                                val dur = item.optLong("duration", 0L)
+                                if (dur in 1..40) continue
+                                scoreCandidate(
+                                    vid = vid,
+                                    rawTitle = item.optString("title"),
+                                    rawChannel = item.optString("uploaderName"),
+                                    baseBonus = 8 + (8 - i).coerceAtLeast(0)
+                                )
+                            }
+                        }
+                    }
+                }
+                if (scored.isEmpty()) {
+                    val invidiousInstances = listOf(
+                        "https://invidious.nerdvpn.de",
+                        "https://invidious.jing.rocks"
+                    )
+                    for (host in invidiousInstances) {
+                        if (scored.size >= 4) break
+                        runCatching {
+                            val req = Request.Builder()
+                                .url("$host/api/v1/search?q=$query&type=video")
+                                .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
+                                .build()
+                            okHttpClient.newCall(req).execute().use { resp ->
+                                if (!resp.isSuccessful) return@use
+                                val body = resp.body?.string().orEmpty()
+                                val arr = JSONArray(body)
+                                for (i in 0 until minOf(arr.length(), 8)) {
+                                    val item = arr.optJSONObject(i) ?: continue
+                                    val vid = item.optString("videoId")
+                                    val dur = item.optLong("lengthSeconds", 0L)
+                                    if (vid.isBlank() || (dur in 1..40)) continue
+                                    scoreCandidate(
+                                        vid = vid,
+                                        rawTitle = item.optString("title"),
+                                        rawChannel = item.optString("author"),
+                                        baseBonus = 6 + (8 - i).coerceAtLeast(0)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         val ranked = scored.entries
@@ -642,6 +726,181 @@ class MusicRepository(
             ytVideoCandidatesCache[cacheKey] = ranked
         }
         return ranked
+    }
+
+    private fun extractYouTubeIdFromPath(path: String): String? {
+        if (path.isBlank()) return null
+        val qIdx = path.indexOf("v=")
+        if (qIdx >= 0) {
+            return path.substring(qIdx + 2).substringBefore("&").takeIf { it.length >= 6 }
+        }
+        val slash = path.substringAfterLast("/").substringBefore("?")
+        return slash.takeIf { it.length in 8..16 }
+    }
+
+    suspend fun resolveFullAudioMirrorUrl(track: MusicTrack): String? = withContext(Dispatchers.IO) {
+        val cacheKey = "${track.id}|${track.title.lowercase().trim()}|${track.artist.lowercase().trim()}"
+        fullAudioMirrorCache[cacheKey]?.let { return@withContext it }
+
+        val candidates = resolveYouTubeVideoCandidates(track).take(3)
+        val pipedHosts = listOf(
+            "https://pipedapi.kavin.rocks",
+            "https://pipedapi.adminforge.de",
+            "https://api.piped.private.coffee"
+        )
+        val invidiousHosts = listOf(
+            "https://invidious.nerdvpn.de",
+            "https://invidious.jing.rocks"
+        )
+
+        for (vid in candidates) {
+            for (host in pipedHosts) {
+                val found = runCatching {
+                    val req = Request.Builder()
+                        .url("$host/streams/$vid")
+                        .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
+                        .build()
+                    okHttpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        val json = JSONObject(resp.body?.string().orEmpty())
+                        val streams = json.optJSONArray("audioStreams") ?: return@use null
+                        var bestUrl: String? = null
+                        var bestScore = -1
+                        for (i in 0 until streams.length()) {
+                            val s = streams.optJSONObject(i) ?: continue
+                            val url = s.optString("url")
+                            if (!url.startsWith("http")) continue
+                            val mime = s.optString("mimeType").lowercase()
+                            val bitrate = s.optInt("bitrate", 0)
+                            val mimeBonus = if (mime.contains("mp4") || mime.contains("m4a")) 500_000 else 0
+                            val score = mimeBonus + bitrate
+                            if (score > bestScore) {
+                                bestScore = score
+                                bestUrl = url
+                            }
+                        }
+                        bestUrl
+                    }
+                }.getOrNull()
+                if (!found.isNullOrBlank()) {
+                    fullAudioMirrorCache[cacheKey] = found
+                    return@withContext found
+                }
+            }
+
+            for (host in invidiousHosts) {
+                val found = runCatching {
+                    val req = Request.Builder()
+                        .url("$host/api/v1/videos/$vid")
+                        .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
+                        .build()
+                    okHttpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        val json = JSONObject(resp.body?.string().orEmpty())
+                        val formats = json.optJSONArray("adaptiveFormats") ?: return@use null
+                        var bestUrl: String? = null
+                        var bestScore = -1
+                        for (i in 0 until formats.length()) {
+                            val s = formats.optJSONObject(i) ?: continue
+                            val type = s.optString("type").lowercase()
+                            if (!type.startsWith("audio/")) continue
+                            val url = s.optString("url")
+                            if (!url.startsWith("http")) continue
+                            val bitrate = s.optInt("bitrate", 0)
+                            val mimeBonus = if (type.contains("mp4")) 500_000 else 0
+                            val score = mimeBonus + bitrate
+                            if (score > bestScore) {
+                                bestScore = score
+                                bestUrl = url
+                            }
+                        }
+                        bestUrl
+                    }
+                }.getOrNull()
+                if (!found.isNullOrBlank()) {
+                    fullAudioMirrorCache[cacheKey] = found
+                    return@withContext found
+                }
+            }
+        }
+        null
+    }
+
+    suspend fun fetchArtistBiography(artistName: String, langCode: String): String = withContext(Dispatchers.IO) {
+        val cleanName = cleanArtistName(artistName).trim()
+        if (cleanName.isBlank()) return@withContext ""
+        val normLang = when (val lc = langCode.lowercase()) {
+            "zh-tw" -> "zh"
+            "tl" -> "tl"
+            else -> lc.substringBefore("-").ifBlank { "en" }
+        }
+        val cacheKey = "$normLang|${cleanName.lowercase()}"
+        artistBioCache[cacheKey]?.let { return@withContext it }
+
+        fun queryWikiSummary(wikiLang: String, title: String): Pair<String, Boolean>? {
+            return runCatching {
+                val encoded = Uri.encode(title.replace(" ", "_"))
+                val req = Request.Builder()
+                    .url("https://$wikiLang.wikipedia.org/api/rest_v1/page/summary/$encoded")
+                    .header("User-Agent", "KorakaMusicApp/1.0 (https://koraka.app)")
+                    .build()
+                okHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val json = JSONObject(resp.body?.string().orEmpty())
+                    val type = json.optString("type")
+                    val extract = json.optString("extract").trim()
+                    if (extract.isBlank()) return@use null
+                    extract to (type == "disambiguation")
+                }
+            }.getOrNull()
+        }
+
+        fun searchWikiTitle(wikiLang: String, query: String): String? {
+            return runCatching {
+                val encoded = Uri.encode(query)
+                val req = Request.Builder()
+                    .url("https://$wikiLang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&srlimit=3&format=json")
+                    .header("User-Agent", "KorakaMusicApp/1.0 (https://koraka.app)")
+                    .build()
+                okHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val json = JSONObject(resp.body?.string().orEmpty())
+                    val arr = json.optJSONObject("query")?.optJSONArray("search") ?: return@use null
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val snippet = item.optString("snippet").lowercase()
+                        val title = item.optString("title").trim()
+                        if (title.isBlank()) continue
+                        if (snippet.contains("musician") || snippet.contains("singer") || snippet.contains("band") ||
+                            snippet.contains("penyanyi") || snippet.contains("musisi") || snippet.contains("album") ||
+                            snippet.contains("songwriter") || snippet.contains("rapper") || snippet.contains("artist")
+                        ) {
+                            return@use title
+                        }
+                    }
+                    arr.optJSONObject(0)?.optString("title")?.takeIf { it.isNotBlank() }
+                }
+            }.getOrNull()
+        }
+
+        val langsToTry = listOf(normLang, "en").distinct()
+        for (lang in langsToTry) {
+            val direct = queryWikiSummary(lang, cleanName)
+            val chosenExtract = when {
+                direct != null && !direct.second -> direct.first
+                else -> {
+                    val searchedTitle = searchWikiTitle(lang, "$cleanName musician singer band")
+                        ?: searchWikiTitle(lang, cleanName)
+                    val searchedSummary = searchedTitle?.let { queryWikiSummary(lang, it) }
+                    searchedSummary?.takeIf { !it.second }?.first
+                }
+            }
+            if (!chosenExtract.isNullOrBlank()) {
+                artistBioCache[cacheKey] = chosenExtract
+                return@withContext chosenExtract
+            }
+        }
+        ""
     }
 
     suspend fun translateLyricsLines(

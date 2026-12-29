@@ -6,10 +6,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,19 +20,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -50,12 +45,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LocalKorakaStrings
 import java.util.Calendar
+import java.util.Locale
 import kotlin.math.min
 
 data class DailyStreakTier(
@@ -73,7 +71,7 @@ val dailyStreakTiers = listOf(
     DailyStreakTier(
         level = 1,
         title = "Nyala Awal",
-        rangeLabel = "1–29 hari",
+        rangeLabel = "1d",
         minDays = 1,
         maxDays = 29,
         paletteSummary = "Merah • Oranye • Kuning",
@@ -83,7 +81,7 @@ val dailyStreakTiers = listOf(
     DailyStreakTier(
         level = 2,
         title = "Bara Biru",
-        rangeLabel = "30–89 hari",
+        rangeLabel = "30d",
         minDays = 30,
         maxDays = 89,
         paletteSummary = "Merah • Mawar • Biru Elektrik",
@@ -93,7 +91,7 @@ val dailyStreakTiers = listOf(
     DailyStreakTier(
         level = 3,
         title = "Api Zamrud",
-        rangeLabel = "90–145 hari",
+        rangeLabel = "90d",
         minDays = 90,
         maxDays = 145,
         paletteSummary = "Hijau Tua • Hijau Muda • Emas",
@@ -103,7 +101,7 @@ val dailyStreakTiers = listOf(
     DailyStreakTier(
         level = 4,
         title = "Api Kosmik",
-        rangeLabel = "146–199 hari",
+        rangeLabel = "146d",
         minDays = 146,
         maxDays = 199,
         paletteSummary = "Ungu Royal • Magenta • Sian",
@@ -113,7 +111,7 @@ val dailyStreakTiers = listOf(
     DailyStreakTier(
         level = 5,
         title = "Legenda Koraka",
-        rangeLabel = "200+ hari",
+        rangeLabel = "200d",
         minDays = 200,
         maxDays = null,
         paletteSummary = "Emas Prismatik • Kristal • Rose",
@@ -246,7 +244,7 @@ fun KorakaTieredFlame(
         initialValue = 0.94f,
         targetValue = 1.07f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (level >= 4) 1100 else 1450, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = if (level >= 4) 1050 else 1420, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "flame_flicker"
@@ -265,44 +263,52 @@ fun KorakaTieredFlame(
             val h = this.size.height
             val cx = w * 0.5f
 
-            // Higher-tier halo ring & ambient glow
             if (level >= 2) {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(c2.copy(alpha = 0.34f * pulse), Color.Transparent),
+                        colors = listOf(c2.copy(alpha = 0.36f * pulse), c1.copy(alpha = 0.14f), Color.Transparent),
                         center = Offset(cx, h * 0.58f),
-                        radius = min(w, h) * 0.52f * pulse
+                        radius = min(w, h) * 0.56f * pulse
                     ),
-                    radius = min(w, h) * 0.52f * pulse,
+                    radius = min(w, h) * 0.56f * pulse,
                     center = Offset(cx, h * 0.58f)
                 )
             }
             if (level >= 4) {
                 drawCircle(
-                    color = c3.copy(alpha = 0.25f),
-                    radius = min(w, h) * 0.44f,
+                    color = c3.copy(alpha = 0.28f),
+                    radius = min(w, h) * 0.45f,
                     center = Offset(cx, h * 0.54f),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.04f, cap = StrokeCap.Round)
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.038f, cap = StrokeCap.Round)
                 )
             }
 
-            // Main sculpted outer flame path
+            // Sculpted multi-stop outer flame path
             val outerFlame = Path().apply {
-                moveTo(cx, h * 0.08f)
+                moveTo(cx, h * 0.07f)
                 cubicTo(w * 0.72f, h * 0.24f, w * 0.88f, h * 0.46f, w * 0.82f, h * 0.68f)
                 cubicTo(w * 0.78f, h * 0.86f, w * 0.64f, h * 0.94f, cx, h * 0.94f)
                 cubicTo(w * 0.34f, h * 0.94f, w * 0.20f, h * 0.84f, w * 0.18f, h * 0.64f)
                 cubicTo(w * 0.16f, h * 0.45f, w * 0.30f, h * 0.32f, w * 0.36f, h * 0.26f)
                 cubicTo(w * 0.34f, h * 0.38f, w * 0.42f, h * 0.42f, w * 0.45f, h * 0.32f)
-                cubicTo(w * 0.47f, h * 0.22f, w * 0.46f, h * 0.14f, cx, h * 0.08f)
+                cubicTo(w * 0.47f, h * 0.22f, w * 0.46f, h * 0.14f, cx, h * 0.07f)
                 close()
             }
             drawPath(
                 path = outerFlame,
                 brush = Brush.verticalGradient(
                     colors = listOf(c3, c2, c1),
-                    startY = h * 0.08f,
+                    startY = h * 0.07f,
                     endY = h * 0.94f
+                )
+            )
+            // Radial blend overlay for lush multi-tone flame depth
+            drawPath(
+                path = outerFlame,
+                brush = Brush.radialGradient(
+                    colors = listOf(c2.copy(alpha = 0.42f), Color.Transparent),
+                    center = Offset(w * 0.62f, h * 0.42f),
+                    radius = w * 0.5f
                 )
             )
 
@@ -317,13 +323,12 @@ fun KorakaTieredFlame(
             drawPath(
                 path = innerFlame,
                 brush = Brush.verticalGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.92f), c3.copy(alpha = 0.90f)),
+                    colors = listOf(Color.White.copy(alpha = 0.94f), c3.copy(alpha = 0.92f)),
                     startY = h * 0.36f,
                     endY = h * 0.88f
                 )
             )
 
-            // Floating ember sparks for level >= 3
             if (level >= 3) {
                 drawCircle(color = c3, radius = w * 0.055f, center = Offset(w * 0.22f, h * 0.26f * (2f - pulse)))
                 drawCircle(color = c2, radius = w * 0.048f, center = Offset(w * 0.80f, h * 0.22f * pulse))
@@ -336,6 +341,11 @@ fun KorakaTieredFlame(
     }
 }
 
+/**
+ * Unboxed organic Home Daily Streak row:
+ * Animated multi-color flame directly on screen + unboxed bracket text ("1d" / "2d-7d") + slim gradient progress track + Info icon.
+ * No outer card box, no pill boxes, no tier subtitle clutter.
+ */
 @Composable
 fun DailyStreakHomeBanner(
     streakDays: Int,
@@ -352,141 +362,63 @@ fun DailyStreakHomeBanner(
         ((safeDays - tier.minDays).toFloat() / span.toFloat()).coerceIn(0.08f, 1f)
     } else 1f
 
-    Surface(
-        color = cs.surfaceVariant.copy(alpha = 0.85f),
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(
-            width = 1.dp,
-            brush = Brush.horizontalGradient(
-                listOf(
-                    tier.colors.first().copy(alpha = 0.65f),
-                    tier.colors.last().copy(alpha = 0.65f)
-                )
-            )
-        ),
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onOpenGuide)
-            .testTag("home_daily_streak_banner")
+            .padding(vertical = 4.dp)
+            .testTag("home_daily_streak_banner"),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        KorakaTieredFlame(
+            colors = tier.colors,
+            level = tier.level,
+            size = 34.dp,
+            animated = true
+        )
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Text(
+            text = bracketLabel,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.ExtraBold
+            ),
+            color = tier.colors.last(),
+            maxLines = 1
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            tier.colors.first().copy(alpha = 0.14f),
-                            tier.colors.last().copy(alpha = 0.09f),
-                            Color.Transparent
-                        )
-                    )
-                )
-                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)
+                .weight(1f)
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(cs.outlineVariant.copy(alpha = 0.45f))
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    tier.colors.first().copy(alpha = 0.22f),
-                                    tier.colors.last().copy(alpha = 0.22f)
-                                )
-                            )
-                        )
-                        .border(0.8.dp, tier.colors.last().copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    KorakaTieredFlame(
-                        colors = tier.colors,
-                        level = tier.level,
-                        size = 32.dp,
-                        animated = true
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(tierProgress)
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(Brush.horizontalGradient(tier.colors))
+            )
+        }
 
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = tier.colors.first().copy(alpha = 0.18f),
-                            border = BorderStroke(0.75.dp, tier.colors.last().copy(alpha = 0.55f))
-                        ) {
-                            Text(
-                                text = bracketLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = JetBrainsMono,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = tier.colors.last(),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                        Text(
-                            text = "${safeDays} hari · ${tier.title}",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = cs.onSurface,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(6.dp)
-                                .clip(CircleShape)
-                                .background(cs.background.copy(alpha = 0.7f))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(tierProgress)
-                                    .height(6.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.horizontalGradient(tier.colors))
-                            )
-                        }
-                        Text(
-                            text = if (nextTier != null) "Menuju ${nextTier.minDays}d" else "Maksimal",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                            color = cs.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onOpenGuide,
-                    modifier = Modifier.testTag("daily_streak_info_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = "Panduan api streak harian",
-                        tint = cs.onSurfaceVariant,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-            }
+        IconButton(
+            onClick = onOpenGuide,
+            modifier = Modifier.testTag("daily_streak_info_btn")
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Info,
+                contentDescription = LocalKorakaStrings.current.streakGuideTitle,
+                tint = cs.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -498,9 +430,9 @@ fun DailyStreakGuideSheet(
     onDismiss: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val strings = LocalKorakaStrings.current
     val safeDays = currentDays.coerceAtLeast(1)
     val activeTier = resolveDailyStreakTier(safeDays)
-    val nextTier = dailyStreakTiers.firstOrNull { it.minDays > safeDays }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -511,159 +443,121 @@ fun DailyStreakGuideSheet(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             item {
-                Surface(
-                    color = cs.surfaceVariant.copy(alpha = 0.75f),
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(1.dp, activeTier.colors.last().copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        activeTier.colors.first().copy(alpha = 0.16f),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                            .padding(18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        KorakaTieredFlame(
-                            colors = activeTier.colors,
-                            level = activeTier.level,
-                            size = 64.dp,
-                            animated = true
-                        )
-                        Text(
-                            text = "Streak Harian Koraka · $safeDays Hari",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = cs.onSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Rentang Mingguan: ${formatDailyStreakBracket(safeDays)} • Tier ${activeTier.title}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = activeTier.colors.last(),
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = if (nextTier != null) {
-                                val rem = (nextTier.minDays - safeDays).coerceAtLeast(1)
-                                "Putar musik tiap hari! Kurang $rem hari lagi untuk naik ke ${nextTier.title} (${nextTier.rangeLabel})."
-                            } else {
-                                "Selamat! Kamu sudah membuka evolusi api tertinggi di Koraka."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant
-                        )
-                    }
+                    KorakaTieredFlame(
+                        colors = activeTier.colors,
+                        level = activeTier.level,
+                        size = 82.dp,
+                        animated = true
+                    )
+                    Text(
+                        text = String.format(Locale.getDefault(), strings.streakDailyTitleFmt, safeDays),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = cs.onSurface,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = strings.streakDailySub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
 
+            // Sleek horizontal dashed milestone chain: 1d — 30d — 90d — 146d — 200d
             item {
-                Text(
-                    text = "Evolusi Warna & Tampilan Api Harian",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = cs.onSurface,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            items(dailyStreakTiers, key = { it.level }) { tier ->
-                val unlocked = safeDays >= tier.minDays
-                val isCurrent = activeTier.level == tier.level
-                val progress = ((safeDays.toFloat() / tier.minDays.toFloat()).coerceIn(0f, 1f))
-                Surface(
-                    color = if (isCurrent) tier.colors.first().copy(alpha = 0.12f) else cs.surfaceVariant.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(
-                        width = if (isCurrent) 1.2.dp else 0.75.dp,
-                        color = if (isCurrent) tier.colors.last().copy(alpha = 0.7f) else cs.outlineVariant
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Text(
+                        text = strings.streakGuideTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = cs.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Box(
+                        dailyStreakTiers.forEachIndexed { idx, tier ->
+                            val reached = safeDays >= tier.minDays
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                KorakaTieredFlame(
+                                    colors = if (reached) tier.colors else tier.colors.map { it.copy(alpha = 0.42f) },
+                                    level = tier.level,
+                                    size = if (activeTier.level == tier.level) 34.dp else 26.dp,
+                                    animated = activeTier.level == tier.level
+                                )
+                                Text(
+                                    text = tier.rangeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = if (reached) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (reached) tier.colors.last() else cs.onSurfaceVariant.copy(alpha = 0.72f)
+                                )
+                            }
+                            if (idx < dailyStreakTiers.lastIndex) {
+                                Text(
+                                    text = "—",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.outlineVariant,
+                                    modifier = Modifier.padding(bottom = 16.dp)
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    dailyStreakTiers.forEach { tier ->
+                        val reached = safeDays >= tier.minDays
+                        Row(
                             modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(cs.background.copy(alpha = 0.65f)),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             KorakaTieredFlame(
                                 colors = tier.colors,
                                 level = tier.level,
-                                size = 36.dp,
-                                animated = isCurrent
+                                size = 24.dp,
+                                animated = false
                             )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = tier.rangeLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                                    color = tier.colors.last(),
+                                    text = "${tier.rangeLabel} · ${tier.title}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (reached) tier.colors.last() else cs.onSurface,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = tier.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = cs.onSurface,
-                                    fontWeight = FontWeight.Bold
+                                    text = tier.paletteSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(
-                                text = "${tier.paletteSummary} — ${tier.description}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant
-                            )
-                            if (!unlocked) {
-                                val rem = (tier.minDays - safeDays).coerceAtLeast(1)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                LinearProgressIndicator(
-                                    progress = { progress },
-                                    color = tier.colors.last(),
-                                    trackColor = cs.background.copy(alpha = 0.7f),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(5.dp)
-                                        .clip(CircleShape)
-                                )
-                                Text(
-                                    text = "Kurang $rem hari lagi ($safeDays/${tier.minDays}d)",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                                    color = cs.onSurfaceVariant
-                                )
-                            }
-                        }
-                        if (unlocked) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = "Terbuka",
-                                tint = tier.colors.last(),
-                                modifier = Modifier.size(20.dp)
-                            )
                         }
                     }
                 }
@@ -684,45 +578,32 @@ fun FriendStreakBadgePill(
     val tier = if (isActive) resolveFriendStreakTier(days) else friendStreakMilestones.first()
     val colors = if (isActive) tier.colors else listOf(Color(0xFF94A3B8), Color(0xFFCBD5E1), Color(0xFFE2E8F0))
 
-    Box(
+    Row(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 2.dp)
             .testTag("friend_streak_pill"),
-        contentAlignment = Alignment.Center
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Surface(
-            color = if (isActive) tier.colors.first().copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant,
-            shape = CircleShape,
-            border = BorderStroke(
-                0.75.dp,
-                if (isActive) tier.colors.last().copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
-            )
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                KorakaTieredFlame(
-                    colors = colors,
-                    level = if (isActive) tier.level.coerceAtMost(5) else 1,
-                    size = 15.dp,
-                    animated = isActive
-                )
-                Text(
-                    text = if (isActive) "${days}d" else "${days}/3",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = JetBrainsMono,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp
-                    ),
-                    color = if (isActive) tier.colors.last() else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-        }
+        KorakaTieredFlame(
+            colors = colors,
+            level = if (isActive) tier.level.coerceAtMost(5) else 1,
+            size = 16.dp,
+            animated = isActive
+        )
+        Text(
+            text = if (isActive) "${days}d" else "${days}/3",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp
+            ),
+            color = if (isActive) tier.colors.last() else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
     }
 }
 
@@ -734,10 +615,10 @@ fun FriendStreakGuideSheet(
     onDismiss: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val strings = LocalKorakaStrings.current
     val safeDays = currentDays.coerceAtLeast(0)
     val isActive = safeDays >= 3
     val activeTier = if (isActive) resolveFriendStreakTier(safeDays) else friendStreakMilestones.first()
-    val nextMilestone = friendStreakMilestones.firstOrNull { safeDays < it.targetDays }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -748,187 +629,120 @@ fun FriendStreakGuideSheet(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             item {
-                Surface(
-                    color = cs.surfaceVariant.copy(alpha = 0.78f),
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isActive) activeTier.colors.last().copy(alpha = 0.55f) else cs.outlineVariant
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        activeTier.colors.first().copy(alpha = if (isActive) 0.16f else 0.06f),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                            .padding(18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        KorakaTieredFlame(
-                            colors = if (isActive) activeTier.colors else listOf(Color(0xFF94A3B8), Color(0xFFCBD5E1), Color(0xFFE2E8F0)),
-                            level = if (isActive) activeTier.level.coerceAtMost(5) else 1,
-                            size = 62.dp,
-                            animated = isActive
-                        )
-                        Text(
-                            text = "Streak Chat · $friendName",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = cs.onSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (isActive) {
-                                "$safeDays hari chat berturut-turut (${activeTier.title})"
-                            } else {
-                                "Baru $safeDays dari 3 hari untuk menyalakan Api Streak"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isActive) activeTier.colors.last() else cs.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (nextMilestone != null) {
-                            val remaining = (nextMilestone.targetDays - safeDays).coerceAtLeast(1)
-                            val prog = (safeDays.toFloat() / nextMilestone.targetDays.toFloat()).coerceIn(0f, 1f)
-                            LinearProgressIndicator(
-                                progress = { prog },
-                                color = nextMilestone.colors.last(),
-                                trackColor = cs.background.copy(alpha = 0.7f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(7.dp)
-                                    .clip(CircleShape)
-                            )
-                            Text(
-                                text = "Kurang $remaining hari lagi menuju ${nextMilestone.label} (${nextMilestone.title})",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant
-                            )
-                        } else {
-                            Text(
-                                text = "Luar biasa! Kamu dan $friendName sudah menembus semua target streak!",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant
-                            )
-                        }
-                    }
+                    KorakaTieredFlame(
+                        colors = if (isActive) activeTier.colors else listOf(Color(0xFF94A3B8), Color(0xFFCBD5E1), Color(0xFFE2E8F0)),
+                        level = if (isActive) activeTier.level.coerceAtMost(5) else 1,
+                        size = 78.dp,
+                        animated = isActive
+                    )
+                    Text(
+                        text = String.format(Locale.getDefault(), strings.streakFriendTitleFmt, safeDays),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = cs.onSurface,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = String.format(Locale.getDefault(), strings.streakFriendSub, friendName),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
 
+            // Sleek horizontal dashed milestone chain: 3d — 10d — 30d — 60d — 100d — 200d
             item {
-                Text(
-                    text = "Target & Preview Streak Obrolan (Aktif Mulai 3 Hari)",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = cs.onSurface,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            items(friendStreakMilestones, key = { it.targetDays }) { milestone ->
-                val unlocked = safeDays >= milestone.targetDays
-                val progress = (safeDays.toFloat() / milestone.targetDays.toFloat()).coerceIn(0f, 1f)
-                val remaining = (milestone.targetDays - safeDays).coerceAtLeast(0)
-                Surface(
-                    color = if (unlocked) milestone.colors.first().copy(alpha = 0.11f) else cs.surfaceVariant.copy(alpha = 0.58f),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(
-                        width = if (unlocked) 1.dp else 0.75.dp,
-                        color = if (unlocked) milestone.colors.last().copy(alpha = 0.6f) else cs.outlineVariant
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Text(
+                        text = strings.streakGuideTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = cs.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Box(
+                        friendStreakMilestones.forEachIndexed { idx, milestone ->
+                            val reached = safeDays >= milestone.targetDays
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                KorakaTieredFlame(
+                                    colors = if (reached) milestone.colors else milestone.colors.map { it.copy(alpha = 0.4f) },
+                                    level = milestone.level.coerceAtMost(5),
+                                    size = if (isActive && activeTier.targetDays == milestone.targetDays) 32.dp else 24.dp,
+                                    animated = isActive && activeTier.targetDays == milestone.targetDays
+                                )
+                                Text(
+                                    text = milestone.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = if (reached) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 10.sp
+                                    ),
+                                    color = if (reached) milestone.colors.last() else cs.onSurfaceVariant.copy(alpha = 0.72f)
+                                )
+                            }
+                            if (idx < friendStreakMilestones.lastIndex) {
+                                Text(
+                                    text = "—",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.outlineVariant,
+                                    modifier = Modifier.padding(bottom = 14.dp)
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    friendStreakMilestones.forEach { milestone ->
+                        val reached = safeDays >= milestone.targetDays
+                        Row(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(cs.background.copy(alpha = 0.65f)),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             KorakaTieredFlame(
                                 colors = milestone.colors,
                                 level = milestone.level.coerceAtMost(5),
-                                size = 34.dp,
-                                animated = unlocked
+                                size = 22.dp,
+                                animated = false
                             )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    color = milestone.colors.first().copy(alpha = 0.18f),
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        text = milestone.label,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                                        color = milestone.colors.last(),
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = milestone.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = cs.onSurface,
+                                    text = "${milestone.label} · ${milestone.title}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (reached) milestone.colors.last() else cs.onSurface,
                                     fontWeight = FontWeight.Bold
                                 )
+                                Text(
+                                    text = milestone.paletteSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
                             }
-                            Text(
-                                text = milestone.paletteSummary,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = cs.onSurfaceVariant
-                            )
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                color = milestone.colors.last(),
-                                trackColor = cs.background.copy(alpha = 0.7f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp)
-                                    .clip(CircleShape)
-                            )
-                            Text(
-                                text = if (unlocked) {
-                                    "Tercapai ($safeDays/${milestone.targetDays} hari)"
-                                } else {
-                                    "Progress $safeDays/${milestone.targetDays} hari • Kurang $remaining hari"
-                                },
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                                color = if (unlocked) milestone.colors.last() else cs.onSurfaceVariant
-                            )
-                        }
-                        if (unlocked) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = "Tercapai",
-                                tint = milestone.colors.last(),
-                                modifier = Modifier.size(20.dp)
-                            )
                         }
                     }
                 }

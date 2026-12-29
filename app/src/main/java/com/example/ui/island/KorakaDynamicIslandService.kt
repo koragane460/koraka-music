@@ -8,6 +8,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -41,18 +43,32 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.MainActivity
 import com.example.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.abs
 
 /**
- * Foreground media-playback service keeping Koraka audio alive in the background
- * AND hosting the free-dragging floating Dynamic Island (up/down/left/right).
+ * Foreground media-playback service keeping Koraka audio alive in the background,
+ * hosting system MediaStyle notification controls, AND rendering the floating Dynamic Island.
  */
 class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
     companion object {
         const val ACTION_SHOW = "com.aistudio.koraka.action.SHOW_ISLAND"
         const val ACTION_HIDE = "com.aistudio.koraka.action.HIDE_ISLAND"
+        const val ACTION_PREV = "com.aistudio.koraka.action.MEDIA_PREV"
+        const val ACTION_PLAY_PAUSE = "com.aistudio.koraka.action.MEDIA_PLAY_PAUSE"
+        const val ACTION_NEXT = "com.aistudio.koraka.action.MEDIA_NEXT"
         private const val CHANNEL_ID = "koraka_dynamic_island"
         private const val NOTIF_ID = 2409
     }
@@ -60,6 +76,12 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwne
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val store = ViewModelStore()
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var snapshotCollectorJob: Job? = null
+    private var artworkFetchJob: Job? = null
+    private var cachedArtUrl: String = ""
+    private var cachedArtBitmap: Bitmap? = null
+
     private var windowManager: WindowManager? = null
     private var overlayView: ComposeView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
@@ -79,6 +101,62 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwne
         windowManager = getSystemService(WINDOW_SERVICE) as? WindowManager
         restY = dpToPx(12f)
         ensureNotificationChannel()
+        observePlaybackSnapshotForNotification()
+    }
+
+    private fun observePlaybackSnapshotForNotification() {
+        snapshotCollectorJob?.cancel()
+        snapshotCollectorJob = serviceScope.launch {
+            KorakaPlaybackBridge.snapshot
+                .map { Triple(it.trackId, it.artworkUrl, it.isPlaying to it.title) }
+                .distinctUntilChanged()
+                .collect { (_, artUrl, _) ->
+                    if (artUrl.isNotBlank() && artUrl != cachedArtUrl) {
+                        fetchArtworkAsync(artUrl)
+                    }
+                    if (KorakaPlaybackBridge.snapshot.value.hasTrack) {
+                        refreshNotification()
+                    }
+                }
+        }
+    }
+
+    private fun fetchArtworkAsync(artUrl: String) {
+        artworkFetchJob?.cancel()
+        artworkFetchJob = serviceScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                runCatching {
+                    val conn = (URL(artUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 7_000
+                        readTimeout = 7_000
+                        instanceFollowRedirects = true
+                    }
+                    conn.inputStream.use { stream ->
+                        BitmapFactory.decodeStream(stream)
+                    }?.let { raw ->
+                        val maxSide = 256
+                        val scale = minOf(
+                            maxSide.toFloat() / raw.width.coerceAtLeast(1),
+                            maxSide.toFloat() / raw.height.coerceAtLeast(1),
+                            1f
+                        )
+                        if (scale < 0.99f) {
+                            Bitmap.createScaledBitmap(
+                                raw,
+                                (raw.width * scale).toInt().coerceAtLeast(1),
+                                (raw.height * scale).toInt().coerceAtLeast(1),
+                                true
+                            )
+                        } else raw
+                    }
+                }.getOrNull()
+            }
+            if (bmp != null) {
+                cachedArtUrl = artUrl
+                cachedArtBitmap = bmp
+                refreshNotification()
+            }
+        }
     }
 
     private fun moveLifecycleTo(target: Lifecycle.State) {
@@ -97,28 +175,55 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwne
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_HIDE) {
-            removeOverlay()
-            moveLifecycleTo(Lifecycle.State.CREATED)
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_HIDE -> {
+                KorakaPlaybackBridge.onStopTotal?.invoke()
+                removeOverlay()
+                moveLifecycleTo(Lifecycle.State.CREATED)
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_PREV -> {
+                KorakaPlaybackBridge.onPrevious?.invoke()
+                refreshNotification()
+                return START_NOT_STICKY
+            }
+            ACTION_PLAY_PAUSE -> {
+                KorakaPlaybackBridge.onPlayPause?.invoke()
+                refreshNotification()
+                return START_NOT_STICKY
+            }
+            ACTION_NEXT -> {
+                KorakaPlaybackBridge.onNext?.invoke()
+                refreshNotification()
+                return START_NOT_STICKY
+            }
         }
 
         val notif = buildForegroundNotification()
-        val fgStarted = runCatching {
+        val fgStarted = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             } else {
                 startForeground(NOTIF_ID, notif)
             }
-        }.isSuccess
+            true
+        } catch (e: Exception) {
+            false
+        }
         if (!fgStarted) {
-            stopSelf()
+            try {
+                stopSelf()
+            } catch (_: Exception) {}
             return START_NOT_STICKY
         }
 
         val snap = KorakaPlaybackBridge.snapshot.value
+        if (snap.artworkUrl.isNotBlank() && snap.artworkUrl != cachedArtUrl) {
+            fetchArtworkAsync(snap.artworkUrl)
+        }
+
         val showOverlayNow = snap.hasTrack && snap.style.enabled && KorakaPlaybackBridge.canDrawOverlay(this)
         if (showOverlayNow) {
             moveLifecycleTo(Lifecycle.State.STARTED)
@@ -134,6 +239,13 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwne
             stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    private fun refreshNotification() {
+        runCatching {
+            val mgr = getSystemService(NotificationManager::class.java) ?: return
+            mgr.notify(NOTIF_ID, buildForegroundNotification())
+        }
     }
 
     private fun dpToPx(dp: Float): Int = (dp * resources.displayMetrics.density).toInt()
@@ -251,7 +363,6 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwne
                                 val p = overlayParams ?: return@KorakaDynamicIslandCard
                                 val shouldDismiss = totalDy <= -125f || abs(totalDx) >= 220f
                                 if (!shouldDismiss) {
-                                    // Keep user's chosen comfortable resting position (free top/mid/side placement!)
                                     val maxX = ((screenWidthPx() - p.width) / 2).coerceAtLeast(0)
                                     val maxY = (screenHeightPx() - p.height - dpToPx(80f)).coerceAtLeast(dpToPx(220f))
                                     val clampedX = p.x.coerceIn(-maxX, maxX)
@@ -301,14 +412,26 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwne
             val mgr = getSystemService(NotificationManager::class.java) ?: return
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Koraka Dynamic Island",
+                "Koraka Media & Dynamic Island",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Kontrol pemutaran musik latar belakang & Dynamic Island"
+                description = "Media playback controls & background Dynamic Island"
                 setShowBadge(false)
             }
             mgr.createNotificationChannel(channel)
         }
+    }
+
+    private fun serviceActionPendingIntent(action: String, reqCode: Int): PendingIntent {
+        val intent = Intent(this, KorakaDynamicIslandService::class.java).apply {
+            this.action = action
+        }
+        return PendingIntent.getService(
+            this,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
     }
 
     private fun buildForegroundNotification(): Notification {
@@ -316,20 +439,61 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwne
         val openIntent = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java),
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+
+        val playPauseIcon = if (snap.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val playPauseTitle = if (snap.isPlaying) "Pause" else "Play"
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_koraka_notif)
             .setContentTitle(snap.title.ifBlank { "Koraka Music" })
-            .setContentText(snap.artist.ifBlank { "Diputar di latar belakang" })
+            .setContentText(snap.artist.ifBlank { "Koraka" })
+            .setSubText(snap.currentLyricLine.takeIf { it.isNotBlank() })
             .setContentIntent(openIntent)
-            .setOngoing(true)
+            .setOngoing(snap.isPlaying)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(true)
             .setSilent(true)
-            .build()
+            .addAction(
+                android.R.drawable.ic_media_previous,
+                "Previous",
+                serviceActionPendingIntent(ACTION_PREV, 101)
+            )
+            .addAction(
+                playPauseIcon,
+                playPauseTitle,
+                serviceActionPendingIntent(ACTION_PLAY_PAUSE, 102)
+            )
+            .addAction(
+                android.R.drawable.ic_media_next,
+                "Next",
+                serviceActionPendingIntent(ACTION_NEXT, 103)
+            )
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Stop",
+                serviceActionPendingIntent(ACTION_HIDE, 104)
+            )
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText(snap.currentLyricLine.takeIf { it.isNotBlank() } ?: snap.artist.ifBlank { "Koraka" })
+            )
+
+        if (cachedArtUrl == snap.artworkUrl && cachedArtBitmap != null) {
+            builder.setLargeIcon(cachedArtBitmap)
+        }
+
+        return builder.build()
     }
 
     override fun onDestroy() {
+        snapshotCollectorJob?.cancel()
+        artworkFetchJob?.cancel()
+        serviceScope.cancel()
         removeOverlay()
         moveLifecycleTo(Lifecycle.State.DESTROYED)
         runCatching { store.clear() }
@@ -338,3 +502,4 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwne
 
     override fun onBind(intent: Intent?): IBinder? = null
 }
+

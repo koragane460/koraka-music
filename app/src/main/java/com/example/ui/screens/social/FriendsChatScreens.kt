@@ -270,20 +270,20 @@ fun FriendsHubScreen(
                                 isOwner = accountState.isOwner
                             )
                             Text(
-                                text = "Bagikan ID ini ke teman",
+                                text = strings.friendsIdShareHint,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = cs.onSurfaceVariant
                             )
                         } else if (accountState.isKorakaIdLoading) {
                             Text(
-                                text = "Memuat Koraka ID...",
+                                text = strings.friendsIdLoading,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant
                             )
                         } else {
                             Text(
                                 text = accountState.korakaIdError
-                                    ?: "Koraka ID belum tersedia. Ketuk tombol muat ulang.",
+                                    ?: strings.friendsIdLoading,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.error,
                                 maxLines = 2,
@@ -328,7 +328,7 @@ fun FriendsHubScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Permintaan Teman",
+                                text = strings.friendsRequestsTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = cs.onSurface,
                                 fontWeight = FontWeight.Bold
@@ -393,7 +393,7 @@ fun FriendsHubScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Tolak",
+                                                contentDescription = strings.friendsDecline,
                                                 tint = cs.error,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -414,7 +414,7 @@ fun FriendsHubScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Check,
-                                                contentDescription = "Terima",
+                                                contentDescription = strings.friendsAccept,
                                                 tint = cs.onPrimary,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -438,7 +438,7 @@ fun FriendsHubScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = if (friends.isEmpty()) "Obrolan" else "Obrolan (${friends.size})",
+                    text = if (friends.isEmpty()) strings.friendsChatsTitle else "${strings.friendsChatsTitle} (${friends.size})",
                     style = MaterialTheme.typography.titleSmall,
                     color = cs.onSurfaceVariant,
                     fontWeight = FontWeight.SemiBold
@@ -683,7 +683,7 @@ fun AddFriendScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Cari instan lewat Koraka ID atau nama",
+                    text = strings.friendsFindSub,
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant
                 )
@@ -723,7 +723,7 @@ fun AddFriendScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "ID Koraka Kamu",
+                            text = strings.friendsYourIdLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant
                         )
@@ -773,7 +773,7 @@ fun AddFriendScreen(
                 },
                 placeholder = {
                     Text(
-                        "Contoh: KR-1 atau nama teman...",
+                        strings.friendsSearchHint,
                         color = cs.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -813,7 +813,7 @@ fun AddFriendScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("KR-1", "KR-", "Online").forEach { chip ->
+                listOf("KR-DEMO", "KR-1", "KR-").forEach { chip ->
                     Surface(
                         color = cs.surfaceVariant.copy(alpha = 0.7f),
                         shape = CircleShape,
@@ -821,9 +821,8 @@ fun AddFriendScreen(
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable {
-                                val nextQuery = if (chip == "Online") "" else chip
-                                query = nextQuery
-                                onSearch(nextQuery)
+                                query = chip
+                                onSearch(chip)
                             }
                     ) {
                         Text(
@@ -847,7 +846,7 @@ fun AddFriendScreen(
                 if (suggestedUsers.isNotEmpty()) {
                     item {
                         Text(
-                            text = "Pengguna Koraka",
+                            text = strings.friendsSuggestedTitle,
                             style = MaterialTheme.typography.titleSmall,
                             color = cs.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold,
@@ -1068,9 +1067,9 @@ private fun RedesignedUserResultCard(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = when {
-                        alreadyAdded -> "Chat"
-                        requestSent -> "Terkirim"
-                        else -> "Undang"
+                        alreadyAdded -> LocalKorakaStrings.current.friendsChatNow
+                        requestSent -> LocalKorakaStrings.current.friendsRequested
+                        else -> LocalKorakaStrings.current.friendsAddBtn
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,

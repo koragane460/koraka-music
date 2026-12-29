@@ -47,13 +47,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SettingsBrightness
-import androidx.compose.material.icons.rounded.Email
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,10 +61,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import com.example.ui.auth.PuzzleSlideCaptcha
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -120,7 +112,7 @@ fun WelcomeOnboardingScreen(
     onSurfaceSelect: (String) -> Unit,
     onAccentSelect: (String) -> Unit,
     onGoogleSignIn: () -> Unit,
-    onEmailSignIn: (email: String, password: String, isRegister: Boolean) -> Unit = { _, _, _ -> },
+    onGoogleWebSignIn: () -> Unit = onGoogleSignIn,
     onComplete: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -255,7 +247,7 @@ fun WelcomeOnboardingScreen(
                         accountState = accountState,
                         ctaEnterLabel = strings.onboardingSkipHome,
                         onGoogleSignIn = onGoogleSignIn,
-                        onEmailSignIn = onEmailSignIn,
+                        onGoogleWebSignIn = onGoogleWebSignIn,
                         onEnterApp = onComplete
                     )
                 }
@@ -360,12 +352,17 @@ private fun CenteredWelcomeStep(
             Spacer(modifier = Modifier.height(28.dp))
 
             // Open centered feature chips
+            val strings = LocalKorakaStrings.current
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("Lirik Sinkron", "AI Kurasi", "Studio Poster").forEach { chip ->
+                listOf(
+                    strings.onboardingChipLyrics,
+                    strings.onboardingChipSocial,
+                    strings.onboardingChipStudio
+                ).forEach { chip ->
                     Surface(
                         color = cs.surfaceVariant.copy(alpha = 0.85f),
                         shape = CircleShape,
@@ -453,8 +450,9 @@ private fun CenteredLanguageStep(
                 .weight(1f),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val strings = LocalKorakaStrings.current
             Text(
-                text = "BAHASA",
+                text = strings.onboardingBadgeLanguage,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = IbmPlexMonoFontFamily,
                     letterSpacing = 2.6.sp
@@ -487,7 +485,7 @@ private fun CenteredLanguageStep(
                 onValueChange = { filter = it },
                 placeholder = {
                     Text(
-                        "Cari bahasa atau negara...",
+                        strings.settingsLanguageSearch,
                         color = cs.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -626,6 +624,19 @@ private fun CenteredAppearanceStep(
     onNext: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val strings = LocalKorakaStrings.current
+    val previewThemeLabel = when (selectedTheme) {
+        "Gelap" -> strings.themeDark
+        "Terang" -> strings.themeLight
+        "Otomatis" -> strings.themeSystem
+        else -> selectedTheme
+    }
+    val previewSurfaceLabel = when (selectedSurface) {
+        "Liquid Glass" -> strings.surfaceGlass
+        "Normal" -> strings.surfaceNormal
+        "Default" -> strings.surfaceDefault
+        else -> selectedSurface
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -643,7 +654,7 @@ private fun CenteredAppearanceStep(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "TAMPILAN",
+                    text = strings.onboardingBadgeLook,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = IbmPlexMonoFontFamily,
                         letterSpacing = 2.6.sp
@@ -687,7 +698,7 @@ private fun CenteredAppearanceStep(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Pratinjau Koraka",
+                            text = strings.onboardingPreviewTitle,
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontFamily = SoraFontFamily,
                                 fontWeight = FontWeight.SemiBold
@@ -695,7 +706,7 @@ private fun CenteredAppearanceStep(
                             color = cs.onSurface
                         )
                         Text(
-                            text = "$selectedTheme · $selectedSurface · $selectedAccent",
+                            text = "$previewThemeLabel · $previewSurfaceLabel · $selectedAccent",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = IbmPlexMonoFontFamily),
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
@@ -718,7 +729,7 @@ private fun CenteredAppearanceStep(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Mode Tema",
+                    text = strings.onboardingThemeLabel,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = DmSansFontFamily,
                         fontWeight = FontWeight.SemiBold
@@ -726,9 +737,9 @@ private fun CenteredAppearanceStep(
                     color = cs.onBackground
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    ThemeTile("Gelap", Icons.Rounded.DarkMode, selectedTheme == "Gelap", { onThemeSelect("Gelap") }, Modifier.weight(1f))
-                    ThemeTile("Terang", Icons.Rounded.LightMode, selectedTheme == "Terang", { onThemeSelect("Terang") }, Modifier.weight(1f))
-                    ThemeTile("Otomatis", Icons.Rounded.SettingsBrightness, selectedTheme == "Otomatis", { onThemeSelect("Otomatis") }, Modifier.weight(1f))
+                    ThemeTile(strings.themeDark, Icons.Rounded.DarkMode, selectedTheme == "Gelap", { onThemeSelect("Gelap") }, Modifier.weight(1f))
+                    ThemeTile(strings.themeLight, Icons.Rounded.LightMode, selectedTheme == "Terang", { onThemeSelect("Terang") }, Modifier.weight(1f))
+                    ThemeTile(strings.themeSystem, Icons.Rounded.SettingsBrightness, selectedTheme == "Otomatis", { onThemeSelect("Otomatis") }, Modifier.weight(1f))
                 }
             }
 
@@ -739,7 +750,7 @@ private fun CenteredAppearanceStep(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Gaya Permukaan",
+                    text = strings.onboardingSurfaceLabel,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = DmSansFontFamily,
                         fontWeight = FontWeight.SemiBold
@@ -748,9 +759,9 @@ private fun CenteredAppearanceStep(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     listOf(
-                        "Liquid Glass" to "Liquid",
-                        "Default" to "Default",
-                        "Normal" to "Normal"
+                        "Liquid Glass" to strings.surfaceGlass,
+                        "Default" to strings.surfaceDefault,
+                        "Normal" to strings.surfaceNormal
                     ).forEach { (value, shortLabel) ->
                         val selected = selectedSurface == value
                         Surface(
@@ -776,7 +787,8 @@ private fun CenteredAppearanceStep(
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                     ),
                                     color = if (selected) cs.onSurface else cs.onSurfaceVariant,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -791,7 +803,7 @@ private fun CenteredAppearanceStep(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Warna Aksen",
+                    text = strings.onboardingAccentLabel,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = DmSansFontFamily,
                         fontWeight = FontWeight.SemiBold
@@ -915,14 +927,14 @@ private fun CenteredGoogleSignInStep(
     accountState: AccountUiState,
     ctaEnterLabel: String,
     onGoogleSignIn: () -> Unit,
-    onEmailSignIn: (email: String, password: String, isRegister: Boolean) -> Unit,
+    onGoogleWebSignIn: () -> Unit,
     onEnterApp: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val strings = LocalKorakaStrings.current
     val isDark = LocalIsKorakaDark.current
     val user = accountState.user
     var activeLegalDoc by remember { mutableStateOf<KorakaLegalDoc?>(null) }
-    var showEmailDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -946,7 +958,7 @@ private fun CenteredGoogleSignInStep(
             Spacer(modifier = Modifier.height(26.dp))
 
             Text(
-                text = "Masuk ke Koraka",
+                text = strings.onboardingGoogleTitle,
                 style = MaterialTheme.typography.headlineLarge.copy(
                     fontFamily = SoraFontFamily,
                     fontWeight = FontWeight.Bold
@@ -958,7 +970,7 @@ private fun CenteredGoogleSignInStep(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Simpan lagu favorit, playlist, dan rekomendasi pribadimu di satu akun.",
+                text = strings.onboardingGoogleSub,
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontFamily = DmSansFontFamily,
                     lineHeight = 23.sp
@@ -1008,7 +1020,7 @@ private fun CenteredGoogleSignInStep(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = user.displayName ?: "Akun Google",
+                                text = user.displayName ?: strings.settingsAccount,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontFamily = SoraFontFamily,
                                     fontWeight = FontWeight.SemiBold
@@ -1088,7 +1100,7 @@ private fun CenteredGoogleSignInStep(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "Menghubungkan...",
+                                text = strings.onboardingConnecting,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontFamily = DmSansFontFamily,
                                     fontWeight = FontWeight.SemiBold,
@@ -1100,7 +1112,7 @@ private fun CenteredGoogleSignInStep(
                             GoogleGLogo(size = 20.dp)
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "Lanjutkan dengan Google",
+                                text = strings.onboardingGoogleBtn,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontFamily = DmSansFontFamily,
                                     fontWeight = FontWeight.SemiBold,
@@ -1115,26 +1127,26 @@ private fun CenteredGoogleSignInStep(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // SHA-1-free alternative: Email/Password guarded by interactive Puzzle Slide CAPTCHA
+                // SHA-1-independent Google Web OAuth button (works across any APK signing key)
                 OutlinedButton(
-                    onClick = { showEmailDialog = true },
+                    onClick = onGoogleWebSignIn,
                     enabled = !accountState.isAuthLoading,
                     shape = CircleShape,
                     border = BorderStroke(1.dp, cs.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
-                        .testTag("onboarding_email_btn")
+                        .testTag("onboarding_google_web_btn")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Email,
+                        imageVector = Icons.Rounded.Public,
                         contentDescription = null,
                         tint = cs.primary,
                         modifier = Modifier.size(19.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Masuk Email + Puzzle (Tanpa SHA-1)",
+                        text = strings.onboardingGoogleWebBtn,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontFamily = DmSansFontFamily,
                             fontWeight = FontWeight.SemiBold,
@@ -1167,7 +1179,7 @@ private fun CenteredGoogleSignInStep(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Kebijakan Privasi",
+                text = strings.onboardingPrivacyLink,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = DmSansFontFamily),
                 color = cs.onSurfaceVariant,
                 modifier = Modifier
@@ -1182,7 +1194,7 @@ private fun CenteredGoogleSignInStep(
                 color = cs.outline
             )
             Text(
-                text = "Ketentuan Layanan",
+                text = strings.onboardingTermsLink,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = DmSansFontFamily),
                 color = cs.onSurfaceVariant,
                 modifier = Modifier
@@ -1197,145 +1209,6 @@ private fun CenteredGoogleSignInStep(
     activeLegalDoc?.let { doc ->
         KorakaLegalDialog(doc = doc, onDismiss = { activeLegalDoc = null })
     }
-
-    if (showEmailDialog) {
-        EmailPuzzleAuthDialog(
-            isLoading = accountState.isAuthLoading,
-            onDismiss = { showEmailDialog = false },
-            onSubmit = { email, password, isRegister ->
-                onEmailSignIn(email, password, isRegister)
-                showEmailDialog = false
-            }
-        )
-    }
-}
-
-@Composable
-private fun EmailPuzzleAuthDialog(
-    isLoading: Boolean,
-    onDismiss: () -> Unit,
-    onSubmit: (email: String, password: String, isRegister: Boolean) -> Unit
-) {
-    val cs = MaterialTheme.colorScheme
-    var isRegister by remember { mutableStateOf(false) }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
-    var puzzleVerified by remember { mutableStateOf(false) }
-
-    val canSubmit = email.contains("@") && password.length >= 6 && puzzleVerified && !isLoading
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = cs.surface,
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = if (isRegister) "Daftar Akun Koraka" else "Masuk dengan Email",
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Aman tanpa sidik jari SHA-1 — selesaikan puzzle dulu.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant
-                )
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(false to "Masuk", true to "Daftar Baru").forEach { (regMode, label) ->
-                        val active = isRegister == regMode
-                        Surface(
-                            color = if (active) cs.primary else cs.surfaceVariant,
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .clickable { isRegister = regMode }
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (active) cs.onPrimary else cs.onSurfaceVariant,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it },
-                    label = { Text("Email") },
-                    leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("email_auth_email_input")
-                )
-
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Kata sandi (min. 6 karakter)") },
-                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
-                    trailingIcon = {
-                        IconButton(onClick = { showPassword = !showPassword }) {
-                            Icon(
-                                imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = if (showPassword) "Sembunyikan sandi" else "Lihat sandi"
-                            )
-                        }
-                    },
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("email_auth_password_input")
-                )
-
-                PuzzleSlideCaptcha(
-                    verified = puzzleVerified,
-                    onVerifiedChange = { puzzleVerified = it }
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSubmit(email.trim(), password, isRegister) },
-                enabled = canSubmit,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = cs.primary,
-                    contentColor = cs.onPrimary
-                ),
-                modifier = Modifier.testTag("email_auth_submit_btn")
-            ) {
-                Text(if (isRegister) "Daftar & Masuk" else "Masuk")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal")
-            }
-        }
-    )
 }
 
 /**

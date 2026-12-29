@@ -52,10 +52,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.model.MusicAlbum
 import com.example.data.model.MusicArtist
@@ -347,29 +353,41 @@ private fun ArtistHeroHeader(
                 .padding(horizontal = 18.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = detail.title,
-                    style = MaterialTheme.typography.displayLarge,
-                    color = Color.White,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Icon(
-                    imageVector = Icons.Rounded.Verified,
-                    contentDescription = "Terverifikasi",
-                    tint = Color(0xFF1D9BF0),
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-
             val strings = com.example.ui.theme.LocalKorakaStrings.current
+            val verifiedInlineId = "verified_badge"
+            val annotatedArtistTitle = buildAnnotatedString {
+                append(detail.title)
+                append(" ")
+                appendInlineContent(verifiedInlineId, "[verified]")
+            }
+            val inlineContent = mapOf(
+                verifiedInlineId to InlineTextContent(
+                    Placeholder(
+                        width = 28.sp,
+                        height = 28.sp,
+                        placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Verified,
+                        contentDescription = strings.artistVerified,
+                        tint = Color(0xFF1D9BF0),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(2.dp)
+                    )
+                }
+            )
+            Text(
+                text = annotatedArtistTitle,
+                inlineContent = inlineContent,
+                style = MaterialTheme.typography.displayLarge,
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
             // Crisp inline stat strip
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -715,11 +733,30 @@ private fun ArtistAboutCard(detail: CollectionDetailState) {
                     modifier = Modifier.size(18.dp)
                 )
             }
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (detail.isBioLoading) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(vertical = 4.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = strings.artistBiographyLoading,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                Text(
+                    text = detail.artistBio.ifBlank { summary },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -732,13 +769,13 @@ private fun ArtistAboutCard(detail: CollectionDetailState) {
                 )
                 AboutStatChip(
                     value = "${detail.albumCount}",
-                    label = "Album",
+                    label = strings.albumsUnit.replaceFirstChar { it.uppercase() },
                     accent = KorakaCyan,
                     modifier = Modifier.weight(1f)
                 )
                 AboutStatChip(
                     value = "${detail.tracks.size}",
-                    label = "Hits",
+                    label = strings.songsUnit.replaceFirstChar { it.uppercase() },
                     accent = KorakaGold,
                     modifier = Modifier.weight(1f)
                 )

@@ -9,8 +9,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -86,6 +91,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -186,6 +193,7 @@ fun KorakaApp(
 
     val homeState by viewModel.homeState.collectAsStateWithLifecycle()
     val playerState by viewModel.playerState.collectAsStateWithLifecycle()
+    val activeAudioProvider by viewModel.activeAudioProvider.collectAsStateWithLifecycle()
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
     val isLyricsLoading by viewModel.isLyricsLoading.collectAsStateWithLifecycle()
     val isTranslatingLyrics by viewModel.isTranslatingLyrics.collectAsStateWithLifecycle()
@@ -372,6 +380,7 @@ fun KorakaApp(
             ) {
                 SettingsActions(
                     onGoogleSignIn = { viewModel.signInWithGoogle(context) },
+                    onGoogleWebSignIn = { viewModel.signInWithGoogleWeb(context) },
                     onSignOut = { viewModel.signOut(context) },
                     onSyncNow = viewModel::syncWithCloud,
                     onSpeedChange = viewModel::setPlaybackSpeed,
@@ -968,6 +977,7 @@ fun KorakaApp(
                     lyricAlignment = audioSettings.lyricAlignment,
                     posterGlassEffect = audioSettings.posterGlassEffect,
                     inAppYoutubePlayer = audioSettings.inAppYoutubePlayer,
+                    activeAudioProvider = activeAudioProvider,
                     onYouTubePlaybackActive = viewModel::setYouTubePlaybackActive,
                     onYouTubeProgress = viewModel::onYouTubeProgress,
                     onYouTubeEnded = viewModel::onYouTubeEnded,
@@ -1103,7 +1113,7 @@ fun KorakaApp(
                     onSurfaceSelect = viewModel::setUiSurfaceStyle,
                     onAccentSelect = viewModel::setAccentPalette,
                     onGoogleSignIn = { viewModel.signInWithGoogle(context) },
-                    onEmailSignIn = { email, pass, isReg -> viewModel.signInWithEmail(email, pass, isReg) },
+                    onGoogleWebSignIn = { viewModel.signInWithGoogleWeb(context) },
                     onComplete = { viewModel.setOnboardingCompleted(true) }
                 )
             }
@@ -1130,7 +1140,10 @@ fun KorakaApp(
                     stories = authorStories,
                     currentUid = accountState.user?.uid.orEmpty().ifBlank { "local_user" },
                     onClose = { activeStoryAuthorUid = null },
-                    onDeleteStory = { id -> viewModel.deleteStory(id) }
+                    onDeleteStory = { id -> viewModel.deleteStory(id) },
+                    onRecordStoryView = { id -> viewModel.recordStoryView(id) },
+                    onToggleStoryLike = { id -> viewModel.toggleStoryLike(id) },
+                    onReplyStory = { story, replyText -> viewModel.replyToStory(story, replyText) }
                 )
             }
 
@@ -1221,18 +1234,40 @@ private fun DraggablePillNavBar(
 
     val settledIndex by animateFloatAsState(
         targetValue = selectedIdx.toFloat(),
-        animationSpec = spring(dampingRatio = 0.80f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 400f),
         label = "pill_thumb_index"
     )
     val visualIndex = if (isDragging) dragIndexFloat else settledIndex
 
+    val thumbScale by animateFloatAsState(
+        targetValue = when {
+            isDragging -> 1.07f
+            else -> 1.0f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "pill_thumb_scale"
+    )
+
+    val rainbowShift by rememberInfiniteTransition(label = "glass_rainbow_pill").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "glass_rainbow_shift"
+    )
+
     val containerBg = when {
-        isLiquidGlass && isDark -> cs.surfaceVariant.copy(alpha = 0.96f)
-        isLiquidGlass -> Color.White.copy(alpha = 0.96f)
+        isLiquidGlass && isDark -> cs.surfaceVariant.copy(alpha = 0.94f)
+        isLiquidGlass -> Color.White.copy(alpha = 0.94f)
         else -> cs.surfaceVariant
     }
     val containerBorder = if (isLiquidGlass) {
-        cs.onSurface.copy(alpha = if (isDark) 0.16f else 0.11f)
+        cs.onSurface.copy(alpha = if (isDark) 0.18f else 0.12f)
     } else {
         cs.outlineVariant
     }
@@ -1257,24 +1292,60 @@ private fun DraggablePillNavBar(
 
         // Draggable active pill thumb sliding smoothly beneath the tab icons
         if (!isDetailOpen) {
-            Box(
-                modifier = Modifier
-                    .offset {
-                        IntOffset(x = (visualIndex * tabWidthPx).roundToInt(), y = 0)
-                    }
-                    .width(tabWidthDp)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(27.dp))
-                    .background(
-                        if (isLiquidGlass && isDark) cs.primary.copy(alpha = 0.22f)
-                        else cs.primaryContainer
-                    )
-                    .border(
-                        0.75.dp,
-                        cs.primary.copy(alpha = if (isDragging) 0.58f else 0.28f),
-                        RoundedCornerShape(27.dp)
-                    )
-            )
+            val rainbowColors = remember {
+                listOf(
+                    Color(0xFFFF6B9D),
+                    Color(0xFFFFC15E),
+                    Color(0xFF63E6BE),
+                    Color(0xFF69B7FF),
+                    Color(0xFFA78BFA),
+                    Color(0xFFFF6B9D)
+                )
+            }
+            val thumbModifier = Modifier
+                .offset {
+                    IntOffset(x = (visualIndex * tabWidthPx).roundToInt(), y = 0)
+                }
+                .width(tabWidthDp)
+                .fillMaxHeight()
+                .scale(thumbScale)
+                .clip(RoundedCornerShape(27.dp))
+            if (isLiquidGlass) {
+                val shiftOffset = rainbowShift * 260f
+                val prismaticBorder = Brush.linearGradient(
+                    colors = rainbowColors,
+                    start = androidx.compose.ui.geometry.Offset(shiftOffset, 0f),
+                    end = androidx.compose.ui.geometry.Offset(shiftOffset + 220f, 120f)
+                )
+                val prismaticGlow = Brush.linearGradient(
+                    colors = listOf(
+                        cs.primary.copy(alpha = if (isDark) 0.24f else 0.16f),
+                        Color(0xFF69B7FF).copy(alpha = if (isDark) 0.18f else 0.14f),
+                        Color(0xFFFF6B9D).copy(alpha = if (isDark) 0.16f else 0.12f)
+                    ),
+                    start = androidx.compose.ui.geometry.Offset(shiftOffset, 0f),
+                    end = androidx.compose.ui.geometry.Offset(shiftOffset + 180f, 90f)
+                )
+                Box(
+                    modifier = thumbModifier
+                        .background(prismaticGlow)
+                        .border(
+                            width = if (isDragging) 1.6.dp else 1.25.dp,
+                            brush = prismaticBorder,
+                            shape = RoundedCornerShape(27.dp)
+                        )
+                )
+            } else {
+                Box(
+                    modifier = thumbModifier
+                        .background(cs.primaryContainer)
+                        .border(
+                            0.75.dp,
+                            cs.primary.copy(alpha = if (isDragging) 0.58f else 0.28f),
+                            RoundedCornerShape(27.dp)
+                        )
+                )
+            }
         }
 
         // Interactive Row supporting BOTH tap & uninterrupted smooth left/right drag across tabs
