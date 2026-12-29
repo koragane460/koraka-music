@@ -125,7 +125,6 @@ private val repeatOptions = listOf("Mati", "Semua", "Satu")
 
 data class SettingsActions(
     val onGoogleSignIn: () -> Unit,
-    val onGoogleWebSignIn: () -> Unit = onGoogleSignIn,
     val onSignOut: () -> Unit,
     val onSyncNow: () -> Unit,
     val onSpeedChange: (Float) -> Unit,
@@ -337,11 +336,11 @@ internal fun AccountGoogleSubPage(
 
                     if (user == null) {
                         Button(
-                            onClick = actions.onGoogleWebSignIn,
+                            onClick = actions.onGoogleSignIn,
                             enabled = !accountState.isAuthLoading,
                             colors = ButtonDefaults.buttonColors(containerColor = KorakaCoral),
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("google_web_sign_in_btn")
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("google_sign_in_btn")
                         ) {
                             if (accountState.isAuthLoading) {
                                 CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))

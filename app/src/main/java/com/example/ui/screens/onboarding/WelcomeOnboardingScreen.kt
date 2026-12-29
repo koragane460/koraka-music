@@ -17,6 +17,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -38,7 +40,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -47,10 +48,12 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,12 +62,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,20 +76,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,7 +97,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.ui.auth.getAppSigningSha1
 import com.example.ui.components.KorakaLegalDialog
 import com.example.ui.components.KorakaLegalDoc
 import com.example.ui.theme.DmSansFontFamily
@@ -129,15 +128,15 @@ fun WelcomeOnboardingScreen(
     onLyricsFontScaleChange: (String) -> Unit = {},
     onLyricSweepChange: (Boolean) -> Unit = {},
     onDynamicIslandChange: (Boolean) -> Unit = {},
-    onGoogleWebSignIn: () -> Unit,
-    onOpenManualWebAuth: () -> Unit = onGoogleWebSignIn,
+    onGoogleSignIn: () -> Unit,
+    initialStep: Int = 0,
     onComplete: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsKorakaDark.current
     val strings = LocalKorakaStrings.current
-    // 0: Welcome, 1: Language, 2: Appearance, 3: App Permissions, 4: Google Web Sign-In
-    var step by remember { mutableIntStateOf(0) }
+    // 0: Welcome, 1: Language, 2: Appearance, 3: App Permissions, 4: Google Sign-In
+    var step by remember(initialStep) { mutableIntStateOf(initialStep.coerceIn(0, 4)) }
 
     LaunchedEffect(accountState.user) {
         if (step == 4 && accountState.user != null) {
@@ -150,7 +149,6 @@ fun WelcomeOnboardingScreen(
             .fillMaxSize()
             .background(cs.background)
     ) {
-        // Fullscreen ambient acoustic wave & glow effect across ALL 5 steps
         KorakaOnboardingAmbientBackdrop(
             step = step,
             isDark = isDark,
@@ -278,11 +276,10 @@ fun WelcomeOnboardingScreen(
                         ctaLabel = strings.actionNext,
                         onNext = { step = 4 }
                     )
-                    else -> FullscreenGoogleWebSignInStep(
+                    else -> FullscreenGoogleSignInStep(
                         accountState = accountState,
                         ctaEnterLabel = strings.onboardingSkipHome,
-                        onGoogleWebSignIn = onGoogleWebSignIn,
-                        onOpenManualWebAuth = onOpenManualWebAuth,
+                        onGoogleSignIn = onGoogleSignIn,
                         onEnterApp = onComplete
                     )
                 }
@@ -292,8 +289,7 @@ fun WelcomeOnboardingScreen(
 }
 
 /**
- * Welcome Screen 1: Fullscreen atmospheric hero with large unboxed Koraka app icon
- * (NO outer border or second box wrapping the already-square logo).
+ * Welcome Screen 1: Fullscreen atmospheric hero with large unboxed Koraka app icon.
  */
 @Composable
 private fun FullscreenWelcomeStep(
@@ -326,7 +322,6 @@ private fun FullscreenWelcomeStep(
                 .widthIn(max = 540.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Pure unboxed official app icon (zero double square frame!)
             Image(
                 painter = painterResource(id = R.drawable.koraka_app_icon),
                 contentDescription = "Koraka Logo",
@@ -378,7 +373,6 @@ private fun FullscreenWelcomeStep(
 
             Spacer(modifier = Modifier.height(34.dp))
 
-            // Clean unboxed feature highlights directly on the ambient canvas
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
@@ -443,8 +437,7 @@ private fun FullscreenWelcomeStep(
 }
 
 /**
- * Welcome Screen 2: Language selector sitting openly on the fullscreen ambient backdrop
- * with clean hairline dividers (less nested box clutter).
+ * Welcome Screen 2: Language selector sitting openly on the fullscreen ambient backdrop.
  */
 @Composable
 private fun FullscreenLanguageStep(
@@ -622,35 +615,39 @@ private fun FullscreenLanguageStep(
 }
 
 /**
- * Final Step — Upgraded Login Screen.
- * Unboxed Koraka logo + concise benefit grid (Cloud Sync, Teman & Streak, Studio Poster, AI Musik)
- * + ONE Google-styled pill button wired directly to Google Web Sign-In (SHA-1-free account picker).
+ * Final Step — Upgraded Native Google Sign-In Screen.
+ * Rich, non-flat dimensional feature preview cards (Cloud Sync, Teman & Streak, Studio Poster, AI Musik)
+ * stacked cleanly above one white native Google Sign-In pill button. Zero SHA-1 or Web Auth prompts.
  */
 @Composable
-private fun FullscreenGoogleWebSignInStep(
+private fun FullscreenGoogleSignInStep(
     accountState: AccountUiState,
     ctaEnterLabel: String,
-    onGoogleWebSignIn: () -> Unit,
-    onOpenManualWebAuth: () -> Unit,
+    onGoogleSignIn: () -> Unit,
     onEnterApp: () -> Unit
 ) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val cs = MaterialTheme.colorScheme
     val strings = LocalKorakaStrings.current
     val isDark = LocalIsKorakaDark.current
     val isIndo = strings.actionClose.equals("Tutup", ignoreCase = true)
     val user = accountState.user
     var activeLegalDoc by remember { mutableStateOf<KorakaLegalDoc?>(null) }
-    var shaCopied by remember { mutableStateOf(false) }
+
+    val pulseTransition = rememberInfiniteTransition(label = "login_card_pulse")
+    val livePulse by pulseTransition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "live_pulse"
+    )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 18.dp),
+            .padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
         Column(
             modifier = Modifier
@@ -664,15 +661,15 @@ private fun FullscreenGoogleWebSignInStep(
                 contentDescription = "Koraka Logo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(92.dp)
-                    .clip(RoundedCornerShape(22.dp))
+                    .size(76.dp)
+                    .clip(RoundedCornerShape(19.dp))
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = strings.onboardingGoogleTitle,
-                style = MaterialTheme.typography.headlineLarge.copy(
+                style = MaterialTheme.typography.headlineMedium.copy(
                     fontFamily = SoraFontFamily,
                     fontWeight = FontWeight.Bold
                 ),
@@ -680,34 +677,221 @@ private fun FullscreenGoogleWebSignInStep(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // Full-width unboxed capability list (zero truncation, clean hairline dividers)
-            Column(modifier = Modifier.fillMaxWidth()) {
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
-                LoginHighlightRow(
+            // 4 rich dimensional miniature-preview feature cards stacked vertically
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // 1. Cloud Sync — live sync pill + mini playlist/like counters
+                LoginFeaturePreviewCard(
                     icon = Icons.Rounded.CloudDone,
-                    label = "Cloud Sync"
+                    title = "Cloud Sync",
+                    tag = if (isIndo) "Otomatis" else "Auto",
+                    accentTint = Color(0xFF8FB8A0),
+                    testTag = "login_card_cloud_sync",
+                    trailingPreview = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MiniStatChip(icon = Icons.Rounded.Favorite, label = "128", tint = Color(0xFFE57373))
+                            MiniStatChip(icon = Icons.Rounded.QueueMusic, label = "9", tint = Color(0xFF8FB8A0))
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF8FB8A0).copy(alpha = livePulse))
+                            )
+                        }
+                    }
                 )
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.28f))
-                LoginHighlightRow(
+
+                // 2. Teman & Streak — overlapping mini avatars + warm glowing streak flame pill
+                LoginFeaturePreviewCard(
                     icon = Icons.Rounded.Forum,
-                    label = if (isIndo) "Teman & Streak" else "Friends & Streak"
+                    title = if (isIndo) "Teman & Streak" else "Friends & Streak",
+                    tag = "Live",
+                    accentTint = Color(0xFFFF9F43),
+                    testTag = "login_card_friends",
+                    trailingPreview = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(modifier = Modifier.width(50.dp).height(24.dp)) {
+                                val avatarColors = listOf(Color(0xFF5D7B93), Color(0xFF9C7CA5), Color(0xFF8FB8A0))
+                                val initials = listOf("A", "K", "R")
+                                avatarColors.forEachIndexed { idx, tint ->
+                                    Box(
+                                        modifier = Modifier
+                                            .offset(x = (idx * 13).dp)
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(tint)
+                                            .border(1.5.dp, cs.surface, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = initials[idx],
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                color = Color(0xFFFF9F43).copy(alpha = 0.18f),
+                                shape = CircleShape,
+                                border = BorderStroke(0.75.dp, Color(0xFFFF9F43).copy(alpha = 0.45f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocalFireDepartment,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFF9F43),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "14d",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = IbmPlexMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp
+                                        ),
+                                        color = Color(0xFFFFB566)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 )
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.28f))
-                LoginHighlightRow(
+
+                // 3. Studio Poster — layered angled miniature poster cards + palette dots
+                LoginFeaturePreviewCard(
                     icon = Icons.Rounded.Palette,
-                    label = "Studio Poster"
+                    title = "Studio Poster",
+                    tag = "HD",
+                    accentTint = Color(0xFFB39DDB),
+                    testTag = "login_card_poster",
+                    trailingPreview = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf(Color(0xFF8FB8A0), Color(0xFFB39DDB), Color(0xFFE07A5F)).forEach { swatch ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(swatch)
+                                    )
+                                }
+                            }
+                            Box(modifier = Modifier.width(44.dp).height(34.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 22.dp, height = 30.dp)
+                                        .align(Alignment.CenterStart)
+                                        .rotate(-10f)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(
+                                            Brush.verticalGradient(listOf(Color(0xFF2E3B3E), Color(0xFF1A2224)))
+                                        )
+                                        .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 24.dp, height = 32.dp)
+                                        .align(Alignment.CenterEnd)
+                                        .rotate(7f)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(
+                                            Brush.linearGradient(listOf(Color(0xFF8FB8A0), Color(0xFF3E6155)))
+                                        )
+                                        .border(0.75.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(5.dp)),
+                                    contentAlignment = Alignment.BottomCenter
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(bottom = 5.dp)
+                                            .width(12.dp)
+                                            .height(2.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.85f))
+                                    )
+                                }
+                            }
+                        }
+                    }
                 )
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.28f))
-                LoginHighlightRow(
+
+                // 4. AI Musik — live animated acoustic waveform bars + sparkle pill
+                LoginFeaturePreviewCard(
                     icon = Icons.Rounded.AutoAwesome,
-                    label = if (isIndo) "AI Musik" else "AI Music"
+                    title = if (isIndo) "AI Musik" else "AI Music",
+                    tag = "Smart",
+                    accentTint = Color(0xFF64B5F6),
+                    testTag = "login_card_ai_music",
+                    trailingPreview = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0xFF64B5F6).copy(alpha = 0.14f))
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            val heights = listOf(8f, 15f, 11f, 18f, 9f, 14f)
+                            heights.forEachIndexed { idx, base ->
+                                val mod = if (idx % 2 == 0) livePulse else (1.55f - livePulse)
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .height((base * mod).coerceIn(5f, 20f).dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (idx == 3) Color(0xFF90CAF9) else Color(0xFF64B5F6).copy(alpha = 0.78f)
+                                        )
+                                )
+                            }
+                        }
+                    }
                 )
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
             }
 
-            Spacer(modifier = Modifier.height(30.dp))
+            Spacer(modifier = Modifier.height(22.dp))
+
+            // Concise single-line privacy assurance strip
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = cs.primary.copy(alpha = 0.85f),
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = if (isIndo) "Tersimpan aman di akun Google" else "Synced securely with Google",
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = DmSansFontFamily),
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             if (user != null) {
                 Surface(
@@ -772,7 +956,7 @@ private fun FullscreenGoogleWebSignInStep(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Button(
                     onClick = onEnterApp,
@@ -796,21 +980,18 @@ private fun FullscreenGoogleWebSignInStep(
                     )
                 }
             } else {
-                // Single unified Google-styled pill button wired to SHA-1-independent Google Web Sign-In
+                // Clean native Google Sign-In pill button (proper M3 clickable Surface)
                 Surface(
+                    onClick = onGoogleSignIn,
+                    enabled = !accountState.isAuthLoading,
                     color = Color.White,
                     shape = CircleShape,
                     border = BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.25f) else Color(0xFFDADCE0)),
-                    shadowElevation = if (isDark) 2.dp else 3.dp,
+                    shadowElevation = if (isDark) 3.dp else 4.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                            enabled = !accountState.isAuthLoading,
-                            onClick = onGoogleWebSignIn
-                        )
-                        .testTag("onboarding_google_web_btn")
+                        .testTag("onboarding_google_btn")
                 ) {
                     Row(
                         modifier = Modifier
@@ -854,95 +1035,18 @@ private fun FullscreenGoogleWebSignInStep(
             }
 
             if (accountState.isError && !accountState.syncMessage.isNullOrBlank()) {
-                val rawErr = accountState.syncMessage
-                val isCertError = rawErr.contains("certificate", ignoreCase = true) ||
-                    rawErr.contains("hash", ignoreCase = true) ||
-                    rawErr.contains("SHA", ignoreCase = true) ||
-                    rawErr.contains("28444") ||
-                    rawErr.contains("10:")
-                val appSha1 = remember(context, isCertError) {
-                    if (isCertError) getAppSigningSha1(context) else null
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-                SelectionContainer {
-                    Text(
-                        text = if (isCertError) {
-                            if (isIndo) {
-                                "Sidik jari APK belum terdaftar di Firebase Console. Salin SHA-1 di bawah lalu tambahkan sekali di pengaturan proyek Firebase agar pilih akun Google berjalan mulus."
-                            } else {
-                                "This APK certificate is not registered in Firebase Console yet. Copy SHA-1 below and add it once in Firebase Project Settings."
-                            }
-                        } else {
-                            rawErr
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
-                        color = cs.error,
-                        textAlign = TextAlign.Center
-                    )
-                }
-                if (isCertError) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (!appSha1.isNullOrBlank()) {
-                            OutlinedButton(
-                                onClick = {
-                                    clipboard.setText(AnnotatedString(appSha1))
-                                    shaCopied = true
-                                },
-                                shape = CircleShape,
-                                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.6f)),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("copy_sha1_btn")
-                            ) {
-                                Icon(
-                                    imageVector = if (shaCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                    contentDescription = null,
-                                    tint = cs.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (shaCopied) {
-                                        if (isIndo) "SHA-1 Disalin" else "SHA-1 Copied"
-                                    } else {
-                                        if (isIndo) "Salin SHA-1" else "Copy SHA-1"
-                                    },
-                                    color = cs.primary,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
-                        TextButton(
-                            onClick = onOpenManualWebAuth,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("open_manual_web_auth_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Public,
-                                contentDescription = null,
-                                tint = cs.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (isIndo) "Web Manual" else "Manual Web",
-                                color = cs.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
-                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = accountState.syncMessage,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
+                    color = cs.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("login_error_message")
+                )
             }
         }
 
-        Spacer(modifier = Modifier.height(26.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -955,7 +1059,7 @@ private fun FullscreenGoogleWebSignInStep(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .clickable { activeLegalDoc = KorakaLegalDoc.PRIVACY_POLICY }
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .padding(horizontal = 6.dp, vertical = 14.dp)
                     .testTag("onboarding_privacy_link")
             )
             Text(
@@ -970,7 +1074,7 @@ private fun FullscreenGoogleWebSignInStep(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .clickable { activeLegalDoc = KorakaLegalDoc.TERMS_OF_SERVICE }
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .padding(horizontal = 6.dp, vertical = 14.dp)
                     .testTag("onboarding_terms_link")
             )
         }
@@ -982,48 +1086,123 @@ private fun FullscreenGoogleWebSignInStep(
 }
 
 @Composable
-private fun LoginHighlightRow(
+private fun LoginFeaturePreviewCard(
     icon: ImageVector,
-    label: String
+    title: String,
+    tag: String,
+    accentTint: Color,
+    testTag: String,
+    trailingPreview: @Composable () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    Row(
+    val isDark = LocalIsKorakaDark.current
+    val shape = RoundedCornerShape(18.dp)
+    val baseSurface = if (isDark) Color(0xFF1A2022) else cs.surface
+    val cardGradient = Brush.horizontalGradient(
+        colors = listOf(
+            accentTint.copy(alpha = if (isDark) 0.16f else 0.12f),
+            baseSurface.copy(alpha = if (isDark) 0.90f else 0.96f)
+        )
+    )
+    Surface(
+        shape = shape,
+        color = Color.Transparent,
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.horizontalGradient(
+                listOf(
+                    accentTint.copy(alpha = if (isDark) 0.36f else 0.28f),
+                    cs.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.45f)
+                )
+            )
+        ),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+            .testTag(testTag)
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(cs.primary.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .background(cardGradient)
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accentTint.copy(alpha = if (isDark) 0.22f else 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = accentTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = SoraFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    ),
+                    color = cs.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = tag.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = IbmPlexMonoFontFamily,
+                        fontSize = 10.sp,
+                        letterSpacing = 1.2.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = accentTint.copy(alpha = 0.9f),
+                    maxLines = 1
+                )
+            }
+            trailingPreview()
+        }
+    }
+}
+
+@Composable
+private fun MiniStatChip(
+    icon: ImageVector,
+    label: String,
+    tint: Color
+) {
+    Surface(
+        color = tint.copy(alpha = 0.14f),
+        shape = CircleShape
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = label,
-                tint = cs.primary,
-                modifier = Modifier.size(19.dp)
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(11.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = IbmPlexMonoFontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = tint
             )
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontFamily = DmSansFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp
-            ),
-            color = cs.onBackground,
-            modifier = Modifier.weight(1f)
-        )
-        Icon(
-            imageVector = Icons.Rounded.Check,
-            contentDescription = null,
-            tint = cs.primary.copy(alpha = 0.65f),
-            modifier = Modifier.size(18.dp)
-        )
     }
 }
 

@@ -54,7 +54,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.signInWithGoogleInteractive
-import com.example.ui.auth.signInWithGoogleWebOAuth
 import com.example.ui.auth.signOutGoogle
 import com.example.ui.components.KorakaYouTubeBridge
 import com.example.ui.island.DynamicIslandStyleConfig
@@ -1096,38 +1095,6 @@ class MusicViewModel(
                         it.copy(
                             isAuthLoading = false,
                             syncMessage = err.message ?: "Google Sign-In failed.",
-                            isError = true
-                        )
-                    }
-                }
-            )
-        }
-    }
-
-    fun signInWithGoogleWeb(context: Context) {
-        if (_accountState.value.isAuthLoading) return
-        silentSignInJob?.cancel()
-        silentSignInJob = null
-        viewModelScope.launch {
-            _accountState.update { it.copy(isAuthLoading = true, syncMessage = null, isError = false) }
-            signInWithGoogleWebOAuth(context).fold(
-                onSuccess = { user ->
-                    _accountState.update {
-                        it.copy(
-                            user = user,
-                            isAuthLoading = false,
-                            syncMessage = user.displayName ?: user.email,
-                            isError = false
-                        )
-                    }
-                    startSocialObservers(user.uid)
-                    syncWithCloud()
-                },
-                onFailure = { err ->
-                    _accountState.update {
-                        it.copy(
-                            isAuthLoading = false,
-                            syncMessage = err.message ?: "Google browser sign-in failed.",
                             isError = true
                         )
                     }
