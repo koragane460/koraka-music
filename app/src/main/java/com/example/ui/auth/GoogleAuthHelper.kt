@@ -26,6 +26,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
+import java.util.UUID
 
 fun Context?.findActivity(): Activity? {
     var current = this
@@ -40,6 +41,12 @@ private fun resolveDefaultWebClientId(context: Context): String? {
     val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
     if (resId == 0) return null
     return runCatching { context.getString(resId) }.getOrNull()?.takeIf { it.isNotBlank() }
+}
+
+private fun generateHashedNonce(): String {
+    val raw = UUID.randomUUID().toString()
+    val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
+    return digest.joinToString("") { "%02x".format(it) }
 }
 
 /**
@@ -67,6 +74,56 @@ private fun getAppSigningSha1(context: Context): String? = runCatching {
         .joinToString(":") { "%02X".format(it) }
 }.getOrNull()
 
+internal fun isGenuineUserCancel(detail: String): Boolean {
+    val lower = detail.lowercase()
+    val systemFailureTokens = listOf(
+        "reauth",
+        "[16]",
+        "28444",
+        "10:",
+        "developer",
+        "certificate",
+        "hash",
+        "network",
+        "internal",
+        "unavailable",
+        "timeout",
+        "error",
+        "failed",
+        "no credential",
+        "invalid"
+    )
+    if (systemFailureTokens.any { lower.contains(it) }) return false
+    return lower.isBlank() ||
+        lower.contains("activity is cancelled by the user") ||
+        lower.contains("canceled by user") ||
+        lower.contains("cancelled by user") ||
+        lower.contains("user canceled") ||
+        lower.contains("user cancelled")
+}
+
+private fun friendlyAuthError(detail: String): String = when {
+    detail.contains("network", ignoreCase = true) ||
+        detail.contains("connection", ignoreCase = true) ||
+        detail.contains("timeout", ignoreCase = true) ->
+        "Koneksi bermasalah. Periksa jaringan internetmu lalu coba lagi."
+    detail.contains("28444") ||
+        detail.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+        detail.contains("certificate", ignoreCase = true) ||
+        detail.contains("hash", ignoreCase = true) ||
+        detail.contains("10:") ->
+        "Layanan login Google sedang disiapkan. Coba lagi sebentar lagi."
+    detail.contains("reauth", ignoreCase = true) ||
+        detail.contains("[16]") ->
+        "Sesi akun Google perlu disegarkan. Ketuk ulang untuk memilih akun."
+    detail.contains("no credentials", ignoreCase = true) ->
+        "Belum ada akun Google di perangkat ini."
+    isGenuineUserCancel(detail) ->
+        "Login dibatalkan."
+    else ->
+        "Tidak dapat masuk dengan Google saat ini. Coba lagi ya."
+}
+
 suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
     if (FirebaseApp.getApps(context).isEmpty()) return null
     val existing = runCatching { Firebase.auth.currentUser }.getOrNull()
@@ -81,6 +138,7 @@ suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
         .setServerClientId(serverClientId)
         .setFilterByAuthorizedAccounts(true)
         .setAutoSelectEnabled(true)
+        .setNonce(generateHashedNonce())
         .build()
 
     val request = GetCredentialRequest.Builder()
@@ -115,45 +173,19 @@ suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
     }
 }
 
-private fun friendlyAuthError(detail: String): String = when {
-    detail.contains("network", ignoreCase = true) ||
-        detail.contains("connection", ignoreCase = true) ||
-        detail.contains("timeout", ignoreCase = true) ->
-        "Koneksi bermasalah. Periksa jaringan internetmu lalu coba lagi."
-    detail.contains("28444") ||
-        detail.contains("DEVELOPER_ERROR", ignoreCase = true) ||
-        detail.contains("certificate", ignoreCase = true) ||
-        detail.contains("10:") ->
-        "Layanan login Google sedang disiapkan. Silakan coba lagi beberapa saat."
-    detail.contains("no credentials", ignoreCase = true) ->
-        "Belum ada akun Google di perangkat ini."
-    detail.contains("cancel", ignoreCase = true) ->
-        "Login dibatalkan."
-    else ->
-        "Tidak dapat masuk dengan Google saat ini. Coba lagi ya."
-}
-
-/**
- * Native Google Sign-In via Jetpack CredentialManager + Firebase Auth.
- * Once the developer registers the release/debug SHA-1 once in Firebase Console,
- * every user signs in smoothly with one tap — zero SHA-1 or web prompts in UI.
- */
-suspend fun signInWithGoogleInteractive(context: Context): Result<FirebaseUser> {
-    val activity = context.findActivity()
-        ?: return Result.failure(IllegalStateException("Halaman belum siap. Coba lagi."))
-    if (activity.isFinishing || activity.isDestroyed) {
-        return Result.failure(IllegalStateException("Halaman belum siap. Coba lagi."))
-    }
-    if (FirebaseApp.getApps(context).isEmpty()) {
-        return Result.failure(IllegalStateException("Konfigurasi layanan akun belum tersedia."))
-    }
-    val serverClientId = resolveDefaultWebClientId(context)
-        ?: return Result.failure(IllegalStateException("Layanan login Google belum aktif di build ini."))
-
-    val credentialManager = CredentialManager.create(activity)
-    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId).build()
+private suspend fun tryGoogleIdPickerFallback(
+    activity: Activity,
+    credentialManager: CredentialManager,
+    serverClientId: String
+): Result<FirebaseUser> {
+    val googleIdOption = GetGoogleIdOption.Builder()
+        .setServerClientId(serverClientId)
+        .setFilterByAuthorizedAccounts(false)
+        .setAutoSelectEnabled(false)
+        .setNonce(generateHashedNonce())
+        .build()
     val request = GetCredentialRequest.Builder()
-        .addCredentialOption(signInOption)
+        .addCredentialOption(googleIdOption)
         .build()
 
     return try {
@@ -174,14 +206,77 @@ suspend fun signInWithGoogleInteractive(context: Context): Result<FirebaseUser> 
         throw e
     } catch (e: GetCredentialCancellationException) {
         val detail = e.message.orEmpty()
+        Log.w("Auth", "GoogleId fallback cancelled: $detail | SHA-1=${getAppSigningSha1(activity)}")
+        Result.failure(IllegalStateException(friendlyAuthError(detail)))
+    } catch (e: NoCredentialException) {
+        Result.failure(IllegalStateException("Belum ada akun Google di perangkat ini."))
+    } catch (e: Exception) {
+        val detail = e.message.orEmpty()
+        Log.e("Auth", "GoogleId fallback failed: $detail | SHA-1=${getAppSigningSha1(activity)}", e)
+        Result.failure(IllegalStateException(friendlyAuthError(detail)))
+    }
+}
+
+/**
+ * Native Google Sign-In via Jetpack CredentialManager + Firebase Auth.
+ * Includes a smart fallback from GetSignInWithGoogleOption to GetGoogleIdOption
+ * when Play Services misreports reauth/system failures as cancellation after account tap.
+ */
+suspend fun signInWithGoogleInteractive(context: Context): Result<FirebaseUser> {
+    val activity = context.findActivity()
+        ?: return Result.failure(IllegalStateException("Halaman belum siap. Coba lagi."))
+    if (activity.isFinishing || activity.isDestroyed) {
+        return Result.failure(IllegalStateException("Halaman belum siap. Coba lagi."))
+    }
+    if (FirebaseApp.getApps(context).isEmpty()) {
+        return Result.failure(IllegalStateException("Konfigurasi layanan akun belum tersedia."))
+    }
+    val serverClientId = resolveDefaultWebClientId(context)
+        ?: return Result.failure(IllegalStateException("Layanan login Google belum aktif di build ini."))
+
+    val credentialManager = CredentialManager.create(activity)
+    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId)
+        .setNonce(generateHashedNonce())
+        .build()
+    val request = GetCredentialRequest.Builder()
+        .addCredentialOption(signInOption)
+        .build()
+
+    return try {
+        val result = credentialManager.getCredential(activity, request)
+        val credential = result.credential
+        if (credential is CustomCredential &&
+            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+        ) {
+            val tokenCred = GoogleIdTokenCredential.createFrom(credential.data)
+            val firebaseCred = GoogleAuthProvider.getCredential(tokenCred.idToken, null)
+            val user = Firebase.auth.signInWithCredential(firebaseCred).await().user
+                ?: return Result.failure(IllegalStateException("Gagal memuat profil akun Google."))
+            Result.success(user)
+        } else {
+            tryGoogleIdPickerFallback(activity, credentialManager, serverClientId)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: GetCredentialCancellationException) {
+        val detail = e.message.orEmpty()
         Log.w("Auth", "CredentialManager cancelled (${e.type}): $detail | SHA-1=${getAppSigningSha1(context)}")
+        if (!isGenuineUserCancel(detail)) {
+            // Play Services often wraps reauth/system failures inside cancellation after picking an account.
+            runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
+            return tryGoogleIdPickerFallback(activity, credentialManager, serverClientId)
+        }
         Result.failure(IllegalStateException("Login dibatalkan."))
     } catch (e: NoCredentialException) {
-        Log.w("Auth", "No Google credential available: ${e.message}")
-        Result.failure(IllegalStateException("Belum ada akun Google di perangkat ini."))
+        Log.w("Auth", "No credential on primary option, trying GoogleId picker: ${e.message}")
+        tryGoogleIdPickerFallback(activity, credentialManager, serverClientId)
     } catch (e: GetCredentialException) {
         val detail = e.message.orEmpty()
         Log.e("Auth", "CredentialManager error (${e.type}): $detail | SHA-1=${getAppSigningSha1(context)}")
+        if (!isGenuineUserCancel(detail)) {
+            runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
+            return tryGoogleIdPickerFallback(activity, credentialManager, serverClientId)
+        }
         Result.failure(IllegalStateException(friendlyAuthError(detail)))
     } catch (e: Exception) {
         val detail = e.message.orEmpty()

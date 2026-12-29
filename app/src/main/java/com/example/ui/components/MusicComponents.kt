@@ -446,6 +446,7 @@ fun MiniPlayerBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 2.dp)
+            .korakaHoverScale(hoverScale = 1.012f, liftOffset = 2.dp)
             .clip(RoundedCornerShape(miniCorner))
             .background(containerBg)
             .border(

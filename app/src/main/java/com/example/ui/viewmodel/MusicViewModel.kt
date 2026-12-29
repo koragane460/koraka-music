@@ -379,6 +379,8 @@ class MusicViewModel(
     private var autoRetryCount: Int = 0
     private var lastRetriedTrackId: String? = null
     private var autoRetryJob: Job? = null
+    private var autoSyncJob: Job? = null
+    private var lastAutoSyncAttemptMs: Long = 0L
     private var lastBridgeTickKey: String = ""
 
     @Volatile
@@ -939,7 +941,16 @@ class MusicViewModel(
         friendRequestsJob?.cancel()
         appConfigJob?.cancel()
 
-        _accountState.update { it.copy(isKorakaIdLoading = true, korakaIdError = null) }
+        val cached = socialChatRepository.getCachedUserProfile(uid)
+        _accountState.update {
+            it.copy(
+                korakaId = cached?.korakaId ?: it.korakaId,
+                korakaNumber = cached?.korakaNumber ?: it.korakaNumber,
+                isOwner = cached?.isOwner ?: it.isOwner,
+                isKorakaIdLoading = cached == null,
+                korakaIdError = null
+            )
+        }
         viewModelScope.launch {
             socialChatRepository.ensureCurrentUserProfile()
                 .onSuccess { profile ->
@@ -1903,16 +1914,46 @@ class MusicViewModel(
         }
     }
 
-    fun syncWithCloud() {
+    private fun scheduleAutoCloudSync() {
+        if (!audioSettings.value.autoSyncCloud || safeCurrentUser() == null) return
+        autoSyncJob?.cancel()
+        autoSyncJob = viewModelScope.launch {
+            // Debounce rapid likes/edits by 45s
+            delay(45_000L)
+            val now = System.currentTimeMillis()
+            val lastSync = maxOf(lastAutoSyncAttemptMs, audioSettings.value.lastSyncTimeMs)
+            val minCooldownMs = 5L * 60L * 1000L // Never sync more than once every 5 minutes automatically
+            if (now - lastSync < minCooldownMs) {
+                val waitMs = (minCooldownMs - (now - lastSync)).coerceAtLeast(15_000L)
+                delay(waitMs)
+            }
+            if (audioSettings.value.autoSyncCloud && safeCurrentUser() != null && !_accountState.value.isSyncing) {
+                lastAutoSyncAttemptMs = System.currentTimeMillis()
+                syncWithCloud(silent = true)
+            }
+        }
+    }
+
+    fun syncWithCloud(silent: Boolean = false) {
         val currentUser = safeCurrentUser()
         if (currentUser == null) {
-            _accountState.update {
-                it.copy(syncMessage = "Sign in with Google first to sync.", isError = true)
+            if (!silent) {
+                _accountState.update {
+                    it.copy(syncMessage = "Sign in with Google first to sync.", isError = true)
+                }
             }
             return
         }
+        if (_accountState.value.isSyncing) return
+        lastAutoSyncAttemptMs = System.currentTimeMillis()
         viewModelScope.launch {
-            _accountState.update { it.copy(isSyncing = true, syncMessage = null, isError = false) }
+            _accountState.update {
+                it.copy(
+                    isSyncing = true,
+                    syncMessage = if (silent) it.syncMessage else null,
+                    isError = if (silent) it.isError else false
+                )
+            }
             cloudSyncRepository.syncAll(
                 localLikedTracks = likedTracks.value,
                 localPlaylists = playlists.value,
@@ -1934,7 +1975,7 @@ class MusicViewModel(
                     _accountState.update {
                         it.copy(
                             isSyncing = false,
-                            syncMessage = "Tersinkron: ${snap.remoteLikedTracks.size} suka, ${snap.remotePlaylists.size} playlist",
+                            syncMessage = if (silent) it.syncMessage else "Tersinkron: ${snap.remoteLikedTracks.size} suka, ${snap.remotePlaylists.size} playlist",
                             isError = false
                         )
                     }
@@ -1943,8 +1984,8 @@ class MusicViewModel(
                     _accountState.update {
                         it.copy(
                             isSyncing = false,
-                            syncMessage = err.message ?: "Sinkronisasi cloud gagal.",
-                            isError = true
+                            syncMessage = if (silent) it.syncMessage else (err.message ?: "Sinkronisasi cloud gagal."),
+                            isError = !silent
                         )
                     }
                 }
@@ -3308,7 +3349,10 @@ class MusicViewModel(
     // Favorites & Playlists
     fun toggleLike(track: MusicTrack) {
         val isLiked = likedTracks.value.any { it.id == track.id }
-        viewModelScope.launch { repository.toggleLike(track, isLiked) }
+        viewModelScope.launch {
+            repository.toggleLike(track, isLiked)
+            scheduleAutoCloudSync()
+        }
     }
 
     fun playShuffleFavorites() {
@@ -3321,19 +3365,31 @@ class MusicViewModel(
 
     fun createPlaylist(name: String, description: String = "") {
         if (name.isBlank()) return
-        viewModelScope.launch { repository.createPlaylist(name, description) }
+        viewModelScope.launch {
+            repository.createPlaylist(name, description)
+            scheduleAutoCloudSync()
+        }
     }
 
     fun deletePlaylist(playlistId: Long) {
-        viewModelScope.launch { repository.deletePlaylist(playlistId) }
+        viewModelScope.launch {
+            repository.deletePlaylist(playlistId)
+            scheduleAutoCloudSync()
+        }
     }
 
     fun addTrackToPlaylist(playlistId: Long, track: MusicTrack) {
-        viewModelScope.launch { repository.addTrackToPlaylist(playlistId, track) }
+        viewModelScope.launch {
+            repository.addTrackToPlaylist(playlistId, track)
+            scheduleAutoCloudSync()
+        }
     }
 
     fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
-        viewModelScope.launch { repository.removeTrackFromPlaylist(playlistId, trackId) }
+        viewModelScope.launch {
+            repository.removeTrackFromPlaylist(playlistId, trackId)
+            scheduleAutoCloudSync()
+        }
     }
 
     fun clearHistory() {
@@ -3342,6 +3398,7 @@ class MusicViewModel(
 
     override fun onCleared() {
         autoRetryJob?.cancel()
+        autoSyncJob?.cancel()
         sleepTimerJob?.cancel()
         focusTimerJob?.cancel()
         lyricsJob?.cancel()

@@ -354,7 +354,7 @@ fun KorakaSplashOverlay(
                     }
                 }
 
-                // 2. Inner concentric acoustic arch sweeping smoothly over the sage dot
+                // 2. Inner concentric circular acoustic arc + exact tangent diagonal bridge into stem
                 val iP = innerWaveAnim.value
                 if (iP > 0f) {
                     val innerRect = Rect(
@@ -363,19 +363,26 @@ fun KorakaSplashOverlay(
                         right = dotCx + innerMidR,
                         bottom = dotCy + innerMidR
                     )
+                    // Start on the true circle at -135° (cos=-0.7071, sin=-0.7071) so the diagonal arm is 100% tangent!
+                    val tanAngleRad = Math.toRadians(-135.0)
+                    val tanX = dotCx + (innerMidR * kotlin.math.cos(tanAngleRad)).toFloat()
+                    val tanY = dotCy + (innerMidR * kotlin.math.sin(tanAngleRad)).toFloat()
+                    val armDx = tanX - mx(0.326f)
+                    val armDy = tanY - my(0.556f)
+                    val armProgress = (iP / 0.35f).coerceIn(0f, 1f)
+                    val arcProgress = ((iP - 0.25f) / 0.75f).coerceIn(0f, 1f)
+
                     val innerBridge = Path().apply {
-                        moveTo(mx(0.328f), my(0.532f))
-                        lineTo(mx(0.408f), my(0.450f))
-                        quadraticTo(
-                            mx(0.444f), my(0.416f),
-                            mx(0.484f), my(0.454f)
-                        )
-                        arcTo(
-                            rect = innerRect,
-                            startAngleDegrees = -58f,
-                            sweepAngleDegrees = 106f * iP,
-                            forceMoveTo = false
-                        )
+                        moveTo(mx(0.326f), my(0.556f))
+                        lineTo(mx(0.326f) + armDx * armProgress, my(0.556f) + armDy * armProgress)
+                        if (arcProgress > 0f) {
+                            arcTo(
+                                rect = innerRect,
+                                startAngleDegrees = -135f,
+                                sweepAngleDegrees = 183f * arcProgress,
+                                forceMoveTo = false
+                            )
+                        }
                     }
                     drawPath(
                         path = innerBridge,
@@ -383,24 +390,24 @@ fun KorakaSplashOverlay(
                         style = Stroke(width = stroke, cap = StrokeCap.Butt, join = StrokeJoin.Round)
                     )
 
-                    // Clip clean lower stencil notch strictly inside the right edge of the pillar (never touching left bar)
+                    // Clean stencil cut strictly on the right side of the stem (never touches left pillar bar)
                     val notchClip = Path().apply {
-                        addRect(Rect(mx(0.340f), my(0.505f), mx(0.415f), my(0.625f)))
+                        addRect(Rect(mx(0.342f), my(0.505f), mx(0.415f), my(0.625f)))
                     }
                     clipPath(notchClip) {
                         val lowerStub = Path().apply {
-                            moveTo(mx(0.344f), my(0.594f))
-                            lineTo(mx(0.410f), my(0.528f))
+                            moveTo(mx(0.346f), my(0.594f))
+                            lineTo(mx(0.410f), my(0.530f))
                         }
                         drawPath(
                             path = lowerStub,
-                            color = bg.copy(alpha = iP * 0.98f),
+                            color = bg.copy(alpha = iP * 0.99f),
                             style = Stroke(width = ms(0.022f), cap = StrokeCap.Butt)
                         )
                     }
                 }
 
-                // 3. Outer concentric acoustic arc terminating cleanly in the flat-bottomed chevron play foot
+                // 3. Outer concentric circular acoustic arc terminating cleanly in the flat-bottomed chevron play foot
                 val oP = outerWaveAnim.value
                 if (oP > 0f) {
                     val outerRect = Rect(

@@ -99,6 +99,8 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.components.KorakaLegalDialog
 import com.example.ui.components.KorakaLegalDoc
+import com.example.ui.components.korakaFloatingHover
+import com.example.ui.components.korakaHoverScale
 import com.example.ui.theme.DmSansFontFamily
 import com.example.ui.theme.IbmPlexMonoFontFamily
 import com.example.ui.theme.LocalIsKorakaDark
@@ -615,9 +617,10 @@ private fun FullscreenLanguageStep(
 }
 
 /**
- * Final Step — Upgraded Native Google Sign-In Screen.
- * Rich, non-flat dimensional feature preview cards (Cloud Sync, Teman & Streak, Studio Poster, AI Musik)
- * stacked cleanly above one white native Google Sign-In pill button. Zero SHA-1 or Web Auth prompts.
+ * Final Step — Clean Unboxed Editorial Native Google Sign-In Screen.
+ * Zero boxed rainbow tiles, zero fake counters: just the floating Koraka emblem,
+ * delicate open ambient waveform bars, an open 2x2 typographic feature index,
+ * and a tactile native Google Sign-In button with hover lift.
  */
 @Composable
 private fun FullscreenGoogleSignInStep(
@@ -633,43 +636,46 @@ private fun FullscreenGoogleSignInStep(
     val user = accountState.user
     var activeLegalDoc by remember { mutableStateOf<KorakaLegalDoc?>(null) }
 
-    val pulseTransition = rememberInfiniteTransition(label = "login_card_pulse")
-    val livePulse by pulseTransition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "live_pulse"
+    val waveTransition = rememberInfiniteTransition(label = "login_open_wave")
+    val wavePhase by waveTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (Math.PI * 2).toFloat(),
+        animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "wave_phase"
     )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 14.dp),
+            .padding(vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
+        Spacer(modifier = Modifier.height(6.dp))
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 540.dp),
+                .widthIn(max = 500.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Unboxed Koraka official logo
+            // Unboxed floating Koraka official logo
             Image(
                 painter = painterResource(id = R.drawable.koraka_app_icon),
                 contentDescription = "Koraka Logo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(76.dp)
-                    .clip(RoundedCornerShape(19.dp))
+                    .size(88.dp)
+                    .korakaFloatingHover(amplitude = 4.dp, durationMs = 3100)
+                    .clip(RoundedCornerShape(22.dp))
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Text(
                 text = strings.onboardingGoogleTitle,
-                style = MaterialTheme.typography.headlineMedium.copy(
+                style = MaterialTheme.typography.headlineLarge.copy(
                     fontFamily = SoraFontFamily,
                     fontWeight = FontWeight.Bold
                 ),
@@ -677,286 +683,161 @@ private fun FullscreenGoogleSignInStep(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // 4 rich dimensional miniature-preview feature cards stacked vertically
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            Text(
+                text = if (isIndo) {
+                    "Semua lagu favorit, lirik, dan teman tersimpan otomatis."
+                } else {
+                    "Your favorites, lyrics, and friends stay synced automatically."
+                },
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = DmSansFontFamily,
+                    lineHeight = 22.sp
+                ),
+                color = cs.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+
+            Spacer(modifier = Modifier.height(26.dp))
+
+            // Open unboxed ambient soundwave ribbon sitting straight on the canvas
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // 1. Cloud Sync — live sync pill + mini playlist/like counters
-                LoginFeaturePreviewCard(
+                val barCount = 19
+                repeat(barCount) { idx ->
+                    val centerDist = kotlin.math.abs(idx - (barCount - 1) / 2f) / ((barCount - 1) / 2f)
+                    val envelope = (1f - centerDist * 0.72f).coerceIn(0.22f, 1f)
+                    val wave = 0.5f + 0.5f * kotlin.math.sin(wavePhase + idx * 0.55f)
+                    val barHeight = (6f + 20f * envelope * wave).dp
+                    Box(
+                        modifier = Modifier
+                            .width(2.5.dp)
+                            .height(barHeight)
+                            .clip(CircleShape)
+                            .background(
+                                cs.primary.copy(alpha = (0.24f + 0.58f * envelope * wave).coerceIn(0.18f, 0.85f))
+                            )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(28.dp))
+
+            // Open, unboxed 2x2 editorial feature index (zero boxes, zero fake numbers, clean hairline grid)
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.28f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                OpenFeatureItem(
                     icon = Icons.Rounded.CloudDone,
                     title = "Cloud Sync",
-                    tag = if (isIndo) "Otomatis" else "Auto",
-                    accentTint = Color(0xFF8FB8A0),
-                    testTag = "login_card_cloud_sync",
-                    trailingPreview = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            MiniStatChip(icon = Icons.Rounded.Favorite, label = "128", tint = Color(0xFFE57373))
-                            MiniStatChip(icon = Icons.Rounded.QueueMusic, label = "9", tint = Color(0xFF8FB8A0))
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF8FB8A0).copy(alpha = livePulse))
-                            )
-                        }
-                    }
+                    caption = if (isIndo) "Otomatis & aman" else "Auto & secure",
+                    testTag = "login_item_cloud_sync",
+                    modifier = Modifier.weight(1f)
                 )
-
-                // 2. Teman & Streak — overlapping mini avatars + warm glowing streak flame pill
-                LoginFeaturePreviewCard(
+                OpenFeatureItem(
                     icon = Icons.Rounded.Forum,
                     title = if (isIndo) "Teman & Streak" else "Friends & Streak",
-                    tag = "Live",
-                    accentTint = Color(0xFFFF9F43),
-                    testTag = "login_card_friends",
-                    trailingPreview = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(modifier = Modifier.width(50.dp).height(24.dp)) {
-                                val avatarColors = listOf(Color(0xFF5D7B93), Color(0xFF9C7CA5), Color(0xFF8FB8A0))
-                                val initials = listOf("A", "K", "R")
-                                avatarColors.forEachIndexed { idx, tint ->
-                                    Box(
-                                        modifier = Modifier
-                                            .offset(x = (idx * 13).dp)
-                                            .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(tint)
-                                            .border(1.5.dp, cs.surface, CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = initials[idx],
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = Color.White
-                                        )
-                                    }
-                                }
-                            }
-                            Surface(
-                                color = Color(0xFFFF9F43).copy(alpha = 0.18f),
-                                shape = CircleShape,
-                                border = BorderStroke(0.75.dp, Color(0xFFFF9F43).copy(alpha = 0.45f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.LocalFireDepartment,
-                                        contentDescription = null,
-                                        tint = Color(0xFFFF9F43),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = "14d",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = IbmPlexMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp
-                                        ),
-                                        color = Color(0xFFFFB566)
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    caption = if (isIndo) "Chat & berbagi lagu" else "Chat & share songs",
+                    testTag = "login_item_friends",
+                    modifier = Modifier.weight(1f)
                 )
-
-                // 3. Studio Poster — layered angled miniature poster cards + palette dots
-                LoginFeaturePreviewCard(
+            }
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.22f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                OpenFeatureItem(
                     icon = Icons.Rounded.Palette,
                     title = "Studio Poster",
-                    tag = "HD",
-                    accentTint = Color(0xFFB39DDB),
-                    testTag = "login_card_poster",
-                    trailingPreview = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                listOf(Color(0xFF8FB8A0), Color(0xFFB39DDB), Color(0xFFE07A5F)).forEach { swatch ->
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(swatch)
-                                    )
-                                }
-                            }
-                            Box(modifier = Modifier.width(44.dp).height(34.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 22.dp, height = 30.dp)
-                                        .align(Alignment.CenterStart)
-                                        .rotate(-10f)
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(
-                                            Brush.verticalGradient(listOf(Color(0xFF2E3B3E), Color(0xFF1A2224)))
-                                        )
-                                        .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 24.dp, height = 32.dp)
-                                        .align(Alignment.CenterEnd)
-                                        .rotate(7f)
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(
-                                            Brush.linearGradient(listOf(Color(0xFF8FB8A0), Color(0xFF3E6155)))
-                                        )
-                                        .border(0.75.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(5.dp)),
-                                    contentAlignment = Alignment.BottomCenter
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .padding(bottom = 5.dp)
-                                            .width(12.dp)
-                                            .height(2.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.85f))
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    caption = if (isIndo) "Kartu lirik estetik" else "Editorial lyric cards",
+                    testTag = "login_item_poster",
+                    modifier = Modifier.weight(1f)
                 )
-
-                // 4. AI Musik — live animated acoustic waveform bars + sparkle pill
-                LoginFeaturePreviewCard(
+                OpenFeatureItem(
                     icon = Icons.Rounded.AutoAwesome,
                     title = if (isIndo) "AI Musik" else "AI Music",
-                    tag = "Smart",
-                    accentTint = Color(0xFF64B5F6),
-                    testTag = "login_card_ai_music",
-                    trailingPreview = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color(0xFF64B5F6).copy(alpha = 0.14f))
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            val heights = listOf(8f, 15f, 11f, 18f, 9f, 14f)
-                            heights.forEachIndexed { idx, base ->
-                                val mod = if (idx % 2 == 0) livePulse else (1.55f - livePulse)
-                                Box(
-                                    modifier = Modifier
-                                        .width(3.dp)
-                                        .height((base * mod).coerceIn(5f, 20f).dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (idx == 3) Color(0xFF90CAF9) else Color(0xFF64B5F6).copy(alpha = 0.78f)
-                                        )
-                                )
-                            }
-                        }
-                    }
+                    caption = if (isIndo) "Kurasi sesuai mood" else "Mood-based picks",
+                    testTag = "login_item_ai_music",
+                    modifier = Modifier.weight(1f)
                 )
             }
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.28f))
 
-            Spacer(modifier = Modifier.height(22.dp))
-
-            // Concise single-line privacy assurance strip
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = cs.primary.copy(alpha = 0.85f),
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = if (isIndo) "Tersimpan aman di akun Google" else "Synced securely with Google",
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = DmSansFontFamily),
-                    color = cs.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(30.dp))
 
             if (user != null) {
-                Surface(
-                    color = cs.primaryContainer.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (user.photoUrl != null) {
-                            AsyncImage(
-                                model = user.photoUrl,
-                                contentDescription = user.displayName,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(cs.primary),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AccountCircle,
-                                    contentDescription = null,
-                                    tint = cs.onPrimary
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = user.displayName ?: strings.settingsAccount,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = SoraFontFamily,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = cs.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = user.email.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
-                                color = cs.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    if (user.photoUrl != null) {
+                        AsyncImage(
+                            model = user.photoUrl,
+                            contentDescription = user.displayName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(cs.primary.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = null,
+                                tint = cs.primary
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = cs.primary
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = user.displayName ?: strings.settingsAccount,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = SoraFontFamily,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = cs.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = user.email.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = cs.primary
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Button(
                     onClick = onEnterApp,
@@ -968,6 +849,7 @@ private fun FullscreenGoogleSignInStep(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp)
+                        .korakaHoverScale(hoverScale = 1.02f, liftOffset = 2.dp)
                         .testTag("onboarding_google_btn")
                 ) {
                     Text(
@@ -980,17 +862,17 @@ private fun FullscreenGoogleSignInStep(
                     )
                 }
             } else {
-                // Clean native Google Sign-In pill button (proper M3 clickable Surface)
                 Surface(
                     onClick = onGoogleSignIn,
                     enabled = !accountState.isAuthLoading,
                     color = Color.White,
                     shape = CircleShape,
-                    border = BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.25f) else Color(0xFFDADCE0)),
-                    shadowElevation = if (isDark) 3.dp else 4.dp,
+                    border = BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.22f) else Color(0xFFDADCE0)),
+                    shadowElevation = if (isDark) 2.dp else 4.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp)
+                        .korakaHoverScale(hoverScale = 1.02f, liftOffset = 2.dp)
                         .testTag("onboarding_google_btn")
                 ) {
                     Row(
@@ -1035,7 +917,7 @@ private fun FullscreenGoogleSignInStep(
             }
 
             if (accountState.isError && !accountState.syncMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = accountState.syncMessage,
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
@@ -1046,37 +928,58 @@ private fun FullscreenGoogleSignInStep(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(top = 18.dp)
         ) {
-            Text(
-                text = strings.onboardingPrivacyLink,
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = DmSansFontFamily),
-                color = cs.onSurfaceVariant,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { activeLegalDoc = KorakaLegalDoc.PRIVACY_POLICY }
-                    .padding(horizontal = 6.dp, vertical = 14.dp)
-                    .testTag("onboarding_privacy_link")
-            )
-            Text(
-                text = "·",
-                style = MaterialTheme.typography.labelSmall,
-                color = cs.outline
-            )
-            Text(
-                text = strings.onboardingTermsLink,
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = DmSansFontFamily),
-                color = cs.onSurfaceVariant,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { activeLegalDoc = KorakaLegalDoc.TERMS_OF_SERVICE }
-                    .padding(horizontal = 6.dp, vertical = 14.dp)
-                    .testTag("onboarding_terms_link")
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = cs.onSurfaceVariant.copy(alpha = 0.72f),
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = if (isIndo) "Tersimpan aman di akun Google" else "Synced securely with Google",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = DmSansFontFamily),
+                    color = cs.onSurfaceVariant.copy(alpha = 0.85f),
+                    maxLines = 1
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.onboardingPrivacyLink,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = DmSansFontFamily),
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { activeLegalDoc = KorakaLegalDoc.PRIVACY_POLICY }
+                        .padding(horizontal = 6.dp, vertical = 14.dp)
+                        .testTag("onboarding_privacy_link")
+                )
+                Text(
+                    text = "·",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.outline
+                )
+                Text(
+                    text = strings.onboardingTermsLink,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = DmSansFontFamily),
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { activeLegalDoc = KorakaLegalDoc.TERMS_OF_SERVICE }
+                        .padding(horizontal = 6.dp, vertical = 14.dp)
+                        .testTag("onboarding_terms_link")
+                )
+            }
         }
     }
 
@@ -1086,123 +989,48 @@ private fun FullscreenGoogleSignInStep(
 }
 
 @Composable
-private fun LoginFeaturePreviewCard(
+private fun OpenFeatureItem(
     icon: ImageVector,
     title: String,
-    tag: String,
-    accentTint: Color,
+    caption: String,
     testTag: String,
-    trailingPreview: @Composable () -> Unit
+    modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
-    val isDark = LocalIsKorakaDark.current
-    val shape = RoundedCornerShape(18.dp)
-    val baseSurface = if (isDark) Color(0xFF1A2022) else cs.surface
-    val cardGradient = Brush.horizontalGradient(
-        colors = listOf(
-            accentTint.copy(alpha = if (isDark) 0.16f else 0.12f),
-            baseSurface.copy(alpha = if (isDark) 0.90f else 0.96f)
+    Column(
+        modifier = modifier
+            .korakaHoverScale(hoverScale = 1.03f, liftOffset = 1.dp)
+            .testTag(testTag),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = title,
+            tint = cs.primary,
+            modifier = Modifier.size(20.dp)
         )
-    )
-    Surface(
-        shape = shape,
-        color = Color.Transparent,
-        border = BorderStroke(
-            width = 1.dp,
-            brush = Brush.horizontalGradient(
-                listOf(
-                    accentTint.copy(alpha = if (isDark) 0.36f else 0.28f),
-                    cs.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.45f)
-                )
-            )
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(cardGradient)
-                .padding(horizontal = 14.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accentTint.copy(alpha = if (isDark) 0.22f else 0.18f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = accentTint,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = SoraFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
-                    ),
-                    color = cs.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = tag.uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = IbmPlexMonoFontFamily,
-                        fontSize = 10.sp,
-                        letterSpacing = 1.2.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = accentTint.copy(alpha = 0.9f),
-                    maxLines = 1
-                )
-            }
-            trailingPreview()
-        }
-    }
-}
-
-@Composable
-private fun MiniStatChip(
-    icon: ImageVector,
-    label: String,
-    tint: Color
-) {
-    Surface(
-        color = tint.copy(alpha = 0.14f),
-        shape = CircleShape
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(11.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = IbmPlexMonoFontFamily,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = tint
-            )
-        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = SoraFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp
+            ),
+            color = cs.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = caption,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = DmSansFontFamily,
+                fontSize = 12.sp
+            ),
+            color = cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

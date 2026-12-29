@@ -1,7 +1,6 @@
 package com.example.data.repository
 
 import android.content.Context
-import com.example.R
 import com.example.data.local.AudioSettings
 import com.example.data.model.MusicPlaylist
 import com.example.data.model.MusicTrack
@@ -9,6 +8,7 @@ import com.example.data.remote.OperationType
 import com.example.data.remote.handleFirestoreError
 import com.example.data.remote.korakaFirestoreInstance
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -30,7 +30,7 @@ class CloudSyncRepository(context: Context) {
         get() = korakaFirestoreInstance(appContext)
 
     private fun requireUserId(): String {
-        val uid = if (com.google.firebase.FirebaseApp.getApps(appContext).isNotEmpty()) {
+        val uid = if (FirebaseApp.getApps(appContext).isNotEmpty()) {
             Firebase.auth.currentUser?.uid
         } else null
         check(!uid.isNullOrBlank()) { "Please sign in with Google first." }
@@ -43,6 +43,10 @@ class CloudSyncRepository(context: Context) {
             .ifBlank { "item_${raw.hashCode().toUInt()}" }
     }
 
+    /**
+     * Fetches current remote docs once, diffs unchanged items, and pushes updates
+     * in a single Firestore WriteBatch (fast, gentle on quota, atomic across updates).
+     */
     suspend fun syncAll(
         localLikedTracks: List<MusicTrack>,
         localPlaylists: List<MusicPlaylist>,
@@ -50,131 +54,28 @@ class CloudSyncRepository(context: Context) {
     ): Result<SyncSnapshot> {
         return try {
             val uid = requireUserId()
-
-            // 1. Push local liked tracks (skip local device URIs that won't resolve on another device)
             val likedPath = "users/$uid/likedTracks"
-            localLikedTracks
-                .filterNot { it.sourceLabel == "File HP" }
-                .take(100)
-                .forEach { track ->
-                    val docId = sanitizeDocId(track.id)
-                    val docRef = firestore.collection(likedPath).document(docId)
-                    val payload = linkedMapOf<String, Any?>(
-                        "userId" to uid,
-                        "trackId" to docId,
-                        "title" to track.title.take(240),
-                        "artist" to track.artist.take(200),
-                        "album" to track.album.take(200).ifBlank { null },
-                        "artworkUrl" to track.artworkUrl.take(1000).ifBlank { null },
-                        "previewUrl" to track.previewUrl?.take(1500)?.ifBlank { null },
-                        "durationMs" to track.durationMs.coerceIn(0L, 86_400_000L),
-                        "genre" to track.genre.take(100).ifBlank { null },
-                        "releaseDate" to track.releaseDate.take(40).ifBlank { null },
-                        "ytMusicSearchUrl" to track.ytMusicSearchUrl.take(1000).ifBlank { null },
-                        "sourceLabel" to track.sourceLabel.take(60).ifBlank { "Deezer" },
-                        "isFullTrack" to track.isFullTrack,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    ).filterValues { it != null }
-
-                    val existing = try {
-                        docRef.get().await()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        handleFirestoreError(e, OperationType.GET, "$likedPath/$docId")
-                    }
-
-                    val writeMap = if (!existing.exists()) {
-                        payload + ("createdAt" to FieldValue.serverTimestamp())
-                    } else {
-                        val existingCreated = existing.getTimestamp("createdAt")
-                        if (existingCreated != null) payload + ("createdAt" to existingCreated)
-                        else payload + ("createdAt" to FieldValue.serverTimestamp())
-                    }
-
-                    try {
-                        docRef.set(writeMap, SetOptions.merge()).await()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        handleFirestoreError(e, OperationType.WRITE, "$likedPath/$docId")
-                    }
-                }
-
-            // 2. Push local playlists
             val playlistPath = "users/$uid/playlists"
-            localPlaylists.take(50).forEach { playlist ->
-                val plKey = sanitizeDocId("pl_${playlist.name.lowercase().trim()}_${playlist.id}")
-                val docRef = firestore.collection(playlistPath).document(plKey)
-                val payload = linkedMapOf<String, Any?>(
-                    "userId" to uid,
-                    "playlistKey" to plKey,
-                    "name" to playlist.name.take(120),
-                    "description" to playlist.description.take(300).ifBlank { null },
-                    "coverUrl" to playlist.coverUrl.take(1000).ifBlank { null },
-                    "trackCount" to playlist.trackCount.coerceIn(0, 5000),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null }
-
-                val existing = try {
-                    docRef.get().await()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    handleFirestoreError(e, OperationType.GET, "$playlistPath/$plKey")
-                }
-
-                val writeMap = if (!existing.exists()) {
-                    payload + ("createdAt" to FieldValue.serverTimestamp())
-                } else {
-                    val existingCreated = existing.getTimestamp("createdAt")
-                    if (existingCreated != null) payload + ("createdAt" to existingCreated)
-                    else payload + ("createdAt" to FieldValue.serverTimestamp())
-                }
-
-                try {
-                    docRef.set(writeMap, SetOptions.merge()).await()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    handleFirestoreError(e, OperationType.WRITE, "$playlistPath/$plKey")
-                }
-            }
-
-            // 3. Push audio settings
             val settingsPath = "users/$uid/settings/audio"
-            val settingsMap = linkedMapOf<String, Any>(
-                "userId" to uid,
-                "playbackSpeed" to localAudioSettings.playbackSpeed.toDouble().coerceIn(0.5, 2.0),
-                "autoPlayNext" to localAudioSettings.autoPlayNext,
-                "bassBoostStrength" to localAudioSettings.bassBoostStrength.coerceIn(0, 1000),
-                "equalizerPreset" to localAudioSettings.equalizerPreset.take(30).ifBlank { "Flat" },
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            try {
-                firestore.document(settingsPath).set(settingsMap, SetOptions.merge()).await()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                handleFirestoreError(e, OperationType.WRITE, settingsPath)
-            }
 
-            // 4. Pull merged remote state back
-            val remoteLiked = try {
-                firestore.collection(likedPath).get().await().documents.mapNotNull { it.toLikedTrack() }
+            // 1. Read existing remote collections ONCE
+            val remoteLikedDocs = try {
+                firestore.collection(likedPath).get().await().documents
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 handleFirestoreError(e, OperationType.LIST, likedPath)
             }
+            val remoteLikedById = remoteLikedDocs.associateBy { it.id }
 
-            val remotePlaylists = try {
-                firestore.collection(playlistPath).get().await().documents.mapNotNull { it.toPlaylist() }
+            val remotePlaylistDocs = try {
+                firestore.collection(playlistPath).get().await().documents
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 handleFirestoreError(e, OperationType.LIST, playlistPath)
             }
+            val remotePlaylistsById = remotePlaylistDocs.associateBy { it.id }
 
             val remoteSettingsDoc = try {
                 firestore.document(settingsPath).get().await()
@@ -184,11 +85,116 @@ class CloudSyncRepository(context: Context) {
                 handleFirestoreError(e, OperationType.GET, settingsPath)
             }
 
+            // 2. Stage only new/changed items into one WriteBatch
+            val batch = firestore.batch()
+            var pendingWrites = 0
+
+            val mergedLikedMap = LinkedHashMap<String, MusicTrack>()
+            remoteLikedDocs.mapNotNull { it.toLikedTrack() }.forEach { mergedLikedMap[it.id] = it }
+
+            localLikedTracks
+                .filterNot { it.sourceLabel == "File HP" }
+                .take(100)
+                .forEach { track ->
+                    val docId = sanitizeDocId(track.id)
+                    mergedLikedMap[docId] = track
+                    val existing = remoteLikedById[docId]
+                    val unchanged = existing != null &&
+                        existing.getString("title") == track.title.take(240) &&
+                        existing.getString("artist") == track.artist.take(200) &&
+                        existing.getString("sourceLabel") == track.sourceLabel.take(60).ifBlank { "Deezer" } &&
+                        existing.getString("artworkUrl").orEmpty() == track.artworkUrl.take(1000)
+                    if (!unchanged) {
+                        val payload = linkedMapOf<String, Any?>(
+                            "userId" to uid,
+                            "trackId" to docId,
+                            "title" to track.title.take(240),
+                            "artist" to track.artist.take(200),
+                            "album" to track.album.take(200).ifBlank { null },
+                            "artworkUrl" to track.artworkUrl.take(1000).ifBlank { null },
+                            "previewUrl" to track.previewUrl?.take(1500)?.ifBlank { null },
+                            "durationMs" to track.durationMs.coerceIn(0L, 86_400_000L),
+                            "genre" to track.genre.take(100).ifBlank { null },
+                            "releaseDate" to track.releaseDate.take(40).ifBlank { null },
+                            "ytMusicSearchUrl" to track.ytMusicSearchUrl.take(1000).ifBlank { null },
+                            "sourceLabel" to track.sourceLabel.take(60).ifBlank { "Deezer" },
+                            "isFullTrack" to track.isFullTrack,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                            "createdAt" to (existing?.getTimestamp("createdAt") ?: FieldValue.serverTimestamp())
+                        ).filterValues { it != null }
+                        batch.set(firestore.collection(likedPath).document(docId), payload, SetOptions.merge())
+                        pendingWrites += 1
+                    }
+                }
+
+            val mergedPlaylistsMap = LinkedHashMap<String, MusicPlaylist>()
+            remotePlaylistDocs.mapNotNull { doc -> doc.toPlaylist()?.let { doc.id to it } }
+                .forEach { (k, v) -> mergedPlaylistsMap[k] = v }
+
+            localPlaylists.take(50).forEach { playlist ->
+                val plKey = sanitizeDocId("pl_${playlist.name.lowercase().trim()}_${playlist.id}")
+                mergedPlaylistsMap[plKey] = playlist
+                val existing = remotePlaylistsById[plKey]
+                val unchanged = existing != null &&
+                    existing.getString("name") == playlist.name.take(120) &&
+                    existing.getString("description").orEmpty() == playlist.description.take(300) &&
+                    (existing.getLong("trackCount") ?: 0L).toInt() == playlist.trackCount.coerceIn(0, 5000)
+                if (!unchanged) {
+                    val payload = linkedMapOf<String, Any?>(
+                        "userId" to uid,
+                        "playlistKey" to plKey,
+                        "name" to playlist.name.take(120),
+                        "description" to playlist.description.take(300).ifBlank { null },
+                        "coverUrl" to playlist.coverUrl.take(1000).ifBlank { null },
+                        "trackCount" to playlist.trackCount.coerceIn(0, 5000),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                        "createdAt" to (existing?.getTimestamp("createdAt") ?: FieldValue.serverTimestamp())
+                    ).filterValues { it != null }
+                    batch.set(firestore.collection(playlistPath).document(plKey), payload, SetOptions.merge())
+                    pendingWrites += 1
+                }
+            }
+
+            val localSpeed = localAudioSettings.playbackSpeed.toDouble().coerceIn(0.5, 2.0)
+            val localPreset = localAudioSettings.equalizerPreset.take(30).ifBlank { "Flat" }
+            val settingsUnchanged = remoteSettingsDoc.exists() &&
+                kotlin.math.abs((remoteSettingsDoc.getDouble("playbackSpeed") ?: 1.0) - localSpeed) < 0.01 &&
+                (remoteSettingsDoc.getBoolean("autoPlayNext") ?: true) == localAudioSettings.autoPlayNext &&
+                (remoteSettingsDoc.getLong("bassBoostStrength") ?: 0L).toInt() == localAudioSettings.bassBoostStrength.coerceIn(0, 1000) &&
+                remoteSettingsDoc.getString("equalizerPreset") == localPreset
+
+            if (!settingsUnchanged) {
+                val settingsMap = linkedMapOf<String, Any>(
+                    "userId" to uid,
+                    "playbackSpeed" to localSpeed,
+                    "autoPlayNext" to localAudioSettings.autoPlayNext,
+                    "bassBoostStrength" to localAudioSettings.bassBoostStrength.coerceIn(0, 1000),
+                    "equalizerPreset" to localPreset,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                batch.set(firestore.document(settingsPath), settingsMap, SetOptions.merge())
+                pendingWrites += 1
+            }
+
+            if (pendingWrites > 0) {
+                try {
+                    batch.commit().await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    handleFirestoreError(e, OperationType.WRITE, "users/$uid")
+                }
+            }
+
             Result.success(
                 SyncSnapshot(
-                    remoteLikedTracks = remoteLiked,
-                    remotePlaylists = remotePlaylists,
-                    remoteAudioSettings = remoteSettingsDoc.toAudioSettings()
+                    remoteLikedTracks = mergedLikedMap.values.toList(),
+                    remotePlaylists = mergedPlaylistsMap.values.toList(),
+                    remoteAudioSettings = if (settingsUnchanged || !remoteSettingsDoc.exists()) {
+                        remoteSettingsDoc.toAudioSettings()
+                    } else {
+                        localAudioSettings
+                    }
                 )
             )
         } catch (e: CancellationException) {

@@ -381,7 +381,7 @@ fun KorakaApp(
                 SettingsActions(
                     onGoogleSignIn = { viewModel.signInWithGoogle(context) },
                     onSignOut = { viewModel.signOut(context) },
-                    onSyncNow = viewModel::syncWithCloud,
+                    onSyncNow = { viewModel.syncWithCloud(silent = false) },
                     onSpeedChange = viewModel::setPlaybackSpeed,
                     onPitchChange = viewModel::setPlaybackPitch,
                     onVolumeChange = viewModel::setPlayerVolume,

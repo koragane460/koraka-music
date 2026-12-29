@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.example.ui.auth.isGenuineUserCancel
 import com.example.ui.auth.signInWithGoogleInteractive
 import com.example.ui.components.KorakaSplashOverlay
 import com.example.ui.screens.onboarding.WelcomeOnboardingScreen
@@ -68,11 +69,11 @@ class KorakaAuthAndOnboardingTest {
             composeRule.waitForIdle()
         }
 
-        // Login step shows all 4 rich preview cards and native Google Sign-In button
-        composeRule.onNodeWithTag("login_card_cloud_sync").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("login_card_friends").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("login_card_poster").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("login_card_ai_music").performScrollTo().assertIsDisplayed()
+        // Login step shows all 4 open unboxed editorial feature items and native Google Sign-In button
+        composeRule.onNodeWithTag("login_item_cloud_sync").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("login_item_friends").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("login_item_poster").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("login_item_ai_music").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("onboarding_google_btn").performScrollTo().assertIsDisplayed()
     }
 
@@ -267,5 +268,19 @@ class KorakaAuthAndOnboardingTest {
         composeRule.onNodeWithTag("onboarding_back_btn").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertTrue(composeRule.onAllNodesWithTag("onboarding_google_btn").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun authCancellationClassifier_distinguishesReauthAndSystemErrorsFromUserDismiss() {
+        // Genuine user dismissals
+        assertTrue(isGenuineUserCancel(""))
+        assertTrue(isGenuineUserCancel("activity is cancelled by the user."))
+        assertTrue(isGenuineUserCancel("Sign-in canceled by user"))
+
+        // Play Services reauth/system errors falsely wrapped in cancellation
+        assertFalse(isGenuineUserCancel("[16] Account reauth failed."))
+        assertFalse(isGenuineUserCancel("DEVELOPER_ERROR 10: certificate hash mismatch"))
+        assertFalse(isGenuineUserCancel("Error 28444 getting credential"))
+        assertFalse(isGenuineUserCancel("Network timeout while exchanging token"))
     }
 }

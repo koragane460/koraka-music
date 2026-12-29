@@ -114,6 +114,40 @@ class SocialChatRepository(context: Context) {
     private var cachedUsersAtMs: Long = 0L
     private val userCacheTtlMs = 30_000L
 
+    private val identityPrefs by lazy {
+        appContext.getSharedPreferences("koraka_identity_cache", Context.MODE_PRIVATE)
+    }
+
+    fun getCachedUserProfile(uid: String): KorakaUserProfile? {
+        if (uid.isBlank()) return null
+        val krId = identityPrefs.getString("kr_id_$uid", null)?.takeIf { it.isNotBlank() } ?: return null
+        val krNum = identityPrefs.getInt("kr_num_$uid", 0)
+        val isOwner = identityPrefs.getBoolean("kr_owner_$uid", false)
+        val name = identityPrefs.getString("kr_name_$uid", "").orEmpty()
+        val photo = identityPrefs.getString("kr_photo_$uid", "").orEmpty()
+        val authEmail = safeAuthUser()?.email
+        return KorakaUserProfile(
+            userId = uid,
+            korakaId = krId,
+            korakaNumber = krNum,
+            displayName = name,
+            photoUrl = photo,
+            isOwner = isOwner && krNum == 1 && isEmailOwner(authEmail),
+            isOnline = true
+        )
+    }
+
+    private fun saveCachedUserProfile(profile: KorakaUserProfile) {
+        if (profile.userId.isBlank() || profile.korakaId.isBlank()) return
+        identityPrefs.edit()
+            .putString("kr_id_${profile.userId}", profile.korakaId)
+            .putInt("kr_num_${profile.userId}", profile.korakaNumber)
+            .putBoolean("kr_owner_${profile.userId}", profile.isOwner)
+            .putString("kr_name_${profile.userId}", profile.displayName)
+            .putString("kr_photo_${profile.userId}", profile.photoUrl)
+            .apply()
+    }
+
     private fun safeAuthUser() =
         if (com.google.firebase.FirebaseApp.getApps(appContext).isNotEmpty()) {
             runCatching { Firebase.auth.currentUser }.getOrNull()
@@ -164,86 +198,167 @@ class SocialChatRepository(context: Context) {
                     val verifiedOwner = existingProfile.korakaNumber == 1 &&
                         existingProfile.isOwner &&
                         emailIsOwner
-                    return Result.success(
-                        existingProfile.copy(
-                            displayName = displayName,
-                            photoUrl = photoUrl,
-                            isOwner = verifiedOwner,
-                            isOnline = true
-                        )
+                    val resolved = existingProfile.copy(
+                        displayName = displayName,
+                        photoUrl = photoUrl,
+                        isOwner = verifiedOwner,
+                        isOnline = true
                     )
-                } else {
-                    val counterRef = firestore.collection("meta").document("korakaCounter")
-                    val allocated = firestore.runTransaction { tx ->
-                        val counterSnap = tx.get(counterRef)
-                        val assignedNumber = if (!counterSnap.exists()) {
-                            tx.set(
-                                counterRef,
-                                mapOf(
-                                    "nextNumber" to 2L,
-                                    "ownerUid" to if (emailIsOwner) uid else ""
-                                )
-                            )
-                            1
-                        } else {
-                            val nextNum = ((counterSnap.get("nextNumber") as? Number)?.toInt() ?: 2).coerceAtLeast(1)
-                            tx.update(counterRef, "nextNumber", (nextNum + 1).toLong())
-                            nextNum
-                        }
-                        val korakaId = "KR-$assignedNumber"
-                        val isVerifiedOwner = assignedNumber == 1 && emailIsOwner
-                        val claimRef = firestore.collection("korakaIds").document(korakaId)
-                        tx.set(
-                            claimRef,
-                            mapOf(
-                                "uid" to uid,
-                                "korakaId" to korakaId,
-                                "korakaNumber" to assignedNumber.toLong(),
-                                "createdAt" to FieldValue.serverTimestamp()
-                            )
+                    saveCachedUserProfile(resolved)
+                    return Result.success(resolved)
+                }
+
+                // Recover an existing KR-<n> claim owned by this UID (e.g. after reinstall or interrupted write)
+                val recoveredClaim = runCatching {
+                    firestore.collection("korakaIds")
+                        .whereEqualTo("uid", uid)
+                        .limit(1)
+                        .get()
+                        .await()
+                        .documents
+                        .firstOrNull()
+                }.getOrNull()
+
+                if (recoveredClaim != null && recoveredClaim.exists()) {
+                    val recId = recoveredClaim.getString("korakaId") ?: recoveredClaim.id
+                    val recNum = (recoveredClaim.get("korakaNumber") as? Number)?.toInt()
+                        ?: recId.removePrefix("KR-").toIntOrNull()
+                        ?: 0
+                    if (recId.startsWith("KR-") && recNum >= 1) {
+                        val isVerifiedOwner = recNum == 1 && emailIsOwner
+                        val payload = mapOf(
+                            "userId" to uid,
+                            "korakaId" to recId,
+                            "korakaNumber" to recNum.toLong(),
+                            "displayName" to displayName,
+                            "displayNameLower" to displayName.lowercase(),
+                            "photoUrl" to photoUrl,
+                            "isOwner" to isVerifiedOwner,
+                            "isOnline" to true,
+                            "lastActiveAt" to FieldValue.serverTimestamp(),
+                            "createdAt" to (existing.getTimestamp("createdAt") ?: FieldValue.serverTimestamp()),
+                            "updatedAt" to FieldValue.serverTimestamp()
                         )
-                        tx.set(
-                            userRef,
-                            mapOf(
-                                "userId" to uid,
-                                "korakaId" to korakaId,
-                                "korakaNumber" to assignedNumber.toLong(),
-                                "displayName" to displayName,
-                                "displayNameLower" to displayName.lowercase(),
-                                "photoUrl" to photoUrl,
-                                "isOwner" to isVerifiedOwner,
-                                "isOnline" to true,
-                                "lastActiveAt" to FieldValue.serverTimestamp(),
-                                "createdAt" to FieldValue.serverTimestamp(),
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            ),
-                            SetOptions.merge()
-                        )
-                        KorakaUserProfile(
+                        userRef.set(payload, SetOptions.merge()).await()
+                        val recoveredProfile = KorakaUserProfile(
                             userId = uid,
-                            korakaId = korakaId,
-                            korakaNumber = assignedNumber,
+                            korakaId = recId,
+                            korakaNumber = recNum,
                             displayName = displayName,
                             photoUrl = photoUrl,
                             isOwner = isVerifiedOwner,
                             isOnline = true,
                             lastActiveAtMs = System.currentTimeMillis()
                         )
-                    }.await()
-                    cachedUsersAtMs = 0L
-                    return Result.success(allocated)
+                        saveCachedUserProfile(recoveredProfile)
+                        cachedUsersAtMs = 0L
+                        return Result.success(recoveredProfile)
+                    }
                 }
+
+                val counterRef = firestore.collection("meta").document("korakaCounter")
+                val allocated = firestore.runTransaction { tx ->
+                    val existingInTx = tx.get(userRef)
+                    val existingInTxProfile = existingInTx.toKorakaUserProfile()
+                    if (existingInTx.exists() && existingInTxProfile != null && existingInTxProfile.korakaId.isNotBlank()) {
+                        return@runTransaction existingInTxProfile
+                    }
+
+                    val counterSnap = tx.get(counterRef)
+                    var candidate = if (!counterSnap.exists()) {
+                        1
+                    } else {
+                        ((counterSnap.get("nextNumber") as? Number)?.toInt() ?: 2).coerceAtLeast(1)
+                    }
+
+                    // Skip over any already-claimed KR-<n> doc to avoid immutable overwrite errors
+                    var claimRef = firestore.collection("korakaIds").document("KR-$candidate")
+                    var attempts = 0
+                    while (attempts < 6) {
+                        val claimSnap = tx.get(claimRef)
+                        if (!claimSnap.exists()) break
+                        val ownerOfClaim = claimSnap.getString("uid")
+                        if (ownerOfClaim == uid) break
+                        candidate += 1
+                        claimRef = firestore.collection("korakaIds").document("KR-$candidate")
+                        attempts += 1
+                    }
+
+                    val korakaId = "KR-$candidate"
+                    val isVerifiedOwner = candidate == 1 && emailIsOwner
+
+                    if (!counterSnap.exists()) {
+                        tx.set(
+                            counterRef,
+                            mapOf(
+                                "nextNumber" to (candidate + 1).toLong(),
+                                "ownerUid" to if (emailIsOwner) uid else ""
+                            )
+                        )
+                    } else {
+                        tx.update(counterRef, "nextNumber", (candidate + 1).toLong())
+                    }
+
+                    val claimSnapFinal = tx.get(claimRef)
+                    if (!claimSnapFinal.exists()) {
+                        tx.set(
+                            claimRef,
+                            mapOf(
+                                "uid" to uid,
+                                "korakaId" to korakaId,
+                                "korakaNumber" to candidate.toLong(),
+                                "createdAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+
+                    tx.set(
+                        userRef,
+                        mapOf(
+                            "userId" to uid,
+                            "korakaId" to korakaId,
+                            "korakaNumber" to candidate.toLong(),
+                            "displayName" to displayName,
+                            "displayNameLower" to displayName.lowercase(),
+                            "photoUrl" to photoUrl,
+                            "isOwner" to isVerifiedOwner,
+                            "isOnline" to true,
+                            "lastActiveAt" to FieldValue.serverTimestamp(),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        ),
+                        SetOptions.merge()
+                    )
+                    KorakaUserProfile(
+                        userId = uid,
+                        korakaId = korakaId,
+                        korakaNumber = candidate,
+                        displayName = displayName,
+                        photoUrl = photoUrl,
+                        isOwner = isVerifiedOwner,
+                        isOnline = true,
+                        lastActiveAtMs = System.currentTimeMillis()
+                    )
+                }.await()
+                saveCachedUserProfile(allocated)
+                cachedUsersAtMs = 0L
+                return Result.success(allocated)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 lastError = e
-                Log.w(TAG, "ensureCurrentUserProfile attempt ${attempt + 1} failed: ${e.message}")
+                val fsCode = generateSequence<Throwable>(e) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()?.code?.name
+                Log.w(TAG, "ensureCurrentUserProfile attempt ${attempt + 1} failed (${fsCode ?: "ERR"}): ${e.message}")
                 if (attempt == 0) {
                     kotlinx.coroutines.delay(500)
                 }
             }
         }
         Log.e(TAG, "Failed to ensure Koraka profile after retries", lastError)
+        // Return cached profile if offline/transiently unreachable so the UI keeps the user's ID
+        getCachedUserProfile(uid)?.let { return Result.success(it) }
         return Result.failure(lastError ?: IllegalStateException("Failed to load Koraka ID"))
     }
 
@@ -878,11 +993,16 @@ class SocialChatRepository(context: Context) {
     private fun DocumentSnapshot.toKorakaUserProfile(): KorakaUserProfile? {
         if (!exists()) return null
         val uid = getString("userId") ?: id
-        val krId = getString("korakaId") ?: return null
-        val krNum = (get("korakaNumber") as? Number)?.toInt() ?: 0
+        val krId = getString("korakaId")?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val rawNum = get("korakaNumber")
+        val krNum = when (rawNum) {
+            is Number -> rawNum.toInt()
+            is String -> rawNum.toIntOrNull()
+            else -> null
+        } ?: krId.removePrefix("KR-").toIntOrNull() ?: 0
         val name = getString("displayName") ?: "Koraka User"
         val ts = getTimestamp("lastActiveAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-        return KorakaUserProfile(
+        val parsed = KorakaUserProfile(
             userId = uid,
             korakaId = krId,
             korakaNumber = krNum,
@@ -892,6 +1012,10 @@ class SocialChatRepository(context: Context) {
             isOnline = getBoolean("isOnline") ?: false,
             lastActiveAtMs = ts?.toDate()?.time ?: 0L
         )
+        if (uid == safeAuthUser()?.uid && parsed.korakaId.isNotBlank()) {
+            saveCachedUserProfile(parsed)
+        }
+        return parsed
     }
 
     private fun DocumentSnapshot.toChatRoomState(): ChatRoomState? {
