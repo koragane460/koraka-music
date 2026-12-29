@@ -72,6 +72,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -189,6 +190,7 @@ class MusicViewModel(
 
     // Audio Settings (DataStore)
     val audioSettings: StateFlow<AudioSettings> = audioSettingsRepository.settingsFlow
+        .catch { emit(AudioSettings()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AudioSettings())
 
     private fun isFirebaseReady(): Boolean =
@@ -203,15 +205,19 @@ class MusicViewModel(
 
     // Library (Room)
     val likedTracks: StateFlow<List<MusicTrack>> = repository.likedTracksFlow
+        .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val historyTracks: StateFlow<List<MusicTrack>> = repository.historyFlow
+        .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val playlists: StateFlow<List<MusicPlaylist>> = repository.playlistsFlow
+        .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val followedArtists: StateFlow<List<MusicArtist>> = audioSettingsRepository.followedArtistsFlow
+        .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _isTranslatingLyrics = MutableStateFlow(false)
@@ -349,16 +355,24 @@ class MusicViewModel(
     private var autoRetryJob: Job? = null
     private var lastBridgeTickKey: String = ""
 
+    @Volatile
+    private var isYouTubeActive: Boolean = false
+    private var loadedExoTrackId: String? = null
+
+    private val storiesPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("koraka_stories_v1", Context.MODE_PRIVATE)
+    }
+
     init {
-        KorakaNotificationHelper.ensureChannels(application)
+        runCatching { KorakaNotificationHelper.ensureChannels(application) }
         setupDynamicIslandBridge()
         setupPlayerListener()
         observeAudioSettings()
         startProgressTicker()
         loadHomeFeed()
-        loadPersistedStories()
+        runCatching { loadPersistedStories() }
         viewModelScope.launch {
-            audioSettingsRepository.recordDailyListeningStreak()
+            runCatching { audioSettingsRepository.recordDailyListeningStreak() }
         }
         safeCurrentUser()?.uid?.let { uid ->
             startSocialObservers(uid)
@@ -454,9 +468,11 @@ class MusicViewModel(
                     KorakaPlaybackBridge.syncOverlayService(getApplication(), showWhenBackgrounded = false)
                 }
                 if (settings.lastSyncTimeMs > 0L) {
-                    val fmt = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
-                    _accountState.update {
-                        it.copy(lastSyncLabel = fmt.format(Date(settings.lastSyncTimeMs)))
+                    runCatching {
+                        val fmt = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
+                        _accountState.update {
+                            it.copy(lastSyncLabel = fmt.format(Date(settings.lastSyncTimeMs)))
+                        }
                     }
                 }
             }
@@ -464,7 +480,7 @@ class MusicViewModel(
     }
 
     private fun ensureAudioEffectsAttached() {
-        val sessionId = exoPlayer.audioSessionId
+        val sessionId = runCatching { exoPlayer.audioSessionId }.getOrDefault(0)
         if (sessionId == 0 || sessionId == attachedAudioSessionId) return
         releaseAudioEffects()
         attachedAudioSessionId = sessionId
@@ -636,10 +652,11 @@ class MusicViewModel(
                 }
 
                 val current = _playerState.value
-                val audioPos = if (exoPlayer.isPlaying || current.isBuffering) {
-                    exoPlayer.currentPosition.coerceAtLeast(0L)
+                val playerPlaying = runCatching { exoPlayer.isPlaying }.getOrDefault(false)
+                val audioPos = if (playerPlaying || current.isBuffering) {
+                    runCatching { exoPlayer.currentPosition.coerceAtLeast(0L) }.getOrDefault(current.positionMs)
                 } else current.positionMs
-                val audioDur = exoPlayer.duration.coerceAtLeast(current.durationMs)
+                val audioDur = runCatching { exoPlayer.duration.coerceAtLeast(current.durationMs) }.getOrDefault(current.durationMs)
                 val fullDur = current.fullDurationMs.coerceAtLeast(audioDur)
 
                 val nextLyricPos = when (current.lyricSyncMode) {
@@ -660,7 +677,7 @@ class MusicViewModel(
                     nextLyricPos >= fullDur
                 ) false else current.isLyricClockRunning
 
-                if (exoPlayer.isPlaying ||
+                if (playerPlaying ||
                     current.isBuffering ||
                     current.isLyricClockRunning ||
                     current.lyricSyncMode == LyricSyncMode.FOLLOW_AUDIO && nextLyricPos != current.lyricPositionMs
@@ -684,15 +701,13 @@ class MusicViewModel(
         }
     }
 
-    @Volatile
-    private var isYouTubeActive: Boolean = false
-    private var loadedExoTrackId: String? = null
-
     fun setYouTubePlaybackActive(active: Boolean) {
         isYouTubeActive = active
         if (active) {
-            exoPlayer.playWhenReady = false
-            exoPlayer.pause()
+            runCatching {
+                exoPlayer.playWhenReady = false
+                exoPlayer.pause()
+            }
             _playerState.update { it.copy(isBuffering = false, errorMessage = null) }
         }
     }
@@ -700,17 +715,22 @@ class MusicViewModel(
     fun fallbackToAudioPreview(autoPlay: Boolean = true) {
         val current = _playerState.value.currentTrack ?: return
         isYouTubeActive = false
-        if (loadedExoTrackId == current.id && exoPlayer.mediaItemCount > 0) {
+        val hasLoadedItem = loadedExoTrackId == current.id && runCatching { exoPlayer.mediaItemCount > 0 }.getOrDefault(false)
+        if (hasLoadedItem) {
             if (autoPlay) {
-                exoPlayer.playWhenReady = true
-                exoPlayer.play()
+                runCatching {
+                    exoPlayer.playWhenReady = true
+                    exoPlayer.play()
+                }
             }
             _playerState.update { it.copy(errorMessage = null) }
             return
         }
         viewModelScope.launch {
             _playerState.update { it.copy(isBuffering = true, errorMessage = null, positionMs = 0L) }
-            val resolved = if (!current.previewUrl.isNullOrBlank()) current else repository.resolvePlayableTrack(current)
+            val resolved = runCatching {
+                if (!current.previewUrl.isNullOrBlank()) current else repository.resolvePlayableTrack(current)
+            }.getOrDefault(current)
             val streamUrl = resolved.previewUrl
             if (streamUrl.isNullOrBlank()) {
                 _playerState.update {
@@ -723,20 +743,23 @@ class MusicViewModel(
                 return@launch
             }
             loadedExoTrackId = resolved.id
-            exoPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
-            exoPlayer.setPlaybackParameters(
-                PlaybackParameters(
-                    audioSettings.value.playbackSpeed,
-                    audioSettings.value.playbackPitch
+            val exoOk = runCatching {
+                exoPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
+                exoPlayer.setPlaybackParameters(
+                    PlaybackParameters(
+                        audioSettings.value.playbackSpeed,
+                        audioSettings.value.playbackPitch
+                    )
                 )
-            )
-            exoPlayer.prepare()
-            exoPlayer.playWhenReady = autoPlay
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = autoPlay
+            }.isSuccess
             _playerState.update {
                 it.copy(
                     currentTrack = resolved,
-                    hasPlaybackError = false,
-                    errorMessage = null
+                    isBuffering = if (exoOk) it.isBuffering else false,
+                    hasPlaybackError = !exoOk,
+                    errorMessage = if (exoOk) null else "Gagal memuat stream audio."
                 )
             }
             syncBridgeFromState()
@@ -866,74 +889,82 @@ class MusicViewModel(
         }
 
         profileJob = viewModelScope.launch {
-            socialChatRepository.observeCurrentUserProfile(uid).collect { profile ->
-                if (profile != null) {
-                    _accountState.update {
-                        it.copy(
-                            korakaId = profile.korakaId,
-                            korakaNumber = profile.korakaNumber,
-                            isOwner = profile.isOwner,
-                            isKorakaIdLoading = false,
-                            korakaIdError = null
-                        )
+            socialChatRepository.observeCurrentUserProfile(uid)
+                .catch { }
+                .collect { profile ->
+                    if (profile != null) {
+                        _accountState.update {
+                            it.copy(
+                                korakaId = profile.korakaId,
+                                korakaNumber = profile.korakaNumber,
+                                isOwner = profile.isOwner,
+                                isKorakaIdLoading = false,
+                                korakaIdError = null
+                            )
+                        }
                     }
                 }
-            }
         }
 
         friendsJob = viewModelScope.launch {
-            socialChatRepository.observeFriendsAndChats(uid).collect { list ->
-                _friendsList.value = list
-                if (!hasSeededFriendsForNotif) {
-                    hasSeededFriendsForNotif = true
-                    list.forEach { friend ->
-                        knownFriendMessageTimestamps[friend.friendUid] = friend.lastMessageAtMs
-                    }
-                } else {
-                    val strings = korakaStringsFor(audioSettings.value.appLanguageCode)
-                    list.forEach { friend ->
-                        val prevTs = knownFriendMessageTimestamps[friend.friendUid] ?: 0L
-                        if (friend.lastMessageAtMs > prevTs &&
-                            friend.lastSenderUid == friend.friendUid &&
-                            _activeChatFriend.value?.friendUid != friend.friendUid
-                        ) {
-                            KorakaNotificationHelper.notifyFriendMessage(
-                                context = getApplication(),
-                                friendUid = friend.friendUid,
-                                friendName = friend.friendName,
-                                korakaId = friend.friendKorakaId,
-                                messageText = friend.lastMessage,
-                                fallbackText = strings.notifNewMessageFallback
-                            )
+            socialChatRepository.observeFriendsAndChats(uid)
+                .catch { }
+                .collect { list ->
+                    _friendsList.value = list
+                    if (!hasSeededFriendsForNotif) {
+                        hasSeededFriendsForNotif = true
+                        list.forEach { friend ->
+                            knownFriendMessageTimestamps[friend.friendUid] = friend.lastMessageAtMs
                         }
-                        knownFriendMessageTimestamps[friend.friendUid] = maxOf(prevTs, friend.lastMessageAtMs)
+                    } else {
+                        val strings = korakaStringsFor(audioSettings.value.appLanguageCode)
+                        list.forEach { friend ->
+                            val prevTs = knownFriendMessageTimestamps[friend.friendUid] ?: 0L
+                            if (friend.lastMessageAtMs > prevTs &&
+                                friend.lastSenderUid == friend.friendUid &&
+                                _activeChatFriend.value?.friendUid != friend.friendUid
+                            ) {
+                                KorakaNotificationHelper.notifyFriendMessage(
+                                    context = getApplication(),
+                                    friendUid = friend.friendUid,
+                                    friendName = friend.friendName,
+                                    korakaId = friend.friendKorakaId,
+                                    messageText = friend.lastMessage,
+                                    fallbackText = strings.notifNewMessageFallback
+                                )
+                            }
+                            knownFriendMessageTimestamps[friend.friendUid] = maxOf(prevTs, friend.lastMessageAtMs)
+                        }
+                    }
+                    val activeUid = _activeChatFriend.value?.friendUid
+                    if (activeUid != null) {
+                        val refreshed = list.firstOrNull { it.friendUid == activeUid }
+                        if (refreshed != null) {
+                            _activeChatFriend.value = refreshed
+                        }
                     }
                 }
-                val activeUid = _activeChatFriend.value?.friendUid
-                if (activeUid != null) {
-                    val refreshed = list.firstOrNull { it.friendUid == activeUid }
-                    if (refreshed != null) {
-                        _activeChatFriend.value = refreshed
-                    }
-                }
-            }
         }
 
         friendRequestsJob = viewModelScope.launch {
-            socialChatRepository.observeIncomingFriendRequests(uid).collect { list ->
-                _incomingFriendRequests.value = list
-            }
+            socialChatRepository.observeIncomingFriendRequests(uid)
+                .catch { }
+                .collect { list ->
+                    _incomingFriendRequests.value = list
+                }
         }
 
         appConfigJob = viewModelScope.launch {
-            socialChatRepository.observeAppUpdateConfig().collect { cfg ->
-                if (cfg != null) {
-                    if (cfg.githubRepoSlug.isNotBlank()) {
-                        audioSettingsRepository.setGithubRepoSlug(cfg.githubRepoSlug)
+            socialChatRepository.observeAppUpdateConfig()
+                .catch { }
+                .collect { cfg ->
+                    if (cfg != null) {
+                        if (cfg.githubRepoSlug.isNotBlank()) {
+                            audioSettingsRepository.setGithubRepoSlug(cfg.githubRepoSlug)
+                        }
+                        audioSettingsRepository.setAutoCheckUpdates(cfg.autoCheckUpdates)
                     }
-                    audioSettingsRepository.setAutoCheckUpdates(cfg.autoCheckUpdates)
                 }
-            }
         }
     }
 
@@ -1191,12 +1222,8 @@ class MusicViewModel(
         }
     }
 
-    private val storiesPrefs by lazy {
-        getApplication<Application>().getSharedPreferences("koraka_stories_v1", Context.MODE_PRIVATE)
-    }
-
     private fun loadPersistedStories() {
-        val raw = storiesPrefs.getString("items_json", null) ?: return
+        val raw = runCatching { storiesPrefs.getString("items_json", null) }.getOrNull() ?: return
         val now = System.currentTimeMillis()
         val parsed = runCatching {
             val arr = JSONArray(raw)
@@ -1231,28 +1258,30 @@ class MusicViewModel(
     }
 
     private fun persistStories(list: List<KorakaStoryItem>) {
-        val arr = JSONArray()
-        list.forEach { s ->
-            arr.put(
-                JSONObject().apply {
-                    put("id", s.id)
-                    put("authorUid", s.authorUid)
-                    put("authorName", s.authorName)
-                    put("authorPhotoUrl", s.authorPhotoUrl)
-                    put("text", s.text)
-                    put("bgHexStart", s.bgHexStart)
-                    put("bgHexEnd", s.bgHexEnd)
-                    put("mediaUri", s.mediaUri.orEmpty())
-                    put("isVideo", s.isVideo)
-                    put("songTitle", s.songTitle.orEmpty())
-                    put("songArtist", s.songArtist.orEmpty())
-                    put("songArtworkUrl", s.songArtworkUrl.orEmpty())
-                    put("createdAtMs", s.createdAtMs)
-                    put("expiresAtMs", s.expiresAtMs)
-                }
-            )
+        runCatching {
+            val arr = JSONArray()
+            list.forEach { s ->
+                arr.put(
+                    JSONObject().apply {
+                        put("id", s.id)
+                        put("authorUid", s.authorUid)
+                        put("authorName", s.authorName)
+                        put("authorPhotoUrl", s.authorPhotoUrl)
+                        put("text", s.text)
+                        put("bgHexStart", s.bgHexStart)
+                        put("bgHexEnd", s.bgHexEnd)
+                        put("mediaUri", s.mediaUri.orEmpty())
+                        put("isVideo", s.isVideo)
+                        put("songTitle", s.songTitle.orEmpty())
+                        put("songArtist", s.songArtist.orEmpty())
+                        put("songArtworkUrl", s.songArtworkUrl.orEmpty())
+                        put("createdAtMs", s.createdAtMs)
+                        put("expiresAtMs", s.expiresAtMs)
+                    }
+                )
+            }
+            storiesPrefs.edit().putString("items_json", arr.toString()).apply()
         }
-        storiesPrefs.edit().putString("items_json", arr.toString()).apply()
     }
 
     fun publishStory(
@@ -1324,38 +1353,44 @@ class MusicViewModel(
         peerProfileJob?.cancel()
 
         chatRoomJob = viewModelScope.launch {
-            socialChatRepository.observeChatRoom(friend.chatId).collect { room ->
-                _activeChatRoom.value = room
-            }
+            socialChatRepository.observeChatRoom(friend.chatId)
+                .catch { }
+                .collect { room ->
+                    _activeChatRoom.value = room
+                }
         }
         chatMessagesJob = viewModelScope.launch {
-            socialChatRepository.observeMessages(friend.chatId, uid).collect { msgs ->
-                _activeChatMessages.value = msgs
-                val streak = com.example.ui.components.calculateConsecutiveChatDaysStreak(msgs.map { it.createdAtMs })
-                if (streak > 0) {
-                    _liveFriendStreaks.update { it + (friend.friendUid to streak) }
-                    audioSettingsRepository.updateFriendStreakIfHigher(
-                        friendUid = friend.friendUid,
-                        streakDays = streak,
-                        lastMessageMs = msgs.maxOfOrNull { it.createdAtMs } ?: System.currentTimeMillis()
-                    )
-                }
-            }
-        }
-        peerProfileJob = viewModelScope.launch {
-            socialChatRepository.observeUserProfile(friend.friendUid).collect { peer ->
-                if (peer != null) {
-                    _activeChatFriend.update { curr ->
-                        curr?.takeIf { it.friendUid == peer.userId }?.copy(
-                            friendKorakaId = peer.korakaId,
-                            friendName = peer.displayName,
-                            friendPhotoUrl = peer.photoUrl,
-                            isOnline = peer.isOnline,
-                            lastActiveAtMs = peer.lastActiveAtMs
+            socialChatRepository.observeMessages(friend.chatId, uid)
+                .catch { }
+                .collect { msgs ->
+                    _activeChatMessages.value = msgs
+                    val streak = com.example.ui.components.calculateConsecutiveChatDaysStreak(msgs.map { it.createdAtMs })
+                    if (streak > 0) {
+                        _liveFriendStreaks.update { it + (friend.friendUid to streak) }
+                        audioSettingsRepository.updateFriendStreakIfHigher(
+                            friendUid = friend.friendUid,
+                            streakDays = streak,
+                            lastMessageMs = msgs.maxOfOrNull { it.createdAtMs } ?: System.currentTimeMillis()
                         )
                     }
                 }
-            }
+        }
+        peerProfileJob = viewModelScope.launch {
+            socialChatRepository.observeUserProfile(friend.friendUid)
+                .catch { }
+                .collect { peer ->
+                    if (peer != null) {
+                        _activeChatFriend.update { curr ->
+                            curr?.takeIf { it.friendUid == peer.userId }?.copy(
+                                friendKorakaId = peer.korakaId,
+                                friendName = peer.displayName,
+                                friendPhotoUrl = peer.photoUrl,
+                                isOnline = peer.isOnline,
+                                lastActiveAtMs = peer.lastActiveAtMs
+                            )
+                        }
+                    }
+                }
         }
     }
 
@@ -2095,89 +2130,103 @@ class MusicViewModel(
             KorakaYouTubeBridge.stop()
         }
         viewModelScope.launch {
-            val resolved = repository.resolvePlayableTrack(track)
-            val streamUrl = resolved.previewUrl
-            val fullDur = resolved.durationMs.takeIf { it > 35_000L } ?: estimatedFull
+            runCatching {
+                val resolved = repository.resolvePlayableTrack(track)
+                val streamUrl = resolved.previewUrl
+                val fullDur = resolved.durationMs.takeIf { it > 35_000L } ?: estimatedFull
 
-            if (wantYtFull) {
-                val ytCandidates = repository.resolveYouTubeVideoCandidates(resolved)
-                val ytId = ytCandidates.firstOrNull()
-                if (!ytId.isNullOrBlank()) {
-                    val fullYtTrack = resolved.copy(
-                        youtubeVideoId = ytId,
-                        youtubeFallbackIds = ytCandidates.drop(1),
-                        isFullTrack = true
-                    )
-                    val updatedQueue = safeQueue.toMutableList().apply {
-                        if (idx in indices) this[idx] = fullYtTrack
+                if (wantYtFull) {
+                    val ytCandidates = repository.resolveYouTubeVideoCandidates(resolved)
+                    val ytId = ytCandidates.firstOrNull()
+                    if (!ytId.isNullOrBlank()) {
+                        val fullYtTrack = resolved.copy(
+                            youtubeVideoId = ytId,
+                            youtubeFallbackIds = ytCandidates.drop(1),
+                            isFullTrack = true
+                        )
+                        val updatedQueue = safeQueue.toMutableList().apply {
+                            if (idx in indices) this[idx] = fullYtTrack
+                        }
+                        isYouTubeActive = true
+                        loadedExoTrackId = null
+                        runCatching {
+                            exoPlayer.playWhenReady = false
+                            exoPlayer.pause()
+                        }
+                        // Keep isPlaying=false & isBuffering=true until YouTube iframe actually begins playing!
+                        _playerState.update {
+                            it.copy(
+                                currentTrack = fullYtTrack,
+                                queue = updatedQueue,
+                                fullDurationMs = fullDur,
+                                durationMs = 0L,
+                                positionMs = 0L,
+                                lyricPositionMs = 0L,
+                                isBuffering = true,
+                                isPlaying = false,
+                                hasPlaybackError = false,
+                                errorMessage = null
+                            )
+                        }
+                        KorakaYouTubeBridge.loadTrack(ytId, ytCandidates.drop(1), autoPlay = true)
+                        syncBridgeFromState()
+                        repository.recordPlay(fullYtTrack)
+                        fetchLyricsForTrack(fullYtTrack)
+                        return@launch
                     }
-                    isYouTubeActive = true
-                    loadedExoTrackId = null
-                    exoPlayer.playWhenReady = false
-                    exoPlayer.pause()
-                    // Keep isPlaying=false & isBuffering=true until YouTube iframe actually begins playing!
+                }
+
+                isYouTubeActive = false
+                KorakaYouTubeBridge.stop()
+                if (streamUrl.isNullOrBlank()) {
                     _playerState.update {
                         it.copy(
-                            currentTrack = fullYtTrack,
-                            queue = updatedQueue,
+                            currentTrack = resolved,
                             fullDurationMs = fullDur,
-                            durationMs = 0L,
-                            positionMs = 0L,
-                            lyricPositionMs = 0L,
-                            isBuffering = true,
+                            isBuffering = false,
                             isPlaying = false,
-                            hasPlaybackError = false,
-                            errorMessage = null
+                            hasPlaybackError = resolved.youtubeVideoId.isNullOrBlank(),
+                            errorMessage = if (!resolved.youtubeVideoId.isNullOrBlank()) null else "Audio belum tersedia. Ketuk ulangi untuk mencoba lagi."
                         )
                     }
-                    KorakaYouTubeBridge.loadTrack(ytId, ytCandidates.drop(1), autoPlay = true)
                     syncBridgeFromState()
-                    repository.recordPlay(fullYtTrack)
-                    fetchLyricsForTrack(fullYtTrack)
+                    fetchLyricsForTrack(resolved)
                     return@launch
                 }
-            }
-
-            isYouTubeActive = false
-            KorakaYouTubeBridge.stop()
-            if (streamUrl.isNullOrBlank()) {
+                val updatedQueue = safeQueue.toMutableList().apply {
+                    if (idx in indices) this[idx] = resolved
+                }
                 _playerState.update {
                     it.copy(
                         currentTrack = resolved,
+                        queue = updatedQueue,
                         fullDurationMs = fullDur,
+                        errorMessage = null
+                    )
+                }
+                repository.recordPlay(resolved)
+                loadedExoTrackId = resolved.id
+                exoPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
+                exoPlayer.setPlaybackParameters(
+                    PlaybackParameters(
+                        audioSettings.value.playbackSpeed,
+                        audioSettings.value.playbackPitch
+                    )
+                )
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+                fetchLyricsForTrack(resolved)
+            }.onFailure {
+                _playerState.update {
+                    it.copy(
                         isBuffering = false,
                         isPlaying = false,
-                        hasPlaybackError = resolved.youtubeVideoId.isNullOrBlank(),
-                        errorMessage = if (!resolved.youtubeVideoId.isNullOrBlank()) null else "Audio belum tersedia. Ketuk ulangi untuk mencoba lagi."
+                        hasPlaybackError = true,
+                        errorMessage = "Audio gagal dimuat. Ketuk ulangi untuk mencoba lagi."
                     )
                 }
                 syncBridgeFromState()
-                fetchLyricsForTrack(resolved)
-                return@launch
             }
-            val updatedQueue = safeQueue.toMutableList().apply {
-                if (idx in indices) this[idx] = resolved
-            }
-            _playerState.update {
-                it.copy(
-                    currentTrack = resolved,
-                    queue = updatedQueue,
-                    fullDurationMs = fullDur,
-                    errorMessage = null
-                )
-            }
-            repository.recordPlay(resolved)
-            loadedExoTrackId = resolved.id
-            exoPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
-            exoPlayer.setPlaybackParameters(
-                PlaybackParameters(
-                    audioSettings.value.playbackSpeed,
-                    audioSettings.value.playbackPitch
-                )
-            )
-            exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
-            fetchLyricsForTrack(resolved)
         }
     }
 
@@ -2347,14 +2396,17 @@ class MusicViewModel(
             return
         }
         val current = state.currentTrack
-        if (current != null && (loadedExoTrackId != current.id || exoPlayer.mediaItemCount == 0)) {
+        val count = runCatching { exoPlayer.mediaItemCount }.getOrDefault(0)
+        if (current != null && (loadedExoTrackId != current.id || count == 0)) {
             fallbackToAudioPreview(autoPlay = true)
             return
         }
-        if (exoPlayer.isPlaying) {
-            exoPlayer.pause()
-        } else {
-            exoPlayer.play()
+        runCatching {
+            if (exoPlayer.isPlaying) {
+                exoPlayer.pause()
+            } else {
+                exoPlayer.play()
+            }
         }
     }
 
@@ -2377,8 +2429,10 @@ class MusicViewModel(
                     val vid = cands.firstOrNull()
                     if (!vid.isNullOrBlank()) {
                         isYouTubeActive = true
-                        exoPlayer.playWhenReady = false
-                        exoPlayer.pause()
+                        runCatching {
+                            exoPlayer.playWhenReady = false
+                            exoPlayer.pause()
+                        }
                         val updated = current.copy(youtubeVideoId = vid, youtubeFallbackIds = cands.drop(1), isFullTrack = true)
                         _playerState.update { it.copy(currentTrack = updated, positionMs = 0L, lyricPositionMs = 0L, isPlaying = false, isBuffering = true) }
                         KorakaYouTubeBridge.loadTrack(vid, cands.drop(1), autoPlay = true)
@@ -2474,7 +2528,7 @@ class MusicViewModel(
         if (isYouTubeActive) {
             KorakaYouTubeBridge.seekTo(safe)
         } else {
-            exoPlayer.seekTo(safe)
+            runCatching { exoPlayer.seekTo(safe) }
         }
         _playerState.update { it.copy(positionMs = safe) }
     }
@@ -2504,14 +2558,16 @@ class MusicViewModel(
     private fun onTrackEnded() {
         val state = _playerState.value
         if (audioSettings.value.stopAfterCurrentTrack) {
-            exoPlayer.pause()
+            runCatching { exoPlayer.pause() }
             return
         }
         val autoNext = audioSettings.value.autoPlayNext
         when (state.repeatMode) {
             RepeatMode.ONE -> {
-                exoPlayer.seekTo(0L)
-                exoPlayer.play()
+                runCatching {
+                    exoPlayer.seekTo(0L)
+                    exoPlayer.play()
+                }
             }
             RepeatMode.ALL -> {
                 if (autoNext) {
@@ -2547,7 +2603,7 @@ class MusicViewModel(
         if (minutes != null && minutes > 0) {
             sleepTimerJob = viewModelScope.launch {
                 delay(minutes * 60_000L)
-                exoPlayer.pause()
+                runCatching { exoPlayer.pause() }
                 if (isYouTubeActive) KorakaYouTubeBridge.pause()
                 _playerState.update { it.copy(sleepTimerMinutes = null, isLyricClockRunning = false) }
             }
@@ -2751,16 +2807,18 @@ class MusicViewModel(
             metaLine = "${playlist.trackCount} Lagu"
         )
         playlistTracksJob = viewModelScope.launch {
-            repository.observePlaylistTracks(playlist.id).collect { tracks ->
-                _collectionDetail.update {
-                    it.copy(
-                        isLoading = false,
-                        tracks = tracks,
-                        metaLine = "${tracks.size} Lagu",
-                        imageUrl = it.imageUrl.ifBlank { tracks.firstOrNull()?.artworkUrl.orEmpty() }
-                    )
+            repository.observePlaylistTracks(playlist.id)
+                .catch { _collectionDetail.update { state -> state.copy(isLoading = false) } }
+                .collect { tracks ->
+                    _collectionDetail.update {
+                        it.copy(
+                            isLoading = false,
+                            tracks = tracks,
+                            metaLine = "${tracks.size} Lagu",
+                            imageUrl = it.imageUrl.ifBlank { tracks.firstOrNull()?.artworkUrl.orEmpty() }
+                        )
+                    }
                 }
-            }
         }
     }
 
@@ -2805,7 +2863,7 @@ class MusicViewModel(
         focusTimerJob?.cancel()
         lyricsJob?.cancel()
         releaseAudioEffects()
-        exoPlayer.release()
+        runCatching { exoPlayer.release() }
         super.onCleared()
     }
 

@@ -282,7 +282,7 @@ fun ExploreScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(uiState.topArtists.take(12), key = { "exp_art_${it.id}" }) { artist ->
+                    itemsIndexed(uiState.topArtists.take(12), key = { i, a -> "exp_art_${i}_${a.id}" }) { _, artist ->
                         ArtistCircleCard(artist = artist, onClick = { onArtistClick(artist) })
                     }
                 }
@@ -298,7 +298,7 @@ fun ExploreScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(uiState.regionalChart.take(12), key = { "exp_reg_${it.id}" }) { track ->
+                    itemsIndexed(uiState.regionalChart.take(12), key = { i, t -> "exp_reg_${i}_${t.id}" }) { _, track ->
                         TrackSquareCard(
                             track = track,
                             isCurrent = playerState.currentTrack?.id == track.id,
@@ -315,7 +315,7 @@ fun ExploreScreen(
             item {
                 SectionHeader(title = strings.homeGlobal)
             }
-            itemsIndexed(uiState.globalChart.take(10), key = { _, t -> "exp_glob_${t.id}" }) { idx, track ->
+            itemsIndexed(uiState.globalChart.take(10), key = { i, t -> "exp_glob_${i}_${t.id}" }) { idx, track ->
                 TrackRowItem(
                     track = track,
                     isCurrent = playerState.currentTrack?.id == track.id,

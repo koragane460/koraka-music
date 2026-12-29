@@ -148,7 +148,7 @@ fun CollectionDetailScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(detail.tracks.take(6), key = { "story_t_${it.id}" }) { track ->
+                            itemsIndexed(detail.tracks.take(6), key = { i, t -> "story_t_${i}_${t.id}" }) { _, track ->
                                 StoryHighlightRing(
                                     imageUrl = track.artworkUrl,
                                     label = track.title,
@@ -156,7 +156,7 @@ fun CollectionDetailScreen(
                                     onClick = { onPlayTrack(track, detail.tracks) }
                                 )
                             }
-                            items(detail.albums.take(4), key = { "story_a_${it.id}" }) { album ->
+                            itemsIndexed(detail.albums.take(4), key = { i, a -> "story_a_${i}_${a.id}" }) { _, album ->
                                 StoryHighlightRing(
                                     imageUrl = album.artworkUrl,
                                     label = album.title,
@@ -179,7 +179,7 @@ fun CollectionDetailScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(detail.albums, key = { "art_alb_${it.id}" }) { album ->
+                            itemsIndexed(detail.albums, key = { i, a -> "art_alb_${i}_${a.id}" }) { _, album ->
                                 ArtistAlbumCard(album = album, onClick = { onAlbumClick(album) })
                             }
                         }
@@ -212,7 +212,7 @@ fun CollectionDetailScreen(
                     ) { CircularProgressIndicator(color = KorakaCoral) }
                 }
             } else {
-                itemsIndexed(detail.tracks, key = { _, t -> "cd_${t.id}" }) { idx, track ->
+                itemsIndexed(detail.tracks, key = { i, t -> "cd_${i}_${t.id}" }) { idx, track ->
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically

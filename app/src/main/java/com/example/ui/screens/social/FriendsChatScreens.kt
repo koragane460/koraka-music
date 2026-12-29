@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -484,7 +485,7 @@ fun FriendsHubScreen(
                 }
             }
         } else {
-            items(friends, key = { it.friendUid }) { friend ->
+            itemsIndexed(friends, key = { i, f -> "fr_${i}_${f.friendUid}" }) { _, friend ->
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
@@ -853,7 +854,7 @@ fun AddFriendScreen(
                             modifier = Modifier.padding(bottom = 2.dp)
                         )
                     }
-                    items(suggestedUsers, key = { "sug_${it.userId}" }) { profile ->
+                    itemsIndexed(suggestedUsers, key = { i, p -> "sug_${i}_${p.userId}" }) { _, profile ->
                         RedesignedUserResultCard(
                             profile = profile,
                             alreadyAdded = profile.userId in existingFriendUids,
@@ -937,7 +938,7 @@ fun AddFriendScreen(
                                 }
                             }
                         } else {
-                            items(searchResults.data, key = { it.userId }) { profile ->
+                            itemsIndexed(searchResults.data, key = { i, p -> "usr_${i}_${p.userId}" }) { _, profile ->
                                 RedesignedUserResultCard(
                                     profile = profile,
                                     alreadyAdded = profile.userId in existingFriendUids,
@@ -1241,7 +1242,7 @@ fun ChatConversationScreen(
                     }
                 }
             } else {
-                items(messages, key = { it.id }) { msg ->
+                itemsIndexed(messages, key = { i, m -> "msg_${i}_${m.id}" }) { _, msg ->
                     val isMine = msg.senderUid == currentUid
                     ChatMessageBubble(
                         message = msg,

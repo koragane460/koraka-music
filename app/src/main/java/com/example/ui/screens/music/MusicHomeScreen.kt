@@ -408,7 +408,7 @@ fun MusicHomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(spotlightTracks, key = { "spot_${it.id}" }) { track ->
+                    itemsIndexed(spotlightTracks, key = { i, t -> "spot_${i}_${t.id}" }) { _, track ->
                         TrackSquareCard(
                             track = track,
                             isCurrent = playerState.currentTrack?.id == track.id,
@@ -506,7 +506,7 @@ fun MusicHomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(history.take(12), key = { "hist_${it.id}" }) { track ->
+                    itemsIndexed(history.take(12), key = { i, t -> "hist_${i}_${t.id}" }) { _, track ->
                         TrackSquareCard(
                             track = track,
                             isCurrent = playerState.currentTrack?.id == track.id,
@@ -530,7 +530,7 @@ fun MusicHomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(uiState.fullAudioTracks.take(14), key = { "full_${it.id}" }) { track ->
+                    itemsIndexed(uiState.fullAudioTracks.take(14), key = { i, t -> "full_${i}_${t.id}" }) { _, track ->
                         TrackSquareCard(
                             track = track,
                             isCurrent = playerState.currentTrack?.id == track.id,
@@ -557,7 +557,7 @@ fun MusicHomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(uiState.regionalChart.take(14), key = { "reg_${it.id}" }) { track ->
+                    itemsIndexed(uiState.regionalChart.take(14), key = { i, t -> "reg_${i}_${t.id}" }) { _, track ->
                         TrackSquareCard(
                             track = track,
                             isCurrent = playerState.currentTrack?.id == track.id,
@@ -581,7 +581,7 @@ fun MusicHomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(uiState.topAlbums.take(14), key = { "alb_${it.id}" }) { album ->
+                    itemsIndexed(uiState.topAlbums.take(14), key = { i, a -> "alb_${i}_${a.id}" }) { _, album ->
                         Column(
                             modifier = Modifier
                                 .width(146.dp)
@@ -645,7 +645,7 @@ fun MusicHomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(uiState.topArtists.take(12), key = { "art_${it.id}" }) { artist ->
+                    itemsIndexed(uiState.topArtists.take(12), key = { i, a -> "art_${i}_${a.id}" }) { _, artist ->
                         ArtistCircleCard(
                             artist = artist,
                             onClick = { onArtistClick(artist) }
@@ -701,7 +701,7 @@ fun MusicHomeScreen(
                 }
             }
         } else if (uiState.moodTracks.isNotEmpty()) {
-            items(uiState.moodTracks.take(6), key = { "mood_${it.id}" }) { track ->
+            itemsIndexed(uiState.moodTracks.take(6), key = { i, t -> "mood_${i}_${t.id}" }) { _, track ->
                 TrackRowItem(
                     track = track,
                     isCurrent = playerState.currentTrack?.id == track.id,
@@ -725,7 +725,7 @@ fun MusicHomeScreen(
                     subtitle = strings.homeTopTenSub
                 )
             }
-            itemsIndexed(uiState.globalChart.take(10), key = { _, t -> "glob_${t.id}" }) { idx, track ->
+            itemsIndexed(uiState.globalChart.take(10), key = { i, t -> "glob_${i}_${t.id}" }) { idx, track ->
                 TrackRowItem(
                     track = track,
                     isCurrent = playerState.currentTrack?.id == track.id,

@@ -339,7 +339,7 @@ fun MusicLibraryScreen(
                 if (displayedLiked.isEmpty()) {
                     item { EmptyLibraryNote(strings.libEmptyLiked) }
                 } else {
-                    items(displayedLiked, key = { "lib_like_${it.id}" }) { track ->
+                    itemsIndexed(displayedLiked, key = { i, t -> "lib_like_${i}_${t.id}" }) { _, track ->
                         TrackRowItem(
                             track = track,
                             isCurrent = playerState.currentTrack?.id == track.id,
@@ -380,7 +380,7 @@ fun MusicLibraryScreen(
                 if (playlists.isEmpty()) {
                     item { EmptyLibraryNote(strings.libEmptyPlaylists) }
                 } else {
-                    items(playlists, key = { "lib_pl_${it.id}" }) { pl ->
+                    itemsIndexed(playlists, key = { i, p -> "lib_pl_${i}_${p.id}" }) { _, pl ->
                         Surface(
                             color = cs.surfaceVariant,
                             shape = RoundedCornerShape(14.dp),
@@ -431,7 +431,7 @@ fun MusicLibraryScreen(
                 if (localTracks.isEmpty()) {
                     item { EmptyLibraryNote(strings.libEmptyLocal) }
                 } else {
-                    items(localTracks, key = { "lib_loc_${it.id}" }) { track ->
+                    itemsIndexed(localTracks, key = { i, t -> "lib_loc_${i}_${t.id}" }) { _, track ->
                         TrackRowItem(
                             track = track,
                             isCurrent = playerState.currentTrack?.id == track.id,
@@ -463,7 +463,7 @@ fun MusicLibraryScreen(
                             }
                         }
                     }
-                    items(historyTracks, key = { "lib_his_${it.id}" }) { track ->
+                    itemsIndexed(historyTracks, key = { i, t -> "lib_his_${i}_${t.id}" }) { _, track ->
                         TrackRowItem(
                             track = track,
                             isCurrent = playerState.currentTrack?.id == track.id,
@@ -497,7 +497,7 @@ fun MusicLibraryScreen(
                         }
                     }
                 } else {
-                    items(followedArtists, key = { "lib_art_${it.id}" }) { artist ->
+                    itemsIndexed(followedArtists, key = { i, a -> "lib_art_${i}_${a.id}" }) { _, artist ->
                         Surface(
                             color = cs.surfaceVariant,
                             shape = RoundedCornerShape(14.dp),

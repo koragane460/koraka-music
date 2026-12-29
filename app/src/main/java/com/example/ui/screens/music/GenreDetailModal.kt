@@ -175,7 +175,7 @@ fun GenreDetailModal(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(state.artists, key = { it.id }) { artist ->
+                                itemsIndexed(state.artists, key = { i, a -> "g_art_${i}_${a.id}" }) { _, artist ->
                                     ArtistCircleCard(
                                         artist = artist,
                                         onClick = {
@@ -209,7 +209,7 @@ fun GenreDetailModal(
                         }
                     }
 
-                    itemsIndexed(state.tracks, key = { _, t -> t.id }) { idx, track ->
+                    itemsIndexed(state.tracks, key = { i, t -> "g_trk_${i}_${t.id}" }) { idx, track ->
                         TrackRowItem(
                             track = track,
                             isCurrent = playerState.currentTrack?.id == track.id,

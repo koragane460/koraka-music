@@ -370,7 +370,7 @@ fun MusicSearchScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 contentPadding = PaddingValues(end = 4.dp)
                             ) {
-                                items(trendingTracks.take(10), key = { "trend_${it.id}" }) { track ->
+                                itemsIndexed(trendingTracks.take(10), key = { i, t -> "trend_${i}_${t.id}" }) { _, track ->
                                     TrackSquareCard(
                                         track = track,
                                         isCurrent = playerState.currentTrack?.id == track.id,
@@ -489,7 +489,7 @@ fun MusicSearchScreen(
                                             modifier = Modifier.padding(top = 4.dp)
                                         )
                                     }
-                                    itemsIndexed(restTracks, key = { _, t -> "sr_${t.id}" }) { _, track ->
+                                    itemsIndexed(restTracks, key = { i, t -> "sr_${i}_${t.id}" }) { _, track ->
                                         TrackRowItem(
                                             track = track,
                                             isCurrent = playerState.currentTrack?.id == track.id,
@@ -514,7 +514,7 @@ fun MusicSearchScreen(
                             if (albumResults.data.isEmpty()) {
                                 item { SearchEmptyState(query = query) }
                             } else {
-                                items(albumResults.data, key = { it.id }) { album ->
+                                itemsIndexed(albumResults.data, key = { i, a -> "alb_${i}_${a.id}" }) { _, album ->
                                     Surface(
                                         color = cs.surfaceVariant.copy(alpha = 0.72f),
                                         shape = RoundedCornerShape(16.dp),

@@ -52,9 +52,25 @@ class MainActivity : ComponentActivity() {
         KorakaPlaybackBridge.syncOverlayService(this, showWhenBackgrounded = false)
     }
 
+    override fun onResume() {
+        super.onResume()
+        KorakaPlaybackBridge.isAppInForeground = true
+        KorakaPlaybackBridge.syncOverlayService(this, showWhenBackgrounded = false)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (!isFinishing && !isChangingConfigurations) {
+            KorakaPlaybackBridge.isAppInForeground = false
+            KorakaPlaybackBridge.syncOverlayService(this, showWhenBackgrounded = true)
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         KorakaPlaybackBridge.isAppInForeground = false
-        KorakaPlaybackBridge.syncOverlayService(this, showWhenBackgrounded = true)
+        if (isFinishing && !isChangingConfigurations) {
+            KorakaPlaybackBridge.syncOverlayService(this, showWhenBackgrounded = false)
+        }
     }
 }

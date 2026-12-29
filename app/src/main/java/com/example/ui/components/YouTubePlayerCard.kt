@@ -423,68 +423,78 @@ fun YouTubeEmbedPlayer(
                         factory = { ctx ->
                             isDestroyed.set(false)
                             isDisposed.set(false)
-                            WebView(ctx).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                setBackgroundColor(android.graphics.Color.BLACK)
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                    setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, false)
-                                }
-                                val currentWebView = this
-                                runCatching {
-                                    CookieManager.getInstance().apply {
-                                        setAcceptCookie(true)
-                                        setAcceptThirdPartyCookies(currentWebView, true)
+                            runCatching {
+                                WebView(ctx).apply {
+                                    layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                    setBackgroundColor(android.graphics.Color.BLACK)
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, false)
                                     }
-                                }
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.databaseEnabled = false
-                                settings.allowFileAccess = false
-                                settings.allowContentAccess = false
-                                settings.setSupportMultipleWindows(false)
-                                settings.javaScriptCanOpenWindowsAutomatically = false
-                                settings.mediaPlaybackRequiresUserGesture = false
-                                settings.cacheMode = WebSettings.LOAD_DEFAULT
-                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                                webChromeClient = WebChromeClient()
-                                webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView?,
-                                        request: WebResourceRequest?
-                                    ): Boolean {
-                                        val url = request?.url?.toString().orEmpty()
-                                        // Allow YouTube embed and Google sign-in pages inside WebView if requested
-                                        return !(url.contains("youtube.com") ||
-                                            url.contains("youtube-nocookie.com") ||
-                                            url.contains("googlevideo.com") ||
-                                            url.contains("accounts.google.com"))
-                                    }
-
-                                    override fun onRenderProcessGone(
-                                        view: WebView?,
-                                        detail: RenderProcessGoneDetail?
-                                    ): Boolean {
-                                        KorakaWebViewHealth.rendererCrashed = true
-                                        isDisposed.set(true)
-                                        mainHandler.post {
-                                            safeDestroy(view)
-                                            isSwitching = false
-                                            allFailed = true
-                                            latestRendererCrash?.invoke()
+                                    val currentWebView = this
+                                    runCatching {
+                                        CookieManager.getInstance().apply {
+                                            setAcceptCookie(true)
+                                            setAcceptThirdPartyCookies(currentWebView, true)
                                         }
-                                        return true
                                     }
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.databaseEnabled = false
+                                    settings.allowFileAccess = false
+                                    settings.allowContentAccess = false
+                                    settings.setSupportMultipleWindows(false)
+                                    settings.javaScriptCanOpenWindowsAutomatically = false
+                                    settings.mediaPlaybackRequiresUserGesture = false
+                                    settings.cacheMode = WebSettings.LOAD_DEFAULT
+                                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                    webChromeClient = WebChromeClient()
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: WebResourceRequest?
+                                        ): Boolean {
+                                            val url = request?.url?.toString().orEmpty()
+                                            // Allow YouTube embed and Google sign-in pages inside WebView if requested
+                                            return !(url.contains("youtube.com") ||
+                                                url.contains("youtube-nocookie.com") ||
+                                                url.contains("googlevideo.com") ||
+                                                url.contains("accounts.google.com"))
+                                        }
+
+                                        override fun onRenderProcessGone(
+                                            view: WebView?,
+                                            detail: RenderProcessGoneDetail?
+                                        ): Boolean {
+                                            KorakaWebViewHealth.rendererCrashed = true
+                                            isDisposed.set(true)
+                                            mainHandler.post {
+                                                safeDestroy(view)
+                                                isSwitching = false
+                                                allFailed = true
+                                                latestRendererCrash?.invoke()
+                                            }
+                                            return true
+                                        }
+                                    }
+                                    addJavascriptInterface(bridge, "KorakaYT")
+                                    webViewRef = this
                                 }
-                                addJavascriptInterface(bridge, "KorakaYT")
-                                webViewRef = this
+                            }.getOrElse {
+                                KorakaWebViewHealth.rendererCrashed = true
+                                mainHandler.post {
+                                    isSwitching = false
+                                    allFailed = true
+                                    latestRendererCrash?.invoke()
+                                }
+                                android.view.View(ctx)
                             }
                         },
                         update = { },
-                        onRelease = { wv ->
-                            safeDestroy(wv)
+                        onRelease = { view ->
+                            (view as? WebView)?.let { safeDestroy(it) }
                         },
                         modifier = Modifier
                             .fillMaxSize()

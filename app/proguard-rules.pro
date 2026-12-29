@@ -42,8 +42,13 @@
 -dontwarn androidx.media3.**
 -keep class androidx.media3.** { *; }
 
-# WebView JS bridge in YouTubePlayerCard
--keepclassmembers class com.example.ui.components.YouTubePlayerCard* {
+# WebView JS bridge & persistent YouTube host
+-keep class com.example.ui.components.KorakaYouTubeBridge** { *; }
+-keep class com.example.ui.components.KorakaPersistentYouTubeHost* { *; }
+-keep class com.example.ui.components.KeepAliveWebView* { *; }
+-keep class com.example.ui.components.YouTubePlayerCard* { *; }
+-keep class com.example.ui.island.** { *; }
+-keepclassmembers class com.example.ui.components.** {
     @android.webkit.JavascriptInterface <methods>;
 }
 -keepclassmembers class * {

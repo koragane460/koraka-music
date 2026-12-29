@@ -31,7 +31,10 @@ import androidx.core.app.NotificationCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
@@ -45,7 +48,7 @@ import kotlin.math.abs
  * Foreground media-playback service keeping Koraka audio alive in the background
  * AND hosting the free-dragging floating Dynamic Island (up/down/left/right).
  */
-class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner {
+class KorakaDynamicIslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
     companion object {
         const val ACTION_SHOW = "com.aistudio.koraka.action.SHOW_ISLAND"
@@ -55,6 +58,7 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
     }
 
     private val lifecycleRegistry = LifecycleRegistry(this)
+    private val store = ViewModelStore()
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
     private var windowManager: WindowManager? = null
     private var overlayView: ComposeView? = null
@@ -64,6 +68,7 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
     private var snapAnimator: ValueAnimator? = null
 
     override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val viewModelStore: ViewModelStore get() = store
     override val savedStateRegistry: SavedStateRegistry
         get() = savedStateRegistryController.savedStateRegistry
 
@@ -78,15 +83,23 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
 
     private fun moveLifecycleTo(target: Lifecycle.State) {
         runCatching {
-            if (lifecycleRegistry.currentState != target) {
-                lifecycleRegistry.currentState = target
+            val current = lifecycleRegistry.currentState
+            if (current == target) return
+            if (current == Lifecycle.State.DESTROYED) return
+            if (current == Lifecycle.State.CREATED && target == Lifecycle.State.RESUMED) {
+                lifecycleRegistry.currentState = Lifecycle.State.STARTED
+            } else if (current == Lifecycle.State.RESUMED && target == Lifecycle.State.DESTROYED) {
+                lifecycleRegistry.currentState = Lifecycle.State.STARTED
+                lifecycleRegistry.currentState = Lifecycle.State.CREATED
             }
+            lifecycleRegistry.currentState = target
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_HIDE) {
             removeOverlay()
+            moveLifecycleTo(Lifecycle.State.CREATED)
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf()
             return START_NOT_STICKY
@@ -106,9 +119,16 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
         }
 
         val snap = KorakaPlaybackBridge.snapshot.value
-        if (snap.hasTrack && snap.style.enabled && KorakaPlaybackBridge.canDrawOverlay(this)) {
+        val showOverlayNow = snap.hasTrack && snap.style.enabled && KorakaPlaybackBridge.canDrawOverlay(this)
+        if (showOverlayNow) {
+            moveLifecycleTo(Lifecycle.State.STARTED)
             showOverlay()
-            moveLifecycleTo(Lifecycle.State.RESUMED)
+            if (overlayView != null) {
+                moveLifecycleTo(Lifecycle.State.RESUMED)
+            } else if (!snap.isPlaying) {
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                stopSelf()
+            }
         } else if (!snap.hasTrack || !snap.isPlaying) {
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf()
@@ -159,6 +179,7 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
 
     private fun showOverlay() {
         if (overlayView != null) return
+        if (!KorakaPlaybackBridge.canDrawOverlay(this)) return
         val wm = windowManager ?: return
 
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -186,6 +207,7 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
 
         val view = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@KorakaDynamicIslandService)
+            setViewTreeViewModelStoreOwner(this@KorakaDynamicIslandService)
             setViewTreeSavedStateRegistryOwner(this@KorakaDynamicIslandService)
             setContent {
                 val snap by KorakaPlaybackBridge.snapshot.collectAsState()
@@ -260,6 +282,9 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
         runCatching {
             wm.addView(view, params)
             overlayView = view
+        }.onFailure {
+            overlayView = null
+            overlayParams = null
         }
     }
 
@@ -307,6 +332,7 @@ class KorakaDynamicIslandService : Service(), LifecycleOwner, SavedStateRegistry
     override fun onDestroy() {
         removeOverlay()
         moveLifecycleTo(Lifecycle.State.DESTROYED)
+        runCatching { store.clear() }
         super.onDestroy()
     }
 
