@@ -3,6 +3,7 @@ package com.example.ui.auth
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
+import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -294,7 +295,15 @@ fun InAppGoogleWebAuthScreen(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             WebView(ctx).apply {
-                                webViewRef = this
+                                val targetWebView = this
+                                webViewRef = targetWebView
+                                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                runCatching {
+                                    CookieManager.getInstance().apply {
+                                        setAcceptCookie(true)
+                                        setAcceptThirdPartyCookies(targetWebView, true)
+                                    }
+                                }
                                 settings.apply {
                                     javaScriptEnabled = true
                                     domStorageEnabled = true
@@ -347,15 +356,22 @@ fun InAppGoogleWebAuthScreen(
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         isLoading = false
-                                        // Detect Google's embedded WebView block text
+                                        // Detect Google's embedded WebView block text OR blank white page
                                         view?.evaluateJavascript(
-                                            "(function(){var t=(document.body&&document.body.innerText)||'';return t.indexOf('disallowed_useragent')>=0||t.indexOf('browser or app may not be secure')>=0||t.indexOf('browser atau aplikasi ini mungkin tidak aman')>=0;})();"
+                                            "(function(){var t=((document.body&&document.body.innerText)||'').trim();if(t.indexOf('disallowed_useragent')>=0||t.indexOf('browser or app may not be secure')>=0||t.indexOf('browser atau aplikasi ini mungkin tidak aman')>=0)return 'BLOCKED';if(t.length===0&&(!document.querySelector('input,button,form')))return 'BLANK';return 'OK';})();"
                                         ) { result ->
-                                            if (result == "true") {
+                                            val clean = result?.trim('"')
+                                            if (clean == "BLOCKED") {
                                                 blockedOrErrorReason = if (isIndo) {
                                                     "Google mendeteksi browser tertanam dan meminta login melalui tab aman. Ketuk tombol di bawah untuk lanjut tanpa butuh SHA-1."
                                                 } else {
                                                     "Google detected an embedded browser and requires a secure tab. Tap below to continue without requiring SHA-1."
+                                                }
+                                            } else if (clean == "BLANK") {
+                                                blockedOrErrorReason = if (isIndo) {
+                                                    "Halaman login web tampak kosong di browser tertanam. Lanjutkan lewat Tab Aman Firebase untuk menampilkan daftar akun Google langsung."
+                                                } else {
+                                                    "The embedded login page rendered blank. Continue via Firebase Secure Tab to show your Google account picker directly."
                                                 }
                                             }
                                         }

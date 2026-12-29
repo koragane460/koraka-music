@@ -382,7 +382,7 @@ fun KorakaApp(
             ) {
                 SettingsActions(
                     onGoogleSignIn = { viewModel.signInWithGoogle(context) },
-                    onGoogleWebSignIn = { showGoogleWebAuth = true },
+                    onGoogleWebSignIn = { viewModel.signInWithGoogleWeb(context) },
                     onSignOut = { viewModel.signOut(context) },
                     onSyncNow = viewModel::syncWithCloud,
                     onSpeedChange = viewModel::setPlaybackSpeed,
@@ -1102,20 +1102,29 @@ fun KorakaApp(
             }
             }
 
-            // One-time Welcome Onboarding Screen with Mandatory Google Sign-In Gate
+            // One-time Welcome Onboarding Screen (4 welcome steps + unified Google Web Login)
             if (!showSplash && (!audioSettings.onboardingCompleted || accountState.user == null)) {
                 WelcomeOnboardingScreen(
                     selectedLanguageCode = audioSettings.appLanguageCode,
                     selectedThemeMode = audioSettings.themeMode,
                     selectedSurfaceStyle = audioSettings.uiSurfaceStyle,
                     selectedAccentPalette = audioSettings.accentPalette,
+                    posterGlassEffect = audioSettings.posterGlassEffect,
+                    compactTrackDensity = audioSettings.compactTrackDensity,
+                    lyricsFontScale = audioSettings.lyricsFontScale,
+                    lyricSweepEffect = audioSettings.lyricSweepEffect,
+                    dynamicIslandEnabled = audioSettings.dynamicIslandEnabled,
                     accountState = accountState,
                     onLanguageSelect = viewModel::setAppLanguageCode,
                     onThemeSelect = viewModel::setThemeMode,
                     onSurfaceSelect = viewModel::setUiSurfaceStyle,
                     onAccentSelect = viewModel::setAccentPalette,
-                    onGoogleSignIn = { viewModel.signInWithGoogle(context) },
-                    onGoogleWebSignIn = { showGoogleWebAuth = true },
+                    onPosterGlassChange = viewModel::setPosterGlassEffect,
+                    onCompactDensityChange = viewModel::setCompactTrackDensity,
+                    onLyricsFontScaleChange = viewModel::setLyricsFontScale,
+                    onLyricSweepChange = viewModel::setLyricSweepEffect,
+                    onDynamicIslandChange = viewModel::setDynamicIslandEnabled,
+                    onGoogleWebSignIn = { viewModel.signInWithGoogleWeb(context) },
                     onComplete = { viewModel.setOnboardingCompleted(true) }
                 )
             }

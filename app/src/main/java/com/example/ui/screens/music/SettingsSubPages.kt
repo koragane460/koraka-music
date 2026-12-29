@@ -337,11 +337,11 @@ internal fun AccountGoogleSubPage(
 
                     if (user == null) {
                         Button(
-                            onClick = actions.onGoogleSignIn,
+                            onClick = actions.onGoogleWebSignIn,
                             enabled = !accountState.isAuthLoading,
                             colors = ButtonDefaults.buttonColors(containerColor = KorakaCoral),
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("google_sign_in_btn")
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("google_web_sign_in_btn")
                         ) {
                             if (accountState.isAuthLoading) {
                                 CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -350,23 +350,6 @@ internal fun AccountGoogleSubPage(
                             } else {
                                 Text(strings.onboardingGoogleBtn, fontWeight = FontWeight.Bold)
                             }
-                        }
-                        OutlinedButton(
-                            onClick = actions.onGoogleWebSignIn,
-                            enabled = !accountState.isAuthLoading,
-                            border = BorderStroke(1.dp, cs.outline),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("google_web_sign_in_btn")
-                        ) {
-                            Icon(Icons.Rounded.Public, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = strings.settingsGoogleWebFallbackBtn,
-                                color = cs.onSurface,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     } else {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

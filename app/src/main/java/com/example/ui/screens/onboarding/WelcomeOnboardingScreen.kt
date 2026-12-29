@@ -15,8 +15,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,20 +43,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -81,6 +81,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,12 +89,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.ui.components.KorakaAppIconBadge
+import com.example.R
 import com.example.ui.components.KorakaLegalDialog
 import com.example.ui.components.KorakaLegalDoc
 import com.example.ui.theme.DmSansFontFamily
 import com.example.ui.theme.IbmPlexMonoFontFamily
-import com.example.ui.theme.KorakaAccentPalette
 import com.example.ui.theme.LocalIsKorakaDark
 import com.example.ui.theme.LocalKorakaStrings
 import com.example.ui.theme.SoraFontFamily
@@ -106,22 +106,32 @@ fun WelcomeOnboardingScreen(
     selectedThemeMode: String,
     selectedSurfaceStyle: String,
     selectedAccentPalette: String,
+    posterGlassEffect: Boolean = true,
+    compactTrackDensity: Boolean = false,
+    lyricsFontScale: String = "Normal",
+    lyricSweepEffect: Boolean = true,
+    dynamicIslandEnabled: Boolean = true,
     accountState: AccountUiState,
     onLanguageSelect: (String) -> Unit,
     onThemeSelect: (String) -> Unit,
     onSurfaceSelect: (String) -> Unit,
     onAccentSelect: (String) -> Unit,
-    onGoogleSignIn: () -> Unit,
-    onGoogleWebSignIn: () -> Unit = onGoogleSignIn,
+    onPosterGlassChange: (Boolean) -> Unit = {},
+    onCompactDensityChange: (Boolean) -> Unit = {},
+    onLyricsFontScaleChange: (String) -> Unit = {},
+    onLyricSweepChange: (Boolean) -> Unit = {},
+    onDynamicIslandChange: (Boolean) -> Unit = {},
+    onGoogleWebSignIn: () -> Unit,
     onComplete: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val isDark = LocalIsKorakaDark.current
     val strings = LocalKorakaStrings.current
-    var step by remember { mutableIntStateOf(0) } // 0: Welcome, 1: Language, 2: Appearance, 3: Mandatory Google Sign-In
+    // 0: Welcome, 1: Language, 2: Appearance, 3: App Permissions, 4: Google Web Sign-In
+    var step by remember { mutableIntStateOf(0) }
 
-    // Advance automatically when Google authentication succeeds
     LaunchedEffect(accountState.user) {
-        if (step == 3 && accountState.user != null) {
+        if (step == 4 && accountState.user != null) {
             onComplete()
         }
     }
@@ -131,15 +141,22 @@ fun WelcomeOnboardingScreen(
             .fillMaxSize()
             .background(cs.background)
     ) {
+        // Fullscreen ambient acoustic wave & glow effect across ALL 5 steps
+        KorakaOnboardingAmbientBackdrop(
+            step = step,
+            isDark = isDark,
+            primary = cs.primary
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 22.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Balanced top header with optically centered step indicator
+            // Balanced top header with optically centered 5-step indicator
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -166,12 +183,11 @@ fun WelcomeOnboardingScreen(
                     }
                 }
 
-                // Centered animated step pills
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    repeat(4) { idx ->
+                    repeat(5) { idx ->
                         val active = idx == step
                         val done = idx < step
                         val barWidth by animateDpAsState(
@@ -188,18 +204,16 @@ fun WelcomeOnboardingScreen(
                                     when {
                                         active -> cs.primary
                                         done -> cs.primary.copy(alpha = 0.45f)
-                                        else -> cs.outlineVariant
+                                        else -> cs.outlineVariant.copy(alpha = 0.8f)
                                     }
                                 )
                         )
                     }
                 }
 
-                // Symmetric empty box so progress pills stay dead center
                 Box(modifier = Modifier.size(48.dp))
             }
 
-            // Centered step body (spacious, un-cramped layout across all steps)
             AnimatedContent(
                 targetState = step,
                 transitionSpec = {
@@ -217,36 +231,47 @@ fun WelcomeOnboardingScreen(
                 label = "onboarding_step"
             ) { currentStep ->
                 when (currentStep) {
-                    0 -> CenteredWelcomeStep(
+                    0 -> FullscreenWelcomeStep(
                         tagline = strings.onboardingTagline,
                         subtitle = strings.onboardingSub,
                         ctaLabel = strings.actionNext,
                         onNext = { step = 1 }
                     )
-                    1 -> CenteredLanguageStep(
+                    1 -> FullscreenLanguageStep(
                         title = strings.onboardingLangTitle,
-                        subtitle = strings.onboardingLangSub,
                         ctaLabel = strings.actionNext,
                         selectedCode = selectedLanguageCode,
                         onSelect = onLanguageSelect,
                         onNext = { step = 2 }
                     )
-                    2 -> CenteredAppearanceStep(
+                    2 -> OnboardingAppearanceStep(
                         title = strings.onboardingLookTitle,
-                        subtitle = strings.onboardingLookSub,
                         ctaLabel = strings.actionNext,
                         selectedTheme = selectedThemeMode,
                         selectedSurface = selectedSurfaceStyle,
                         selectedAccent = selectedAccentPalette,
+                        posterGlassEffect = posterGlassEffect,
+                        compactTrackDensity = compactTrackDensity,
+                        lyricsFontScale = lyricsFontScale,
+                        lyricSweepEffect = lyricSweepEffect,
+                        dynamicIslandEnabled = dynamicIslandEnabled,
                         onThemeSelect = onThemeSelect,
                         onSurfaceSelect = onSurfaceSelect,
                         onAccentSelect = onAccentSelect,
+                        onPosterGlassChange = onPosterGlassChange,
+                        onCompactDensityChange = onCompactDensityChange,
+                        onLyricsFontScaleChange = onLyricsFontScaleChange,
+                        onLyricSweepChange = onLyricSweepChange,
+                        onDynamicIslandChange = onDynamicIslandChange,
                         onNext = { step = 3 }
                     )
-                    else -> CenteredGoogleSignInStep(
+                    3 -> OnboardingPermissionsStep(
+                        ctaLabel = strings.actionNext,
+                        onNext = { step = 4 }
+                    )
+                    else -> FullscreenGoogleWebSignInStep(
                         accountState = accountState,
                         ctaEnterLabel = strings.onboardingSkipHome,
-                        onGoogleSignIn = onGoogleSignIn,
                         onGoogleWebSignIn = onGoogleWebSignIn,
                         onEnterApp = onComplete
                     )
@@ -256,26 +281,25 @@ fun WelcomeOnboardingScreen(
     }
 }
 
+/**
+ * Welcome Screen 1: Fullscreen atmospheric hero with large unboxed Koraka app icon
+ * (NO outer border or second box wrapping the already-square logo).
+ */
 @Composable
-private fun CenteredWelcomeStep(
+private fun FullscreenWelcomeStep(
     tagline: String,
     subtitle: String,
     ctaLabel: String,
     onNext: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    val breath = rememberInfiniteTransition(label = "welcome_logo_breath")
-    val ringScale by breath.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.09f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "ring_scale"
-    )
-    val ringAlpha by breath.animateFloat(
-        initialValue = 0.28f,
-        targetValue = 0.08f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "ring_alpha"
+    val strings = LocalKorakaStrings.current
+    val breath = rememberInfiniteTransition(label = "welcome_logo_float")
+    val iconScale by breath.animateFloat(
+        initialValue = 0.98f,
+        targetValue = 1.03f,
+        animationSpec = infiniteRepeatable(tween(2800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "icon_float"
     )
 
     Column(
@@ -292,100 +316,91 @@ private fun CenteredWelcomeStep(
                 .widthIn(max = 540.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Centered emblem with calm breathing halo ring
-            Box(
-                modifier = Modifier.size(144.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(130.dp)
-                        .scale(ringScale)
-                        .clip(RoundedCornerShape(34.dp))
-                        .border(1.2.dp, cs.primary.copy(alpha = ringAlpha), RoundedCornerShape(34.dp))
-                )
-                KorakaAppIconBadge(
-                    size = 102.dp,
-                    cornerRatio = 0.25f
-                )
-            }
+            // Pure unboxed official app icon (zero double square frame!)
+            Image(
+                painter = painterResource(id = R.drawable.koraka_app_icon),
+                contentDescription = "Koraka Logo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(128.dp)
+                    .scale(iconScale)
+                    .clip(RoundedCornerShape(30.dp))
+            )
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
             Text(
                 text = "KORAKA",
-                style = MaterialTheme.typography.labelMedium.copy(
+                style = MaterialTheme.typography.labelLarge.copy(
                     fontFamily = IbmPlexMonoFontFamily,
-                    letterSpacing = 5.sp,
-                    fontWeight = FontWeight.Medium
+                    letterSpacing = 6.sp,
+                    fontWeight = FontWeight.SemiBold
                 ),
                 color = cs.primary,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = tagline,
-                style = MaterialTheme.typography.displaySmall.copy(
+                style = MaterialTheme.typography.displayMedium.copy(
                     fontFamily = SoraFontFamily,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 40.sp
+                    lineHeight = 46.sp
                 ),
                 color = cs.onBackground,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontFamily = DmSansFontFamily,
-                    lineHeight = 24.sp
+                    lineHeight = 25.sp
                 ),
                 color = cs.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 6.dp)
+                modifier = Modifier.padding(horizontal = 10.dp)
             )
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(34.dp))
 
-            // Open centered feature chips
-            val strings = LocalKorakaStrings.current
+            // Clean unboxed feature highlights directly on the ambient canvas
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 listOf(
                     strings.onboardingChipLyrics,
                     strings.onboardingChipSocial,
                     strings.onboardingChipStudio
-                ).forEach { chip ->
-                    Surface(
-                        color = cs.surfaceVariant.copy(alpha = 0.85f),
-                        shape = CircleShape,
-                        border = BorderStroke(0.75.dp, cs.outlineVariant)
-                    ) {
-                        Text(
-                            text = chip,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = DmSansFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp
-                            ),
-                            color = cs.onSurface,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
+                ).forEachIndexed { idx, label ->
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = DmSansFontFamily,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = cs.onBackground.copy(alpha = 0.85f),
+                        maxLines = 1
+                    )
+                    if (idx < 2) {
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(cs.primary)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(38.dp))
+            Spacer(modifier = Modifier.height(44.dp))
 
-            // Full-width spacious primary action button
             Button(
                 onClick = onNext,
                 shape = CircleShape,
@@ -395,7 +410,7 @@ private fun CenteredWelcomeStep(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
+                    .height(56.dp)
                     .testTag("onboarding_next_btn")
             ) {
                 Text(
@@ -417,16 +432,20 @@ private fun CenteredWelcomeStep(
     }
 }
 
+/**
+ * Welcome Screen 2: Language selector sitting openly on the fullscreen ambient backdrop
+ * with clean hairline dividers (less nested box clutter).
+ */
 @Composable
-private fun CenteredLanguageStep(
+private fun FullscreenLanguageStep(
     title: String,
-    subtitle: String,
     ctaLabel: String,
     selectedCode: String,
     onSelect: (String) -> Unit,
     onNext: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val strings = LocalKorakaStrings.current
     var filter by remember { mutableStateOf("") }
     val list = remember(filter) {
         if (filter.isBlank()) supportedLanguages
@@ -450,12 +469,11 @@ private fun CenteredLanguageStep(
                 .weight(1f),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            val strings = LocalKorakaStrings.current
             Text(
                 text = strings.onboardingBadgeLanguage,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = IbmPlexMonoFontFamily,
-                    letterSpacing = 2.6.sp
+                    letterSpacing = 3.sp
                 ),
                 color = cs.primary,
                 textAlign = TextAlign.Center
@@ -463,22 +481,15 @@ private fun CenteredLanguageStep(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineMedium.copy(
+                style = MaterialTheme.typography.headlineLarge.copy(
                     fontFamily = SoraFontFamily,
                     fontWeight = FontWeight.Bold
                 ),
                 color = cs.onBackground,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = DmSansFontFamily),
-                color = cs.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             OutlinedTextField(
                 value = filter,
@@ -498,84 +509,74 @@ private fun CenteredLanguageStep(
                     )
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = CircleShape,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = cs.surfaceVariant,
-                    unfocusedContainerColor = cs.surfaceVariant,
+                    focusedContainerColor = cs.surfaceVariant.copy(alpha = 0.65f),
+                    unfocusedContainerColor = cs.surfaceVariant.copy(alpha = 0.45f),
                     focusedBorderColor = cs.primary,
-                    unfocusedBorderColor = cs.outlineVariant
+                    unfocusedBorderColor = cs.outlineVariant.copy(alpha = 0.55f)
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                contentPadding = PaddingValues(bottom = 12.dp)
             ) {
                 items(list, key = { it.code }) { lang ->
                     val isSelected = lang.code.equals(selectedCode, ignoreCase = true)
-                    Surface(
-                        color = if (isSelected) cs.primaryContainer.copy(alpha = 0.72f) else cs.surfaceVariant,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(
-                            if (isSelected) 1.25.dp else 0.75.dp,
-                            if (isSelected) cs.primary else cs.outlineVariant
-                        ),
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
+                            .background(if (isSelected) cs.primary.copy(alpha = 0.14f) else Color.Transparent)
                             .clickable { onSelect(lang.code) }
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(text = lang.flag, fontSize = 22.sp)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = lang.nativeName,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = DmSansFontFamily,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = cs.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                        Text(text = lang.flag, fontSize = 24.sp)
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = lang.nativeName,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = DmSansFontFamily,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                                ),
+                                color = if (isSelected) cs.primary else cs.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = lang.country,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(cs.primary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = cs.onPrimary,
+                                    modifier = Modifier.size(15.dp)
                                 )
-                                Text(
-                                    text = "${lang.name} · ${lang.country}",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
-                                    color = cs.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (isSelected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(cs.primary),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = cs.onPrimary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
                             }
                         }
                     }
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.25f))
                 }
             }
         }
@@ -592,7 +593,7 @@ private fun CenteredLanguageStep(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 560.dp)
-                .height(54.dp)
+                .height(56.dp)
                 .testTag("onboarding_next_btn")
         ) {
             Text(
@@ -610,329 +611,22 @@ private fun CenteredLanguageStep(
     }
 }
 
-@Composable
-private fun CenteredAppearanceStep(
-    title: String,
-    subtitle: String,
-    ctaLabel: String,
-    selectedTheme: String,
-    selectedSurface: String,
-    selectedAccent: String,
-    onThemeSelect: (String) -> Unit,
-    onSurfaceSelect: (String) -> Unit,
-    onAccentSelect: (String) -> Unit,
-    onNext: () -> Unit
-) {
-    val cs = MaterialTheme.colorScheme
-    val strings = LocalKorakaStrings.current
-    val previewThemeLabel = when (selectedTheme) {
-        "Gelap" -> strings.themeDark
-        "Terang" -> strings.themeLight
-        "Otomatis" -> strings.themeSystem
-        else -> selectedTheme
-    }
-    val previewSurfaceLabel = when (selectedSurface) {
-        "Liquid Glass" -> strings.surfaceGlass
-        "Normal" -> strings.surfaceNormal
-        "Default" -> strings.surfaceDefault
-        else -> selectedSurface
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 560.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = strings.onboardingBadgeLook,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = IbmPlexMonoFontFamily,
-                        letterSpacing = 2.6.sp
-                    ),
-                    color = cs.primary,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontFamily = SoraFontFamily,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = cs.onBackground,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = DmSansFontFamily),
-                    color = cs.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            // Live interactive preview card
-            Surface(
-                color = cs.surfaceVariant,
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(0.9.dp, cs.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    KorakaAppIconBadge(size = 44.dp, cornerRatio = 0.25f)
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.onboardingPreviewTitle,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = SoraFontFamily,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = cs.onSurface
-                        )
-                        Text(
-                            text = "$previewThemeLabel · $previewSurfaceLabel · $selectedAccent",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = IbmPlexMonoFontFamily),
-                            color = cs.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(cs.primary)
-                    )
-                }
-            }
-
-            // Theme Mode
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = strings.onboardingThemeLabel,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = DmSansFontFamily,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = cs.onBackground
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    ThemeTile(strings.themeDark, Icons.Rounded.DarkMode, selectedTheme == "Gelap", { onThemeSelect("Gelap") }, Modifier.weight(1f))
-                    ThemeTile(strings.themeLight, Icons.Rounded.LightMode, selectedTheme == "Terang", { onThemeSelect("Terang") }, Modifier.weight(1f))
-                    ThemeTile(strings.themeSystem, Icons.Rounded.SettingsBrightness, selectedTheme == "Otomatis", { onThemeSelect("Otomatis") }, Modifier.weight(1f))
-                }
-            }
-
-            // Surface style
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = strings.onboardingSurfaceLabel,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = DmSansFontFamily,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = cs.onBackground
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf(
-                        "Liquid Glass" to strings.surfaceGlass,
-                        "Default" to strings.surfaceDefault,
-                        "Normal" to strings.surfaceNormal
-                    ).forEach { (value, shortLabel) ->
-                        val selected = selectedSurface == value
-                        Surface(
-                            color = if (selected) cs.primaryContainer.copy(alpha = 0.72f) else cs.surfaceVariant,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(
-                                if (selected) 1.25.dp else 0.75.dp,
-                                if (selected) cs.primary else cs.outlineVariant
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onSurfaceSelect(value) }
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(vertical = 13.dp, horizontal = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = shortLabel,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontFamily = DmSansFontFamily,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    color = if (selected) cs.onSurface else cs.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Accent Palette
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = strings.onboardingAccentLabel,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = DmSansFontFamily,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = cs.onBackground
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    KorakaAccentPalette.entries.forEach { palette ->
-                        val selected = selectedAccent.equals(palette.label, ignoreCase = true)
-                        Surface(
-                            color = if (selected) cs.primaryContainer.copy(alpha = 0.72f) else cs.surfaceVariant,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(
-                                if (selected) 1.25.dp else 0.75.dp,
-                                if (selected) cs.primary else cs.outlineVariant
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onAccentSelect(palette.label) }
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(vertical = 11.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(palette.darkPrimary)
-                                        .border(0.75.dp, cs.outlineVariant, CircleShape)
-                                )
-                                Text(
-                                    text = palette.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = DmSansFontFamily,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    color = cs.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Button(
-                onClick = onNext,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = cs.primary,
-                    contentColor = cs.onPrimary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .testTag("onboarding_next_btn")
-            ) {
-                Text(
-                    text = ctaLabel,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = SoraFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp
-                    )
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(Icons.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemeTile(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val cs = MaterialTheme.colorScheme
-    Surface(
-        color = if (selected) cs.primaryContainer.copy(alpha = 0.72f) else cs.surfaceVariant,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(if (selected) 1.25.dp else 0.75.dp, if (selected) cs.primary else cs.outlineVariant),
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) cs.primary else cs.onSurfaceVariant,
-                modifier = Modifier.size(19.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = DmSansFontFamily),
-                color = if (selected) cs.onSurface else cs.onSurfaceVariant,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1
-            )
-        }
-    }
-}
-
 /**
- * Spacious, unboxed Google Sign-In gate directly on the clean theme canvas.
+ * Final Step — Upgraded Login Screen.
+ * Unboxed Koraka logo + concise benefit grid (Cloud Sync, Teman & Streak, Studio Poster, AI Musik)
+ * + ONE Google-styled pill button wired directly to Google Web Sign-In (SHA-1-free account picker).
  */
 @Composable
-private fun CenteredGoogleSignInStep(
+private fun FullscreenGoogleWebSignInStep(
     accountState: AccountUiState,
     ctaEnterLabel: String,
-    onGoogleSignIn: () -> Unit,
     onGoogleWebSignIn: () -> Unit,
     onEnterApp: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
     val strings = LocalKorakaStrings.current
     val isDark = LocalIsKorakaDark.current
+    val isIndo = strings.actionClose.equals("Tutup", ignoreCase = true)
     val user = accountState.user
     var activeLegalDoc by remember { mutableStateOf<KorakaLegalDoc?>(null) }
 
@@ -940,7 +634,7 @@ private fun CenteredGoogleSignInStep(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 20.dp),
+            .padding(vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -950,12 +644,17 @@ private fun CenteredGoogleSignInStep(
                 .widthIn(max = 540.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            KorakaAppIconBadge(
-                size = 86.dp,
-                cornerRatio = 0.25f
+            // Unboxed Koraka official logo
+            Image(
+                painter = painterResource(id = R.drawable.koraka_app_icon),
+                contentDescription = "Koraka Logo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(92.dp)
+                    .clip(RoundedCornerShape(22.dp))
             )
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Text(
                 text = strings.onboardingGoogleTitle,
@@ -967,25 +666,51 @@ private fun CenteredGoogleSignInStep(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
-            Text(
-                text = strings.onboardingGoogleSub,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontFamily = DmSansFontFamily,
-                    lineHeight = 23.sp
-                ),
-                color = cs.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
+            // Open 2x2 capability highlight grid (zero heavy boxes, crisp minimal labels)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    LoginHighlightItem(
+                        icon = Icons.Rounded.CloudDone,
+                        label = "Cloud Sync",
+                        modifier = Modifier.weight(1f)
+                    )
+                    LoginHighlightItem(
+                        icon = Icons.Rounded.Forum,
+                        label = if (isIndo) "Teman & Streak" else "Friends & Streak",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    LoginHighlightItem(
+                        icon = Icons.Rounded.Palette,
+                        label = "Studio Poster",
+                        modifier = Modifier.weight(1f)
+                    )
+                    LoginHighlightItem(
+                        icon = Icons.Rounded.AutoAwesome,
+                        label = if (isIndo) "AI Musik" else "AI Music",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(34.dp))
 
             if (user != null) {
                 Surface(
                     color = cs.primaryContainer.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1056,7 +781,7 @@ private fun CenteredGoogleSignInStep(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
+                        .height(56.dp)
                         .testTag("onboarding_google_btn")
                 ) {
                     Text(
@@ -1069,21 +794,21 @@ private fun CenteredGoogleSignInStep(
                     )
                 }
             } else {
-                // Full-width unboxed Google Identity pill button sitting cleanly on the canvas
+                // Single unified Google-styled pill button wired to SHA-1-independent Google Web Sign-In
                 Surface(
                     color = Color.White,
                     shape = CircleShape,
                     border = BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.25f) else Color(0xFFDADCE0)),
-                    shadowElevation = if (isDark) 0.dp else 2.dp,
+                    shadowElevation = if (isDark) 2.dp else 3.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp)
                         .clip(CircleShape)
                         .clickable(
                             enabled = !accountState.isAuthLoading,
-                            onClick = onGoogleSignIn
+                            onClick = onGoogleWebSignIn
                         )
-                        .testTag("onboarding_google_btn")
+                        .testTag("onboarding_google_web_btn")
                 ) {
                     Row(
                         modifier = Modifier
@@ -1124,39 +849,6 @@ private fun CenteredGoogleSignInStep(
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // SHA-1-independent Google Web OAuth button (works across any APK signing key)
-                OutlinedButton(
-                    onClick = onGoogleWebSignIn,
-                    enabled = !accountState.isAuthLoading,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, cs.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .testTag("onboarding_google_web_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Public,
-                        contentDescription = null,
-                        tint = cs.primary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = strings.onboardingGoogleWebBtn,
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontFamily = DmSansFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp
-                        ),
-                        color = cs.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
 
             if (accountState.isError && !accountState.syncMessage.isNullOrBlank()) {
@@ -1172,7 +864,7 @@ private fun CenteredGoogleSignInStep(
             }
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
+        Spacer(modifier = Modifier.height(26.dp))
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -1211,6 +903,45 @@ private fun CenteredGoogleSignInStep(
     }
 }
 
+@Composable
+private fun LoginHighlightItem(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier.padding(vertical = 4.dp, horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(cs.primary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = cs.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = DmSansFontFamily,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = cs.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 /**
  * Crisp 4-color official Google "G" mark drawn with exact arcs and horizontal crossbar.
  */
@@ -1227,7 +958,6 @@ private fun GoogleGLogo(
         val arcSize = Size(w - strokeWidth, h - strokeWidth)
         val topLeft = Offset(inset, inset)
 
-        // Blue right & lower-right arc
         drawArc(
             color = Color(0xFF4285F4),
             startAngle = -14f,
@@ -1237,7 +967,6 @@ private fun GoogleGLogo(
             size = arcSize,
             style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
         )
-        // Green bottom arc
         drawArc(
             color = Color(0xFF34A853),
             startAngle = 44f,
@@ -1247,7 +976,6 @@ private fun GoogleGLogo(
             size = arcSize,
             style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
         )
-        // Yellow left arc
         drawArc(
             color = Color(0xFFFBBC05),
             startAngle = 142f,
@@ -1257,7 +985,6 @@ private fun GoogleGLogo(
             size = arcSize,
             style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
         )
-        // Red top arc
         drawArc(
             color = Color(0xFFEA4335),
             startAngle = 222f,
@@ -1267,7 +994,6 @@ private fun GoogleGLogo(
             size = arcSize,
             style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
         )
-        // Blue horizontal crossbar of the "G"
         val barPath = Path().apply {
             moveTo(w * 0.50f, h * 0.42f)
             lineTo(w * 0.99f, h * 0.42f)
