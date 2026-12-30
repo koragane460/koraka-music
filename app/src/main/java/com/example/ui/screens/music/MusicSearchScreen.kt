@@ -77,6 +77,7 @@ import com.example.ui.components.KorakaFullBleedHeroHeader
 import com.example.ui.components.TrackRowItem
 import com.example.ui.components.TrackSquareCard
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LocalKorakaHasWallpaper
 import com.example.ui.theme.LocalKorakaStrings
 
 private data class EditorialGenre(
@@ -131,12 +132,13 @@ fun MusicSearchScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val strings = LocalKorakaStrings.current
+    val hasWallpaper = LocalKorakaHasWallpaper.current
     var isFocused by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(cs.background),
+            .background(if (hasWallpaper) Color.Transparent else cs.background),
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         if (query.isBlank()) {

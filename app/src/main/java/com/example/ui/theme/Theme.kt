@@ -50,6 +50,7 @@ enum class KorakaAccentPalette(
 val LocalKorakaSurfaceStyle = compositionLocalOf { KorakaSurfaceStyle.LIQUID_GLASS }
 val LocalIsKorakaDark = compositionLocalOf { true }
 val LocalKorakaAccent = compositionLocalOf { KorakaAccentPalette.SAGE }
+val LocalKorakaHasWallpaper = compositionLocalOf { false }
 
 private fun buildDarkScheme(accent: KorakaAccentPalette): ColorScheme = darkColorScheme(
     primary = accent.darkPrimary,
@@ -123,6 +124,7 @@ fun KorakaTheme(
     surfaceStyle: String = "Liquid Glass",
     accentPalette: String = "Sage",
     languageCode: String = "en",
+    hasCustomWallpaper: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -139,7 +141,8 @@ fun KorakaTheme(
         LocalIsKorakaDark provides useDark,
         LocalKorakaSurfaceStyle provides style,
         LocalKorakaAccent provides accent,
-        LocalKorakaStrings provides strings
+        LocalKorakaStrings provides strings,
+        LocalKorakaHasWallpaper provides hasCustomWallpaper
     ) {
         MaterialTheme(
             colorScheme = if (useDark) buildDarkScheme(accent) else buildLightScheme(accent),

@@ -69,6 +69,7 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.TrackRowItem
 import com.example.ui.components.TrackSquareCard
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LocalKorakaHasWallpaper
 import com.example.ui.theme.LocalKorakaStrings
 import com.example.ui.viewmodel.MusicHomeUiState
 import androidx.compose.material.icons.rounded.Album
@@ -134,6 +135,7 @@ fun MusicHomeScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val strings = LocalKorakaStrings.current
+    val hasWallpaper = LocalKorakaHasWallpaper.current
     val listState = rememberLazyListState()
 
     val greeting by remember(strings) {
@@ -174,7 +176,7 @@ fun MusicHomeScreen(
         state = listState,
         modifier = modifier
             .fillMaxSize()
-            .background(cs.background),
+            .background(if (hasWallpaper) Color.Transparent else cs.background),
         contentPadding = PaddingValues(bottom = 176.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {

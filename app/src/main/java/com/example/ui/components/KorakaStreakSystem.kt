@@ -633,14 +633,13 @@ fun DailyStreakGuideSheet(
 @Composable
 fun FriendStreakBadgePill(
     days: Int,
-    showStarterProgress: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") showStarterProgress: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (days < 3 && !showStarterProgress) return
-    val isActive = days >= 3
-    val tier = if (isActive) resolveFriendStreakTier(days) else friendStreakMilestones.first()
-    val colors = if (isActive) tier.colors else listOf(Color(0xFF94A3B8), Color(0xFFCBD5E1), Color(0xFFE2E8F0))
+    if (days <= 0) return
+    val tier = resolveFriendStreakTier(days.coerceAtLeast(1))
+    val tierColor = tier.colors.last()
 
     Row(
         modifier = modifier
@@ -653,19 +652,19 @@ fun FriendStreakBadgePill(
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         KorakaTieredFlame(
-            colors = colors,
-            level = if (isActive) tier.level.coerceAtMost(5) else 1,
-            size = 16.dp,
-            animated = isActive
+            colors = tier.colors,
+            level = tier.level.coerceAtMost(5),
+            size = 20.dp,
+            animated = true
         )
         Text(
-            text = if (isActive) "${days}d" else "${days}/3",
-            style = MaterialTheme.typography.labelSmall.copy(
+            text = "$days",
+            style = MaterialTheme.typography.labelMedium.copy(
                 fontFamily = JetBrainsMono,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 12.sp
             ),
-            color = if (isActive) tier.colors.last() else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = tierColor,
             maxLines = 1
         )
     }

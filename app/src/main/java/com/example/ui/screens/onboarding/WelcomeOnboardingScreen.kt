@@ -72,12 +72,28 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.ui.auth.KORAKA_COUNTRY_CODES
+import com.example.ui.auth.KorakaCountryCode
+import com.example.ui.theme.KorakaSurfaceStyle
+import com.example.ui.theme.LocalKorakaSurfaceStyle
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -149,18 +165,31 @@ fun WelcomeOnboardingScreen(
     onEmailRegister: (email: String, password: String, confirmPassword: String) -> Unit = { _, _, _ -> },
     onSendPhoneOtp: (e164Phone: String, onCodeSent: (verificationId: String) -> Unit) -> Unit = { _, _ -> },
     onVerifyPhoneOtp: (verificationId: String, smsCode: String) -> Unit = { _, _ -> },
+    onRequestPasswordReset: (email: String, onSuccess: () -> Unit) -> Unit = { _, _ -> },
+    onVerifyEmailCode: (enteredCode: String, expectedCode: String, onVerifiedSuccess: () -> Unit) -> Unit = { _, _, _ -> },
+    onCheckEmailVerifiedOnResume: (onVerified: () -> Unit) -> Unit = {},
     initialStep: Int = 0,
     onComplete: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsKorakaDark.current
     val strings = LocalKorakaStrings.current
+    val isIndo = strings.actionClose.equals("Tutup", ignoreCase = true)
     // 0: Welcome, 1: Language, 2: Appearance, 3: App Permissions, 4: Google Sign-In
     var step by remember(initialStep) { mutableIntStateOf(initialStep.coerceIn(0, 4)) }
+    var awaitingEmailCode by remember { mutableStateOf(false) }
+    var isEnteringApp by remember { mutableStateOf(false) }
 
-    LaunchedEffect(accountState.user) {
-        if (step == 4 && accountState.user != null) {
+    LaunchedEffect(isEnteringApp) {
+        if (isEnteringApp) {
+            delay(550L)
             onComplete()
+        }
+    }
+
+    LaunchedEffect(accountState.user, step, awaitingEmailCode) {
+        if (step == 4 && accountState.user != null && !awaitingEmailCode && !isEnteringApp) {
+            isEnteringApp = true
         }
     }
 
@@ -300,12 +329,51 @@ fun WelcomeOnboardingScreen(
                     else -> FullscreenGoogleSignInStep(
                         accountState = accountState,
                         ctaEnterLabel = strings.onboardingSkipHome,
+                        awaitingEmailCode = awaitingEmailCode,
+                        onAwaitingEmailCodeChange = { awaitingEmailCode = it },
                         onGoogleSignIn = onGoogleSignIn,
                         onEmailSignIn = onEmailSignIn,
                         onEmailRegister = onEmailRegister,
                         onSendPhoneOtp = onSendPhoneOtp,
                         onVerifyPhoneOtp = onVerifyPhoneOtp,
-                        onEnterApp = onComplete
+                        onRequestPasswordReset = onRequestPasswordReset,
+                        onVerifyEmailCode = onVerifyEmailCode,
+                        onCheckEmailVerifiedOnResume = onCheckEmailVerifiedOnResume,
+                        onEnterApp = { isEnteringApp = true },
+                        onSkipNow = onComplete
+                    )
+                }
+            }
+        }
+
+        // Smooth animated circular spinner overlay when finishing authentication / verification
+        AnimatedVisibility(
+            visible = isEnteringApp,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(180))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(cs.background.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = cs.primary,
+                        strokeWidth = 3.2.dp,
+                        modifier = Modifier.size(44.dp)
+                    )
+                    Text(
+                        text = if (isIndo) "Memasuki Koraka…" else "Entering Koraka…",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = SoraFontFamily,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = cs.onBackground
                     )
                 }
             }
@@ -647,20 +715,28 @@ private enum class KorakaLoginTab { GOOGLE, EMAIL, PHONE }
  * domain-allowlisted Email Login/Register with password confirmation & eye toggles,
  * and +62-normalized Phone OTP with resend cooldown.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FullscreenGoogleSignInStep(
     accountState: AccountUiState,
     ctaEnterLabel: String,
+    awaitingEmailCode: Boolean,
+    onAwaitingEmailCodeChange: (Boolean) -> Unit,
     onGoogleSignIn: () -> Unit,
     onEmailSignIn: (email: String, password: String) -> Unit,
     onEmailRegister: (email: String, password: String, confirmPassword: String) -> Unit,
     onSendPhoneOtp: (e164Phone: String, onCodeSent: (verificationId: String) -> Unit) -> Unit,
     onVerifyPhoneOtp: (verificationId: String, smsCode: String) -> Unit,
-    onEnterApp: () -> Unit
+    onRequestPasswordReset: (email: String, onSuccess: () -> Unit) -> Unit,
+    onVerifyEmailCode: (enteredCode: String, expectedCode: String, onVerifiedSuccess: () -> Unit) -> Unit,
+    onCheckEmailVerifiedOnResume: (onVerified: () -> Unit) -> Unit,
+    onEnterApp: () -> Unit,
+    onSkipNow: () -> Unit = onEnterApp
 ) {
     val cs = MaterialTheme.colorScheme
     val strings = LocalKorakaStrings.current
     val isDark = LocalIsKorakaDark.current
+    val isLiquidGlass = LocalKorakaSurfaceStyle.current == KorakaSurfaceStyle.LIQUID_GLASS
     val isIndo = strings.actionClose.equals("Tutup", ignoreCase = true)
     val user = accountState.user
     var activeLegalDoc by remember { mutableStateOf<KorakaLegalDoc?>(null) }
@@ -676,13 +752,40 @@ private fun FullscreenGoogleSignInStep(
     var showConfirmPassword by remember { mutableStateOf(false) }
     var localEmailError by remember { mutableStateOf<String?>(null) }
     var emailCooldownSec by remember { mutableIntStateOf(0) }
+    var expectedVerifyCode by remember { mutableStateOf(KorakaAuthValidation.generateVerificationCode7()) }
+    var verifyCodeInput by remember { mutableStateOf("") }
+    var showForgotPasswordDialog by remember { mutableStateOf(false) }
+    var forgotEmailInput by remember { mutableStateOf("") }
+    var awaitingPasswordResetReturn by remember { mutableStateOf(false) }
 
-    // Phone OTP states
+    // Phone OTP + Country Code Picker states
+    var selectedCountry by remember { mutableStateOf(KORAKA_COUNTRY_CODES.first()) }
+    var showCountrySheet by remember { mutableStateOf(false) }
+    var countryQuery by remember { mutableStateOf("") }
     var phoneInput by remember { mutableStateOf("") }
     var otpInput by remember { mutableStateOf("") }
     var verificationId by remember { mutableStateOf<String?>(null) }
     var localPhoneError by remember { mutableStateOf<String?>(null) }
     var otpCooldownSec by remember { mutableIntStateOf(0) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, awaitingEmailCode, awaitingPasswordResetReturn, emailInput, passwordInput) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (awaitingEmailCode) {
+                    onCheckEmailVerifiedOnResume {
+                        onAwaitingEmailCodeChange(false)
+                        onEnterApp()
+                    }
+                } else if (awaitingPasswordResetReturn && emailInput.isNotBlank() && passwordInput.length >= 6) {
+                    awaitingPasswordResetReturn = false
+                    onEmailSignIn(emailInput.trim(), passwordInput)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(emailCooldownSec) {
         if (emailCooldownSec > 0) {
@@ -703,6 +806,28 @@ private fun FullscreenGoogleSignInStep(
         targetValue = (Math.PI * 2).toFloat(),
         animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "wave_phase"
+    )
+
+    // High-contrast surface colors tailored for Liquid Glass dark & light modes
+    val glassTrackBg = when {
+        isLiquidGlass && isDark -> Color(0xFF1A1E24).copy(alpha = 0.92f)
+        isLiquidGlass -> Color.White.copy(alpha = 0.94f)
+        else -> cs.surfaceVariant.copy(alpha = 0.72f)
+    }
+    val glassBorderColor = when {
+        isLiquidGlass && isDark -> Color.White.copy(alpha = 0.24f)
+        isLiquidGlass -> Color(0xFF1C2026).copy(alpha = 0.16f)
+        else -> cs.outlineVariant.copy(alpha = 0.6f)
+    }
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = cs.primary,
+        unfocusedBorderColor = if (isLiquidGlass) glassBorderColor else cs.outlineVariant,
+        focusedTextColor = cs.onBackground,
+        unfocusedTextColor = cs.onBackground,
+        focusedLabelColor = cs.primary,
+        unfocusedLabelColor = cs.onSurface.copy(alpha = 0.78f),
+        focusedContainerColor = if (isLiquidGlass) glassTrackBg.copy(alpha = 0.78f) else Color.Transparent,
+        unfocusedContainerColor = if (isLiquidGlass) glassTrackBg.copy(alpha = 0.64f) else Color.Transparent
     )
 
     Column(
@@ -748,7 +873,7 @@ private fun FullscreenGoogleSignInStep(
                     "Favorites, lyrics & friends stay synced."
                 },
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
-                color = cs.onSurfaceVariant,
+                color = cs.onSurface.copy(alpha = 0.78f),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -762,8 +887,8 @@ private fun FullscreenGoogleSignInStep(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(cs.surfaceVariant.copy(alpha = 0.65f))
-                        .border(0.75.dp, cs.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .background(glassTrackBg)
+                        .border(0.9.dp, glassBorderColor, RoundedCornerShape(14.dp))
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
@@ -796,14 +921,14 @@ private fun FullscreenGoogleSignInStep(
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = label,
-                                    tint = if (active) cs.onPrimary else cs.onSurfaceVariant,
+                                    tint = if (active) cs.onPrimary else cs.onSurface.copy(alpha = 0.86f),
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (active) cs.onPrimary else cs.onSurfaceVariant,
+                                    color = if (active) cs.onPrimary else cs.onSurface.copy(alpha = 0.86f),
                                     maxLines = 1
                                 )
                             }
@@ -813,7 +938,86 @@ private fun FullscreenGoogleSignInStep(
                 Spacer(modifier = Modifier.height(14.dp))
             }
 
-            if (user != null) {
+            if (user != null && awaitingEmailCode) {
+                // 7-char uppercase alphanumeric Email Verification Code Card (e.g., B62AK78)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(glassTrackBg)
+                        .border(1.dp, cs.primary.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.VerifiedUser,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Text(
+                        text = if (isIndo) "Masukkan Kode Verifikasi 7 Karakter" else "Enter 7-Character Verification Code",
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = SoraFontFamily, fontWeight = FontWeight.Bold),
+                        color = cs.onBackground,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = if (isIndo) {
+                            "Email verifikasi telah dikirim ke ${user.email.orEmpty()}. Masukkan kode 7 huruf kapital & angka (cth: B62AK78), atau klik konfirmasi di emailmu agar terbaca otomatis."
+                        } else {
+                            "Verification email sent to ${user.email.orEmpty()}. Enter the 7-char uppercase alphanumeric code (e.g. B62AK78), or tap verify in your inbox."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurface.copy(alpha = 0.8f),
+                        textAlign = TextAlign.Center
+                    )
+                    OutlinedTextField(
+                        value = verifyCodeInput,
+                        onValueChange = { verifyCodeInput = KorakaAuthValidation.normalizeVerificationCode7(it) },
+                        label = { Text(if (isIndo) "Kode Verifikasi (7 karakter)" else "7-char Verification Code") },
+                        placeholder = { Text("B62AK78") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                        colors = fieldColors,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("login_email_verify_code_input")
+                    )
+                    Button(
+                        onClick = {
+                            onVerifyEmailCode(verifyCodeInput, expectedVerifyCode) {
+                                onAwaitingEmailCodeChange(false)
+                                onEnterApp()
+                            }
+                        },
+                        enabled = !accountState.isAuthLoading && verifyCodeInput.length == 7,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("login_verify_email_code_btn")
+                    ) {
+                        if (accountState.isAuthLoading) {
+                            CircularProgressIndicator(color = cs.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                        } else {
+                            Text(if (isIndo) "Verifikasi & Masuk" else "Verify & Enter", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            onCheckEmailVerifiedOnResume {
+                                onAwaitingEmailCodeChange(false)
+                                onEnterApp()
+                            }
+                        },
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text(
+                            text = if (isIndo) "Sudah klik verifikasi di email? Cek otomatis" else "Already verified via email? Check now",
+                            color = cs.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            } else if (user != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -841,7 +1045,10 @@ private fun FullscreenGoogleSignInStep(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = user.displayName ?: strings.settingsAccount,
+                            text = KorakaAuthValidation.resolveAccountDisplayName(
+                                user = user,
+                                fallback = strings.settingsAccount
+                            ),
                             style = MaterialTheme.typography.titleSmall.copy(fontFamily = SoraFontFamily, fontWeight = FontWeight.SemiBold),
                             color = cs.onBackground,
                             maxLines = 1,
@@ -971,21 +1178,15 @@ private fun FullscreenGoogleSignInStep(
                     }
 
                     KorakaLoginTab.EMAIL -> {
-                        val fieldColors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = cs.primary,
-                            unfocusedBorderColor = cs.outlineVariant,
-                            focusedTextColor = cs.onBackground,
-                            unfocusedTextColor = cs.onBackground
-                        )
-                        // Login / Register pill toggle
+                        // Login / Register pill toggle with strong contrast on Liquid Glass
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Surface(
-                                color = if (!isRegisterMode) cs.primary.copy(alpha = 0.16f) else Color.Transparent,
+                                color = if (!isRegisterMode) cs.primary else glassTrackBg,
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(0.8.dp, if (!isRegisterMode) cs.primary else cs.outlineVariant),
+                                border = BorderStroke(0.9.dp, if (!isRegisterMode) cs.primary else glassBorderColor),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
@@ -999,15 +1200,15 @@ private fun FullscreenGoogleSignInStep(
                                     Text(
                                         text = if (isIndo) "Masuk" else "Sign In",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = if (!isRegisterMode) cs.primary else cs.onSurfaceVariant,
+                                        color = if (!isRegisterMode) cs.onPrimary else cs.onSurface,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
                             Surface(
-                                color = if (isRegisterMode) cs.primary.copy(alpha = 0.16f) else Color.Transparent,
+                                color = if (isRegisterMode) cs.primary else glassTrackBg,
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(0.8.dp, if (isRegisterMode) cs.primary else cs.outlineVariant),
+                                border = BorderStroke(0.9.dp, if (isRegisterMode) cs.primary else glassBorderColor),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
@@ -1021,7 +1222,7 @@ private fun FullscreenGoogleSignInStep(
                                     Text(
                                         text = if (isIndo) "Daftar" else "Register",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = if (isRegisterMode) cs.primary else cs.onSurfaceVariant,
+                                        color = if (isRegisterMode) cs.onPrimary else cs.onSurface,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -1083,7 +1284,27 @@ private fun FullscreenGoogleSignInStep(
                             modifier = Modifier.fillMaxWidth().testTag("login_password_input")
                         )
 
-                        if (isRegisterMode) {
+                        if (!isRegisterMode) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        forgotEmailInput = emailInput
+                                        showForgotPasswordDialog = true
+                                    },
+                                    modifier = Modifier.height(48.dp).testTag("login_forgot_password_btn")
+                                ) {
+                                    Text(
+                                        text = if (isIndo) "Lupa Password?" else "Forgot Password?",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = cs.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        } else {
                             Spacer(modifier = Modifier.height(8.dp))
                             OutlinedTextField(
                                 value = confirmPasswordInput,
@@ -1119,7 +1340,7 @@ private fun FullscreenGoogleSignInStep(
                             Text(err, style = MaterialTheme.typography.labelSmall, color = cs.error, textAlign = TextAlign.Center)
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Button(
                             onClick = {
                                 val err = KorakaAuthValidation.validateEmailError(emailInput, isIndo)
@@ -1134,8 +1355,12 @@ private fun FullscreenGoogleSignInStep(
                                     localEmailError = null
                                     emailCooldownSec = 3
                                     if (isRegisterMode) {
+                                        expectedVerifyCode = KorakaAuthValidation.generateVerificationCode7()
+                                        verifyCodeInput = ""
+                                        onAwaitingEmailCodeChange(true)
                                         onEmailRegister(emailInput.trim(), passwordInput, confirmPasswordInput)
                                     } else {
+                                        onAwaitingEmailCodeChange(false)
                                         onEmailSignIn(emailInput.trim(), passwordInput)
                                     }
                                 }
@@ -1155,39 +1380,72 @@ private fun FullscreenGoogleSignInStep(
                     }
 
                     KorakaLoginTab.PHONE -> {
-                        val fieldColors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = cs.primary,
-                            unfocusedBorderColor = cs.outlineVariant,
-                            focusedTextColor = cs.onBackground,
-                            unfocusedTextColor = cs.onBackground
-                        )
-                        OutlinedTextField(
-                            value = phoneInput,
-                            onValueChange = {
-                                phoneInput = it
-                                localPhoneError = null
-                            },
-                            label = { Text(if (isIndo) "Nomor HP (+62 / 0812…)" else "Phone number (+62…)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            trailingIcon = {
-                                if (phoneInput.isNotEmpty()) {
-                                    IconButton(onClick = {
-                                        phoneInput = ""
-                                        localPhoneError = null
-                                    }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Hapus nomor", modifier = Modifier.size(18.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                color = glassTrackBg,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, glassBorderColor),
+                                modifier = Modifier
+                                    .height(56.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        countryQuery = ""
+                                        showCountrySheet = true
                                     }
+                                    .testTag("login_country_picker_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(selectedCountry.flag, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        text = selectedCountry.dialCode,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = cs.onSurface
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = "Pilih kode negara",
+                                        tint = cs.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
-                            },
-                            colors = fieldColors,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("login_phone_input")
-                        )
+                            }
+
+                            OutlinedTextField(
+                                value = phoneInput,
+                                onValueChange = {
+                                    phoneInput = it
+                                    localPhoneError = null
+                                },
+                                label = { Text(if (isIndo) "Nomor HP (0812…)" else "Phone number") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                trailingIcon = {
+                                    if (phoneInput.isNotEmpty()) {
+                                        IconButton(onClick = {
+                                            phoneInput = ""
+                                            localPhoneError = null
+                                        }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Hapus nomor", modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                },
+                                colors = fieldColors,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f).testTag("login_phone_input")
+                            )
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(
                             onClick = {
-                                val normalized = KorakaAuthValidation.normalizePhoneNumber(phoneInput)
+                                val normalized = KorakaAuthValidation.normalizePhoneNumber(phoneInput, selectedCountry.dialCode)
                                 if (normalized == null) {
                                     localPhoneError = if (isIndo) "Format nomor HP tidak valid." else "Invalid phone number format."
                                 } else {
@@ -1254,13 +1512,13 @@ private fun FullscreenGoogleSignInStep(
 
                 Spacer(modifier = Modifier.height(4.dp))
                 TextButton(
-                    onClick = onEnterApp,
+                    onClick = onSkipNow,
                     modifier = Modifier.height(48.dp).testTag("onboarding_skip_login_btn")
                 ) {
                     Text(
                         text = if (isIndo) "Nanti dulu, dengarkan musik" else "Skip for now, listen to music",
                         style = MaterialTheme.typography.labelLarge.copy(fontFamily = DmSansFontFamily, fontWeight = FontWeight.Medium),
-                        color = cs.onSurfaceVariant
+                        color = cs.onSurface.copy(alpha = 0.85f)
                     )
                 }
             }
@@ -1334,6 +1592,140 @@ private fun FullscreenGoogleSignInStep(
 
     activeLegalDoc?.let { doc ->
         KorakaLegalDialog(doc = doc, onDismiss = { activeLegalDoc = null })
+    }
+
+    if (showForgotPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { showForgotPasswordDialog = false },
+            title = {
+                Text(
+                    text = if (isIndo) "Lupa Kata Sandi" else "Reset Password",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (isIndo) {
+                            "Masukkan email akunmu. Kami akan mengirimkan instruksi pemulihan langsung ke kotak masuk tanpa menampilkan tautan di sini."
+                        } else {
+                            "Enter your account email. We will send recovery instructions directly to your inbox."
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = forgotEmailInput,
+                        onValueChange = { forgotEmailInput = it },
+                        label = { Text("Email") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth().testTag("forgot_password_email_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val clean = forgotEmailInput.trim()
+                        if (KorakaAuthValidation.validateEmailError(clean, isIndo) == null) {
+                            awaitingPasswordResetReturn = true
+                            onRequestPasswordReset(clean) {
+                                showForgotPasswordDialog = false
+                            }
+                        } else {
+                            localEmailError = KorakaAuthValidation.validateEmailError(clean, isIndo)
+                            showForgotPasswordDialog = false
+                        }
+                    }
+                ) {
+                    Text(if (isIndo) "Kirim Reset" else "Send Reset")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showForgotPasswordDialog = false }) {
+                    Text(strings.actionClose)
+                }
+            }
+        )
+    }
+
+    if (showCountrySheet) {
+        val filteredCountries = remember(countryQuery) {
+            val q = countryQuery.trim().lowercase()
+            if (q.isEmpty()) KORAKA_COUNTRY_CODES
+            else KORAKA_COUNTRY_CODES.filter {
+                it.name.lowercase().contains(q) ||
+                    it.dialCode.contains(q) ||
+                    it.iso.lowercase().contains(q)
+            }
+        }
+        ModalBottomSheet(
+            onDismissRequest = { showCountrySheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = cs.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = if (isIndo) "Pilih Kode Negara" else "Select Country Code",
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = SoraFontFamily, fontWeight = FontWeight.Bold),
+                    color = cs.onSurface
+                )
+                OutlinedTextField(
+                    value = countryQuery,
+                    onValueChange = { countryQuery = it },
+                    placeholder = { Text(if (isIndo) "Cari negara atau +kode…" else "Search country or +code…") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("country_search_input")
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .testTag("country_picker_sheet")
+                ) {
+                    items(filteredCountries, key = { "${it.iso}_${it.dialCode}" }) { country ->
+                        val isChosen = country.iso == selectedCountry.iso && country.dialCode == selectedCountry.dialCode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isChosen) cs.primary.copy(alpha = 0.14f) else Color.Transparent)
+                                .clickable {
+                                    selectedCountry = country
+                                    showCountrySheet = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(country.flag, style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                text = country.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = cs.onSurface,
+                                fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = country.dialCode,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = cs.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.3f))
+                    }
+                }
+            }
+        }
     }
 }
 

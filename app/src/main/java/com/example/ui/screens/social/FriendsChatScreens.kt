@@ -1,6 +1,18 @@
 package com.example.ui.screens.social
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,11 +40,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
@@ -40,12 +55,15 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,16 +87,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.MusicTrack
@@ -93,6 +117,7 @@ import com.example.ui.components.ErrorStateBanner
 import com.example.ui.components.FriendStreakBadgePill
 import com.example.ui.components.KorakaFullBleedHeroHeader
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LocalKorakaHasWallpaper
 import com.example.ui.theme.LocalKorakaStrings
 import com.example.ui.viewmodel.AccountUiState
 import kotlinx.coroutines.delay
@@ -126,13 +151,17 @@ fun FriendsHubScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val strings = LocalKorakaStrings.current
+    val hasWallpaper = LocalKorakaHasWallpaper.current
     val clipboard = LocalClipboardManager.current
     var pendingDeleteFriend by remember { mutableStateOf<FriendListItem?>(null) }
+    val activeStoryUids = remember(stories) {
+        stories.filter { it.isActive() }.map { it.authorUid }.toSet()
+    }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(cs.background),
+            .background(if (hasWallpaper) Color.Transparent else cs.background),
         contentPadding = PaddingValues(bottom = 176.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -497,16 +526,21 @@ fun FriendsHubScreen(
                             .testTag("friend_row_${friend.friendKorakaId}"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val friendHasStory = friend.friendUid in activeStoryUids
                         UserAvatarWithStatus(
                             photoUrl = friend.friendPhotoUrl,
                             name = friend.friendName,
                             isOnline = friend.isOnline,
-                            sizeDp = 52
+                            sizeDp = 52,
+                            hasStory = friendHasStory,
+                            onAvatarClick = if (friendHasStory) {
+                                { onOpenAuthorStories(friend.friendUid) }
+                            } else null
                         )
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -632,6 +666,7 @@ fun AddFriendScreen(
     BackHandler(onBack = onBack)
     val cs = MaterialTheme.colorScheme
     val strings = LocalKorakaStrings.current
+    val hasWallpaper = LocalKorakaHasWallpaper.current
     val clipboard = LocalClipboardManager.current
     var query by remember { mutableStateOf("") }
     var sentRequestUids by remember { mutableStateOf(setOf<String>()) }
@@ -643,7 +678,7 @@ fun AddFriendScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(cs.background)
+            .background(if (hasWallpaper) Color.Transparent else cs.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -838,11 +873,11 @@ fun AddFriendScreen(
             }
         }
 
-        // Scrollable Results & Discovery Section
+        // Scrollable Results & Discovery Section (unboxed edge-to-edge layout)
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             if (query.isBlank()) {
                 if (suggestedUsers.isNotEmpty()) {
@@ -852,7 +887,7 @@ fun AddFriendScreen(
                             style = MaterialTheme.typography.titleSmall,
                             color = cs.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(bottom = 2.dp)
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
                         )
                     }
                     itemsIndexed(suggestedUsers, key = { i, p -> "sug_${i}_${p.userId}" }) { _, profile ->
@@ -972,22 +1007,13 @@ private fun RedesignedUserResultCard(
     onChatNow: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    Surface(
-        color = cs.surfaceVariant.copy(alpha = 0.72f),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(
-            width = if (profile.isOnline) 1.dp else 0.75.dp,
-            color = if (profile.isOnline) OnlineGreen.copy(alpha = 0.55f) else cs.outlineVariant
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onChatNow)
-    ) {
+    val strings = LocalKorakaStrings.current
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .clickable(onClick = onChatNow)
+                .padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             UserAvatarWithStatus(
@@ -999,7 +1025,7 @@ private fun RedesignedUserResultCard(
             Spacer(modifier = Modifier.width(12.dp))
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1036,49 +1062,78 @@ private fun RedesignedUserResultCard(
                 }
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Button(
+            val actionState = when {
+                alreadyAdded -> 2
+                requestSent -> 1
+                else -> 0
+            }
+            IconButton(
                 onClick = onPrimaryAction,
                 enabled = !requestSent || alreadyAdded,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = when {
-                        alreadyAdded -> cs.primaryContainer
-                        requestSent -> cs.surface
-                        else -> cs.primary
-                    },
-                    contentColor = when {
-                        alreadyAdded -> cs.primary
-                        requestSent -> cs.onSurfaceVariant
-                        else -> cs.onPrimary
-                    }
-                ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                 modifier = Modifier
-                    .height(48.dp)
+                    .size(48.dp)
                     .testTag("add_user_${profile.korakaId}")
             ) {
-                Icon(
-                    imageVector = when {
-                        alreadyAdded -> Icons.Rounded.ChatBubbleOutline
-                        requestSent -> Icons.Rounded.Check
-                        else -> Icons.Rounded.PersonAdd
+                AnimatedContent(
+                    targetState = actionState,
+                    transitionSpec = {
+                        (scaleIn(tween(220)) + fadeIn(tween(220))) togetherWith (scaleOut(tween(140)) + fadeOut(tween(140)))
                     },
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = when {
-                        alreadyAdded -> LocalKorakaStrings.current.friendsChatNow
-                        requestSent -> LocalKorakaStrings.current.friendsRequested
-                        else -> LocalKorakaStrings.current.friendsAddBtn
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
+                    label = "add_friend_action_morph"
+                ) { state ->
+                    when (state) {
+                        2 -> Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(cs.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChatBubbleOutline,
+                                contentDescription = strings.friendsChatNow,
+                                tint = cs.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        1 -> Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(cs.surfaceVariant)
+                                .border(0.75.dp, cs.outlineVariant, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = strings.friendsRequested,
+                                tint = cs.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        else -> Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(cs.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = strings.friendsAddBtn,
+                                tint = cs.onPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
+        HorizontalDivider(
+            color = cs.outlineVariant.copy(alpha = 0.45f),
+            thickness = 0.6.dp,
+            modifier = Modifier.padding(start = 80.dp, end = 18.dp)
+        )
     }
 }
 
@@ -1090,17 +1145,41 @@ fun ChatConversationScreen(
     messages: List<ChatMessageItem>,
     currentlyPlayingTrack: MusicTrack?,
     onBack: () -> Unit,
-    onSendMessage: (text: String, sharedTrack: MusicTrack?) -> Unit,
+    onSendMessage: (text: String, sharedTrack: MusicTrack?, mediaUri: String?, mediaType: String?) -> Unit,
     onTypingChange: (Boolean) -> Unit,
     onPlaySharedTrack: (MusicTrack) -> Unit,
     friendStreakDays: Int = 0,
-    onOpenFriendStreakGuide: () -> Unit = {}
+    onOpenFriendStreakGuide: () -> Unit = {},
+    friendHasStory: Boolean = false,
+    onOpenFriendStory: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val strings = LocalKorakaStrings.current
+    val hasWallpaper = LocalKorakaHasWallpaper.current
     val listState = rememberLazyListState()
     var messageDraft by remember(friend.friendUid) { mutableStateOf("") }
+    var previewMedia by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+
+    val mediaPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    pickedUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val mime = context.contentResolver.getType(pickedUri).orEmpty()
+            val mediaType = if (mime.startsWith("video")) "video" else "image"
+            val caption = messageDraft.trim()
+            onSendMessage(caption, null, pickedUri.toString(), mediaType)
+            messageDraft = ""
+            onTypingChange(false)
+        }
+    }
 
     val peerIsTyping = room?.typingByUid?.get(friend.friendUid) == true
     val statusText = when {
@@ -1140,15 +1219,14 @@ fun ChatConversationScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(cs.background)
+            .background(if (hasWallpaper) Color.Transparent else cs.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
     ) {
-        // Clean iPhone-style top chat bar
+        // Calm modern top chat bar (no neon borders/glows)
         Surface(
-            color = cs.surface,
-            tonalElevation = 1.dp,
+            color = cs.surface.copy(alpha = if (hasWallpaper) 0.88f else 1f),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -1164,10 +1242,15 @@ fun ChatConversationScreen(
                     photoUrl = friend.friendPhotoUrl,
                     name = friend.friendName,
                     isOnline = friend.isOnline,
-                    sizeDp = 40
+                    sizeDp = 42,
+                    hasStory = friendHasStory,
+                    onAvatarClick = if (friendHasStory) onOpenFriendStory else null
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1186,7 +1269,7 @@ fun ChatConversationScreen(
                         }
                         FriendStreakBadgePill(
                             days = friendStreakDays,
-                            showStarterProgress = true,
+                            showStarterProgress = false,
                             onClick = onOpenFriendStreakGuide
                         )
                     }
@@ -1202,7 +1285,7 @@ fun ChatConversationScreen(
                     IconButton(
                         onClick = {
                             val caption = messageDraft.trim().ifBlank { currentlyPlayingTrack.title }
-                            onSendMessage(caption, currentlyPlayingTrack)
+                            onSendMessage(caption, currentlyPlayingTrack, null, null)
                             messageDraft = ""
                         },
                         modifier = Modifier.testTag("chat_share_playing_btn")
@@ -1216,7 +1299,7 @@ fun ChatConversationScreen(
                 }
             }
         }
-        HorizontalDivider(color = cs.outlineVariant, thickness = 0.75.dp)
+        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.65f), thickness = 0.6.dp)
 
         // Real-time Messages Feed
         LazyColumn(
@@ -1249,6 +1332,9 @@ fun ChatConversationScreen(
                         message = msg,
                         isMine = isMine,
                         tapToPlayLabel = strings.friendsTapToPlay,
+                        onOpenMediaPreview = { uri, isVideo ->
+                            previewMedia = uri to isVideo
+                        },
                         onPlayTrack = {
                             val title = msg.sharedTrackTitle ?: return@ChatMessageBubble
                             onPlaySharedTrack(
@@ -1266,33 +1352,75 @@ fun ChatConversationScreen(
             }
         }
 
-        HorizontalDivider(color = cs.outlineVariant, thickness = 0.75.dp)
-
-        // Pinned iMessage-inspired Bottom Composer
+        // WhatsApp-style Bottom Pill Composer with integrated Photo/Video Picker + Circular Send
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(cs.surface)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .background(if (hasWallpaper) Color.Transparent else cs.background)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedTextField(
-                value = messageDraft,
-                onValueChange = { messageDraft = it },
-                placeholder = { Text(strings.friendsMsgPlaceholder, color = cs.onSurfaceVariant) },
-                maxLines = 4,
-                shape = RoundedCornerShape(22.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = cs.surfaceVariant,
-                    unfocusedContainerColor = cs.surfaceVariant,
-                    focusedBorderColor = cs.primary,
-                    unfocusedBorderColor = cs.outlineVariant
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("chat_message_input")
-            )
+            Surface(
+                color = cs.surfaceVariant.copy(alpha = 0.94f),
+                shape = RoundedCornerShape(26.dp),
+                border = BorderStroke(0.75.dp, cs.outlineVariant),
+                modifier = Modifier.weight(1f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (messageDraft.isEmpty()) {
+                            Text(
+                                text = strings.friendsMsgPlaceholder,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = messageDraft,
+                            onValueChange = { messageDraft = it },
+                            textStyle = TextStyle(
+                                color = cs.onSurface,
+                                fontSize = 15.sp
+                            ),
+                            cursorBrush = SolidColor(cs.primary),
+                            maxLines = 4,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("chat_message_input")
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            mediaPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                            )
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("chat_attach_media_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Image,
+                            contentDescription = "Lampirkan Foto atau Video",
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
             Surface(
                 color = if (messageDraft.isNotBlank()) cs.primary else cs.surfaceVariant,
                 shape = CircleShape,
@@ -1302,7 +1430,7 @@ fun ChatConversationScreen(
                     .clickable(enabled = messageDraft.isNotBlank()) {
                         val toSend = messageDraft.trim()
                         if (toSend.isNotBlank()) {
-                            onSendMessage(toSend, null)
+                            onSendMessage(toSend, null, null, null)
                             messageDraft = ""
                             onTypingChange(false)
                         }
@@ -1320,6 +1448,55 @@ fun ChatConversationScreen(
             }
         }
     }
+
+    previewMedia?.let { (mediaUri, isVideo) ->
+        Dialog(
+            onDismissRequest = { previewMedia = null },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            BackHandler { previewMedia = null }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                if (isVideo) {
+                    KorakaStoryVideoPlayer(
+                        mediaUri = mediaUri,
+                        isPaused = false,
+                        muted = false,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    AsyncImage(
+                        model = Uri.parse(mediaUri),
+                        contentDescription = "Pratinjau Media Chat",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                IconButton(
+                    onClick = { previewMedia = null },
+                    modifier = Modifier
+                        .statusBarsPadding()
+                        .padding(12.dp)
+                        .size(48.dp)
+                        .align(Alignment.TopStart)
+                        .testTag("chat_media_preview_close_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = strings.actionBack,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1327,6 +1504,7 @@ private fun ChatMessageBubble(
     message: ChatMessageItem,
     isMine: Boolean,
     tapToPlayLabel: String,
+    onOpenMediaPreview: (uri: String, isVideo: Boolean) -> Unit,
     onPlayTrack: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -1350,9 +1528,45 @@ private fun ChatMessageBubble(
             modifier = Modifier.widthIn(min = 84.dp, max = 296.dp)
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (!message.localMediaUri.isNullOrBlank()) {
+                    val isVideo = message.mediaType == "video"
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(4f / 3f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black.copy(alpha = 0.35f))
+                            .clickable { onOpenMediaPreview(message.localMediaUri, isVideo) }
+                    ) {
+                        AsyncImage(
+                            model = Uri.parse(message.localMediaUri),
+                            contentDescription = if (isVideo) "Video lampiran" else "Foto lampiran",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (isVideo) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.6f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Putar Video",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (!message.sharedTrackTitle.isNullOrBlank()) {
                     Surface(
                         color = if (isMine) cs.onPrimary.copy(alpha = 0.14f) else cs.background,
@@ -1403,11 +1617,13 @@ private fun ChatMessageBubble(
                     }
                 }
 
-                Text(
-                    text = message.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = textColor
-                )
+                if (message.text.isNotBlank()) {
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = textColor
+                    )
+                }
 
                 Row(
                     modifier = Modifier.align(Alignment.End),
@@ -1489,16 +1705,34 @@ private fun UserAvatarWithStatus(
     photoUrl: String,
     name: String,
     isOnline: Boolean,
-    sizeDp: Int
+    sizeDp: Int,
+    hasStory: Boolean = false,
+    onAvatarClick: (() -> Unit)? = null
 ) {
     val cs = MaterialTheme.colorScheme
-    Box(modifier = Modifier.size(sizeDp.dp)) {
+    val storyRingBrush = remember {
+        Brush.sweepGradient(
+            listOf(Color(0xFFF59E0B), Color(0xFFEC4899), Color(0xFF8B5CF6), Color(0xFF10B981), Color(0xFFF59E0B))
+        )
+    }
+    val clickModifier = if (onAvatarClick != null) Modifier.clickable(onClick = onAvatarClick) else Modifier
+
+    Box(modifier = Modifier.size(sizeDp.dp).then(clickModifier)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    if (hasStory) {
+                        Modifier
+                            .border(2.2.dp, storyRingBrush, CircleShape)
+                            .padding(3.dp)
+                    } else {
+                        Modifier
+                    }
+                )
                 .clip(CircleShape)
                 .background(cs.primaryContainer)
-                .border(0.8.dp, cs.outlineVariant, CircleShape),
+                .border(0.75.dp, cs.outlineVariant, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             if (photoUrl.isNotBlank()) {

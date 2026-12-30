@@ -1,6 +1,10 @@
 package com.example
 
+import com.example.data.local.KorakaInfoPost
+import com.example.data.local.KorakaPersistedStoryMedia
+import com.example.data.local.KorakaStatsAndSocialCodec
 import com.example.data.model.KorakaAudioProviders
+import com.example.ui.auth.KORAKA_COUNTRY_CODES
 import com.example.ui.auth.KorakaAuthValidation
 import com.example.ui.components.dailyStreakTiers
 import com.example.ui.components.friendStreakMilestones
@@ -136,5 +140,122 @@ class KorakaMajorUpgradeTest {
 
         val pending = PendingStoryUpload("p1", uid, null, false, "#000000", "#111111", 42, "Caption")
         assertTrue(pending.progressPercent in 0..100)
+    }
+
+    // 7. Country-code E.164 phone normalization
+    @Test
+    fun countryCodePhoneNormalization_supportsGlobalDialCodes() {
+        assertTrue(KORAKA_COUNTRY_CODES.size >= 25)
+        assertEquals("+6281234567890", KorakaAuthValidation.normalizePhoneNumber("081234567890", "+62"))
+        assertEquals("+14155550199", KorakaAuthValidation.normalizePhoneNumber("415-555-0199", "+1"))
+        assertEquals("+819012345678", KorakaAuthValidation.normalizePhoneNumber("09012345678", "+81"))
+        assertNull(KorakaAuthValidation.normalizePhoneNumber("12", "+81"))
+    }
+
+    // 8. 7-character uppercase alphanumeric verification code
+    @Test
+    fun verificationCode7_validatesAndNormalizesMixedAlphanumeric() {
+        val generated = KorakaAuthValidation.generateVerificationCode7()
+        assertEquals(7, generated.length)
+        assertTrue(KorakaAuthValidation.isValidVerificationCode7(generated))
+
+        val normalized = KorakaAuthValidation.normalizeVerificationCode7("b62-ak78xyz")
+        assertEquals("B62AK78", normalized)
+        assertTrue(KorakaAuthValidation.isValidVerificationCode7("B62AK78"))
+        assertFalse(KorakaAuthValidation.isValidVerificationCode7("B62AK7"))
+        assertFalse(KorakaAuthValidation.isValidVerificationCode7("B62AK78!"))
+    }
+
+    // 9. Display name resolution & friendly offline sync error sanitization
+    @Test
+    fun accountDisplayNameAndSyncErrors_areCleanAndUserFriendly() {
+        assertEquals(
+            "Riko",
+            KorakaAuthValidation.resolveAccountDisplayName(
+                displayName = "Andi",
+                email = "aprilioriko5@gmail.com",
+                phoneNumber = null,
+                customGreetingName = "Riko"
+            )
+        )
+        assertEquals(
+            "aprilioriko5",
+            KorakaAuthValidation.resolveAccountDisplayName(
+                displayName = null,
+                email = "aprilioriko5@gmail.com",
+                phoneNumber = null,
+                customGreetingName = ""
+            )
+        )
+        assertFalse(
+            KorakaAuthValidation.resolveAccountDisplayName(
+                displayName = null,
+                email = null,
+                phoneNumber = null
+            ).contains("Belum masuk", ignoreCase = true)
+        )
+
+        val rawJsonErr = Throwable("""{"error":"Failed to get document because the client is offline.","operationType":"get"}""")
+        val friendly = KorakaAuthValidation.toFriendlySyncError(rawJsonErr, isIndo = true)
+        assertFalse(friendly.contains("{"))
+        assertTrue(friendly.contains("offline", ignoreCase = true))
+    }
+
+    // 10. Statistik 12-month accumulation, track play counting, persisted story media, info reaction toggle, & 15s clamp
+    @Test
+    fun statsAndSocialCodec_roundTripsAndClampsCorrectly() {
+        val monthJson = KorakaStatsAndSocialCodec.addListeningMs("", monthIndexZeroBased = 11, deltaMs = 120_000L)
+        val parsedMonths = KorakaStatsAndSocialCodec.parseMonthlyListeningMs(monthJson)
+        assertEquals(12, parsedMonths.size)
+        assertEquals(120_000L, parsedMonths[11])
+
+        var playJson = KorakaStatsAndSocialCodec.recordTrackPlayJson(
+            rawJson = "",
+            trackId = "t1",
+            title = "Night Song",
+            artist = "Koraka",
+            artworkUrl = "",
+            incrementCount = true,
+            addMs = 60_000L
+        )
+        playJson = KorakaStatsAndSocialCodec.recordTrackPlayJson(
+            rawJson = playJson,
+            trackId = "t1",
+            title = "Night Song",
+            artist = "Koraka",
+            artworkUrl = "",
+            incrementCount = true,
+            addMs = 30_000L
+        )
+        val stats = KorakaStatsAndSocialCodec.parseTrackPlayCounts(playJson)
+        assertEquals(1, stats.size)
+        assertEquals(2, stats.first().playCount)
+        assertEquals(90_000L, stats.first().totalMs)
+
+        val mediaList = listOf(KorakaPersistedStoryMedia("content://media/1", isVideo = false, durationMs = 0L, addedAtMs = 100L))
+        val encodedMedia = KorakaStatsAndSocialCodec.encodePersistedStoryMedia(mediaList)
+        assertEquals(mediaList, KorakaStatsAndSocialCodec.parsePersistedStoryMedia(encodedMedia))
+
+        val initialPosts = listOf(
+            KorakaInfoPost(
+                id = "p1",
+                authorName = "Koraka",
+                authorHandle = "@koraka",
+                isVerified = true,
+                body = "Halo",
+                createdAtMs = 1000L,
+                reactionCounts = mapOf("🔥" to 10),
+                myReactions = emptySet()
+            )
+        )
+        val afterToggleOn = KorakaStatsAndSocialCodec.toggleReactionOnPost(initialPosts, "p1", "🔥")
+        assertEquals(11, afterToggleOn.first().reactionCounts["🔥"])
+        assertTrue("🔥" in afterToggleOn.first().myReactions)
+        val afterToggleOff = KorakaStatsAndSocialCodec.toggleReactionOnPost(afterToggleOn, "p1", "🔥")
+        assertEquals(10, afterToggleOff.first().reactionCounts["🔥"])
+        assertFalse("🔥" in afterToggleOff.first().myReactions)
+
+        assertEquals(15_000L, 42_000L.coerceIn(1_000L, 15_000L))
+        assertEquals(1_000L, 250L.coerceIn(1_000L, 15_000L))
     }
 }

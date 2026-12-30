@@ -224,7 +224,7 @@ fun NowPlayingScreen(
     var showVideoUnavailableSheet by remember { mutableStateOf(false) }
     var showProviderSheet by remember { mutableStateOf(false) }
 
-    val isFullYtPlaying = isCurrentYtActive
+    val isFullYtPlaying = isCurrentYtActive && (ytState.isPlaying || ytState.positionMs > 0L)
     val showYtStage = showVideoPlayer && !showLyrics && canShowYtVideo && !ytState.hasFailedAll
 
     // Only manage the visual cutout slot — NEVER pause or stop the persistent YouTube stream!
@@ -312,6 +312,7 @@ fun NowPlayingScreen(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                         .testTag("player_provider_switcher")
                 ) {
+                    val ytActuallyPlaying = isFullYtPlaying || (activeAudioProvider == "youtube" && isCurrentYtActive && ytState.positionMs > 0L)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -319,13 +320,14 @@ fun NowPlayingScreen(
                         Text(
                             text = when {
                                 showLyrics -> strings.playerLyrics.uppercase()
-                                isFullYtPlaying || activeAudioProvider == "youtube" -> "FULL • YOUTUBE"
+                                ytActuallyPlaying -> "FULL • YOUTUBE"
                                 activeAudioProvider == "mirror" -> "FULL • MIRROR"
                                 track.isFullTrack && playerState.durationMs > 35_000L -> "FULL • ${track.sourceLabel.uppercase()}"
+                                !track.isFullTrack && playerState.durationMs in 1..35_000L -> "PREVIEW 30D"
                                 else -> strings.playerNowPlaying.uppercase()
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isFullYtPlaying || activeAudioProvider == "youtube" || activeAudioProvider == "mirror") Color(0xFF34D399) else if (showLyrics) KorakaGold else KorakaCyan,
+                            color = if (ytActuallyPlaying || activeAudioProvider == "mirror") Color(0xFF34D399) else if (showLyrics) KorakaGold else KorakaCyan,
                             fontWeight = FontWeight.Bold
                         )
                         Icon(
@@ -337,14 +339,14 @@ fun NowPlayingScreen(
                     }
                     Text(
                         text = when {
-                            isFullYtPlaying && playerState.isBuffering -> "${strings.providerYtFullTitle}…"
-                            isFullYtPlaying || activeAudioProvider == "youtube" -> strings.providerYtFullSub
+                            isCurrentYtActive && !ytActuallyPlaying && playerState.isBuffering -> "Memuat YouTube…"
+                            ytActuallyPlaying -> strings.providerYtFullSub
                             activeAudioProvider == "mirror" -> strings.providerMirrorSub
                             track.isFullTrack && playerState.durationMs > 35_000L -> "${track.sourceLabel} · Full"
                             else -> strings.providerSheetSub
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isFullYtPlaying || activeAudioProvider == "youtube" || activeAudioProvider == "mirror" || (track.isFullTrack && playerState.durationMs > 35_000L)) Color(0xFF34D399) else KorakaTextSecondary,
+                        color = if (ytActuallyPlaying || activeAudioProvider == "mirror" || (track.isFullTrack && playerState.durationMs > 35_000L)) Color(0xFF34D399) else KorakaTextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -601,7 +603,10 @@ fun NowPlayingScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
                     Text(
                         text = track.title,
                         style = MaterialTheme.typography.headlineMedium,
@@ -614,12 +619,11 @@ fun NowPlayingScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(enabled = track.sourceLabel != "File HP") {
                                 onArtistClick(track)
                             }
-                            .padding(vertical = 3.dp)
+                            .padding(vertical = 2.dp)
                             .testTag("player_artist_btn")
                     ) {
                         Text(

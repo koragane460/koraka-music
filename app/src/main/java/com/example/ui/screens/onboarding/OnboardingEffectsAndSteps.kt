@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SettingsBrightness
@@ -777,11 +778,13 @@ fun OnboardingPermissionsStep(
     var notifGranted by remember { mutableStateOf(checkNotificationGranted(context)) }
     var overlayGranted by remember { mutableStateOf(checkOverlayGranted(context)) }
     var batteryExempt by remember { mutableStateOf(checkBatteryExempt(context)) }
+    var locationGranted by remember { mutableStateOf(checkCoarseLocationGranted(context)) }
 
     fun refreshPermissions() {
         notifGranted = checkNotificationGranted(context)
         overlayGranted = checkOverlayGranted(context)
         batteryExempt = checkBatteryExempt(context)
+        locationGranted = checkCoarseLocationGranted(context)
     }
 
     val notifLauncher = rememberLauncherForActivityResult(
@@ -790,6 +793,15 @@ fun OnboardingPermissionsStep(
         notifGranted = granted || checkNotificationGranted(context)
         if (!notifGranted) {
             openNotificationSettings(context)
+        }
+    }
+
+    val locationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        locationGranted = granted || checkCoarseLocationGranted(context)
+        if (!locationGranted) {
+            openAppDetails(context)
         }
     }
 
@@ -886,6 +898,25 @@ fun OnboardingPermissionsStep(
                     grantedLabel = if (isIndo) "Aktif" else "Active",
                     testTag = "perm_battery_btn",
                     onAllowClick = { openBatterySettings(context) }
+                )
+
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                PermissionRow(
+                    icon = Icons.Rounded.LocationOn,
+                    title = if (isIndo) "Lokasi Perkiraan" else "Approximate Location",
+                    subtitle = if (isIndo) "Chart & rekomendasi musik lokal" else "Local charts & music discovery",
+                    granted = locationGranted,
+                    actionLabel = if (isIndo) "Izinkan" else "Allow",
+                    grantedLabel = if (isIndo) "Aktif" else "Active",
+                    testTag = "perm_location_btn",
+                    onAllowClick = {
+                        if (locationGranted) {
+                            openAppDetails(context)
+                        } else {
+                            locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        }
+                    }
                 )
 
                 HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
@@ -1045,6 +1076,10 @@ private fun checkNotificationGranted(context: Context): Boolean {
 
 private fun checkOverlayGranted(context: Context): Boolean =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true
+
+private fun checkCoarseLocationGranted(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
 
 private fun checkBatteryExempt(context: Context): Boolean = runCatching {
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true

@@ -8,7 +8,45 @@ import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
 import kotlinx.coroutines.tasks.await
+import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
+
+data class KorakaCountryCode(
+    val name: String,
+    val iso: String,
+    val dialCode: String,
+    val flag: String
+)
+
+val KORAKA_COUNTRY_CODES: List<KorakaCountryCode> = listOf(
+    KorakaCountryCode("Indonesia", "ID", "+62", "🇮🇩"),
+    KorakaCountryCode("Malaysia", "MY", "+60", "🇲🇾"),
+    KorakaCountryCode("Singapura", "SG", "+65", "🇸🇬"),
+    KorakaCountryCode("Thailand", "TH", "+66", "🇹🇭"),
+    KorakaCountryCode("Filipina", "PH", "+63", "🇵🇭"),
+    KorakaCountryCode("Vietnam", "VN", "+84", "🇻🇳"),
+    KorakaCountryCode("Brunei", "BN", "+673", "🇧🇳"),
+    KorakaCountryCode("Jepang", "JP", "+81", "🇯🇵"),
+    KorakaCountryCode("Korea Selatan", "KR", "+82", "🇰🇷"),
+    KorakaCountryCode("Tiongkok", "CN", "+86", "🇨🇳"),
+    KorakaCountryCode("Taiwan", "TW", "+886", "🇹🇼"),
+    KorakaCountryCode("Hong Kong", "HK", "+852", "🇭🇰"),
+    KorakaCountryCode("India", "IN", "+91", "🇮🇳"),
+    KorakaCountryCode("Australia", "AU", "+61", "🇦🇺"),
+    KorakaCountryCode("Selandia Baru", "NZ", "+64", "🇳🇿"),
+    KorakaCountryCode("Amerika Serikat", "US", "+1", "🇺🇸"),
+    KorakaCountryCode("Kanada", "CA", "+1", "🇨🇦"),
+    KorakaCountryCode("Inggris", "GB", "+44", "🇬🇧"),
+    KorakaCountryCode("Jerman", "DE", "+49", "🇩🇪"),
+    KorakaCountryCode("Prancis", "FR", "+33", "🇫🇷"),
+    KorakaCountryCode("Belanda", "NL", "+31", "🇳🇱"),
+    KorakaCountryCode("Spanyol", "ES", "+34", "🇪🇸"),
+    KorakaCountryCode("Italia", "IT", "+39", "🇮🇹"),
+    KorakaCountryCode("Brasil", "BR", "+55", "🇧🇷"),
+    KorakaCountryCode("Arab Saudi", "SA", "+966", "🇸🇦"),
+    KorakaCountryCode("Uni Emirat Arab", "AE", "+971", "🇦🇪"),
+    KorakaCountryCode("Turki", "TR", "+90", "🇹🇷")
+)
 
 /**
  * Validated Email/Password & Phone OTP helpers backed directly by FirebaseAuth.
@@ -80,19 +118,20 @@ object KorakaAuthValidation {
     }
 
     /**
-     * Normalizes Indonesian or international phone numbers to E.164 (`+62...`).
+     * Normalizes Indonesian or international phone numbers to E.164 (`+62...` or selected [defaultDialCode]).
      * Returns null when the input is clearly too short or malformed.
      */
-    fun normalizePhoneNumber(rawInput: String): String? {
+    fun normalizePhoneNumber(rawInput: String, defaultDialCode: String = "+62"): String? {
         val trimmed = rawInput.trim().replace(Regex("[\\s\\-()]"), "")
         if (trimmed.isBlank()) return null
+        val cleanDial = if (defaultDialCode.startsWith("+")) defaultDialCode else "+$defaultDialCode"
+        val dialDigits = cleanDial.drop(1)
         val normalized = when {
             trimmed.startsWith("+") -> trimmed
             trimmed.startsWith("00") -> "+${trimmed.drop(2)}"
-            trimmed.startsWith("08") -> "+62${trimmed.drop(1)}"
-            trimmed.startsWith("62") -> "+$trimmed"
-            trimmed.startsWith("8") -> "+62$trimmed"
-            else -> "+$trimmed"
+            trimmed.startsWith("0") -> "$cleanDial${trimmed.drop(1)}"
+            dialDigits.isNotBlank() && trimmed.startsWith(dialDigits) && trimmed.length >= dialDigits.length + 7 -> "+$trimmed"
+            else -> "$cleanDial$trimmed"
         }
         val digits = normalized.drop(1)
         if (!digits.all { it.isDigit() } || digits.length !in 9..15) return null
@@ -103,6 +142,26 @@ object KorakaAuthValidation {
         val clean = rawCode.trim()
         return clean.length == 6 && clean.all { it.isDigit() }
     }
+
+    private const val VERIFY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    private val verifyCodeRegex = Regex("^[A-Z0-9]{7}$")
+
+    fun generateVerificationCode7(): String {
+        val rnd = SecureRandom()
+        return buildString(7) {
+            // Ensure at least one letter + digits mix like B62AK78
+            append(VERIFY_CODE_ALPHABET[rnd.nextInt(24)]) // uppercase letter
+            repeat(6) {
+                append(VERIFY_CODE_ALPHABET[rnd.nextInt(VERIFY_CODE_ALPHABET.length)])
+            }
+        }
+    }
+
+    fun normalizeVerificationCode7(raw: String): String =
+        raw.uppercase().replace(Regex("[^A-Z0-9]"), "").take(7)
+
+    fun isValidVerificationCode7(raw: String): Boolean =
+        verifyCodeRegex.matches(raw.trim().uppercase())
 
     fun remainingCooldownSeconds(lastActionMs: Long, cooldownMs: Long, nowMs: Long = System.currentTimeMillis()): Int {
         if (lastActionMs <= 0L) return 0
@@ -145,6 +204,62 @@ object KorakaAuthValidation {
             else -> err.localizedMessage ?: if (isIndo) "Gagal memproses autentikasi." else "Authentication failed."
         }
     }
+
+    fun resolveAccountDisplayName(
+        displayName: String?,
+        email: String?,
+        phoneNumber: String?,
+        customGreetingName: String = "",
+        fallback: String = "Pendengar Koraka"
+    ): String {
+        val custom = customGreetingName.trim()
+        if (custom.isNotBlank()) return custom
+        val disp = displayName?.trim().orEmpty()
+        if (disp.isNotBlank()) return disp
+        val emailLocal = email?.trim()?.substringBefore("@")?.takeIf { it.isNotBlank() }
+        if (!emailLocal.isNullOrBlank()) return emailLocal
+        val phone = phoneNumber?.trim()?.takeIf { it.isNotBlank() }
+        if (!phone.isNullOrBlank()) return phone
+        return fallback
+    }
+
+    fun resolveAccountDisplayName(
+        user: FirebaseUser?,
+        customGreetingName: String = "",
+        fallback: String = "Pendengar Koraka"
+    ): String = resolveAccountDisplayName(
+        displayName = user?.displayName,
+        email = user?.email,
+        phoneNumber = user?.phoneNumber,
+        customGreetingName = customGreetingName,
+        fallback = fallback
+    )
+
+    fun toFriendlySyncError(err: Throwable?, isIndo: Boolean): String {
+        val msg = err?.message.orEmpty()
+        return when {
+            msg.contains("offline", ignoreCase = true) ||
+                msg.contains("UNAVAILABLE", ignoreCase = true) ||
+                msg.contains("Failed to get document because the client is offline", ignoreCase = true) ->
+                if (isIndo) "Kamu sedang offline. Periksa koneksi internet lalu coba sinkron lagi."
+                else "You're currently offline. Check your connection and try syncing again."
+            msg.contains("PERMISSION_DENIED", ignoreCase = true) ->
+                if (isIndo) "Izin sinkronisasi ditolak oleh server. Coba masuk ulang."
+                else "Cloud sync permission denied. Try signing in again."
+            msg.contains("NOT_FOUND", ignoreCase = true) ->
+                if (isIndo) "Data cloud belum tersedia. Ketuk Sinkronkan untuk membuat cadangan awal."
+                else "Cloud backup not found yet. Tap Sync to create your initial backup."
+            msg.contains("DEADLINE_EXCEEDED", ignoreCase = true) ||
+                msg.contains("timeout", ignoreCase = true) ->
+                if (isIndo) "Waktu koneksi habis. Coba sinkronisasi ulang sebentar lagi."
+                else "Connection timed out. Please try syncing again shortly."
+            msg.trim().startsWith("{") ->
+                if (isIndo) "Sinkronisasi cloud tertunda sementara. Periksa koneksi lalu coba lagi."
+                else "Cloud sync is temporarily unavailable. Check your connection and try again."
+            else -> err?.localizedMessage?.takeUnless { it.trim().startsWith("{") }
+                ?: if (isIndo) "Sinkronisasi cloud gagal. Coba lagi." else "Cloud sync failed. Please try again."
+        }
+    }
 }
 
 suspend fun signInWithEmailPassword(
@@ -179,6 +294,24 @@ suspend fun registerWithEmailPassword(
     if (err is IllegalArgumentException) throw err
     throw IllegalStateException(KorakaAuthValidation.friendlyFirebaseAuthError(err, isIndo), err)
 }
+
+suspend fun sendPasswordResetEmail(
+    email: String,
+    isIndo: Boolean
+): Result<Unit> = runCatching {
+    KorakaAuthValidation.validateEmailError(email, isIndo)?.let { throw IllegalArgumentException(it) }
+    FirebaseAuth.getInstance().sendPasswordResetEmail(email.trim().lowercase()).await()
+    Unit
+}.recoverCatching { err ->
+    if (err is IllegalArgumentException) throw err
+    throw IllegalStateException(KorakaAuthValidation.friendlyFirebaseAuthError(err, isIndo), err)
+}
+
+suspend fun reloadAndCheckEmailVerified(): Boolean = runCatching {
+    val user = FirebaseAuth.getInstance().currentUser ?: return false
+    user.reload().await()
+    FirebaseAuth.getInstance().currentUser?.isEmailVerified == true
+}.getOrDefault(false)
 
 fun requestPhoneOtpCode(
     activity: Activity,

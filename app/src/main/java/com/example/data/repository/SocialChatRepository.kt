@@ -87,7 +87,9 @@ data class ChatMessageItem(
     val sharedTrackArtworkUrl: String? = null,
     val createdAtMs: Long,
     val deliveredAtMs: Long? = null,
-    val readAtMs: Long? = null
+    val readAtMs: Long? = null,
+    val localMediaUri: String? = null,
+    val mediaType: String? = null // "image" or "video"
 ) {
     fun tickStatus(): MessageTickStatus = when {
         readAtMs != null -> MessageTickStatus.READ_BLUE
@@ -380,6 +382,32 @@ class SocialChatRepository(context: Context) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Presence update skipped: ${e.message}")
+        }
+    }
+
+    suspend fun updateCurrentUserDisplayName(rawName: String) {
+        val clean = rawName.trim().take(80)
+        val uid = safeAuthUser()?.uid ?: return
+        if (clean.isBlank()) return
+        getCachedUserProfile(uid)?.let { cached ->
+            saveCachedUserProfile(cached.copy(displayName = clean))
+        }
+        try {
+            val userRef = firestore.collection("users").document(uid)
+            val snap = userRef.get().await()
+            if (snap.exists()) {
+                userRef.update(
+                    mapOf(
+                        "displayName" to clean,
+                        "displayNameLower" to clean.lowercase(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Display name sync skipped: ${e.message}")
         }
     }
 

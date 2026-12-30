@@ -48,9 +48,15 @@ import com.example.data.repository.KorakaUserProfile
 import com.example.data.repository.MusicRepository
 import com.example.data.repository.SocialChatRepository
 import android.app.Activity
+import android.content.Intent
+import com.example.data.local.KorakaInfoPost
+import com.example.data.local.KorakaPersistedStoryMedia
 import com.example.data.model.KorakaAudioProviders
+import com.example.ui.auth.KorakaAuthValidation
 import com.example.ui.auth.registerWithEmailPassword
+import com.example.ui.auth.reloadAndCheckEmailVerified
 import com.example.ui.auth.requestPhoneOtpCode
+import com.example.ui.auth.sendPasswordResetEmail
 import com.example.ui.auth.signInWithEmailPassword
 import com.example.ui.auth.signInWithPhoneCredential
 import com.example.ui.auth.verifyPhoneOtpCredential
@@ -395,6 +401,11 @@ class MusicViewModel(
     private var autoSyncJob: Job? = null
     private var lastAutoSyncAttemptMs: Long = 0L
     private var lastBridgeTickKey: String = ""
+    private var listeningMsAccumulator: Long = 0L
+    private var onlineMsAccumulator: Long = 0L
+    private var isAppForegrounded: Boolean = true
+    private var lastStatsFlushMs: Long = 0L
+    private var lastYtTickWallMs: Long = 0L
 
     @Volatile
     private var isYouTubeActive: Boolean = false
@@ -409,6 +420,10 @@ class MusicViewModel(
         getApplication<Application>().getSharedPreferences("koraka_demo_chat_v1", Context.MODE_PRIVATE)
     }
 
+    private val chatMediaPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("koraka_chat_media_v1", Context.MODE_PRIVATE)
+    }
+
     init {
         runCatching { KorakaNotificationHelper.ensureChannels(application) }
         setupDynamicIslandBridge()
@@ -420,7 +435,10 @@ class MusicViewModel(
         _suggestedUsers.value = listOf(demoFriendProfile())
         runCatching { refreshDemoFriendInListIfJoined() }
         viewModelScope.launch {
-            runCatching { audioSettingsRepository.recordDailyListeningStreak() }
+            runCatching {
+                audioSettingsRepository.ensureFirstJoinedRecorded()
+                audioSettingsRepository.recordDailyListeningStreak()
+            }
         }
         safeCurrentUser()?.uid?.let { uid ->
             startSocialObservers(uid)
@@ -756,6 +774,36 @@ class MusicViewModel(
 
                 val current = _playerState.value
                 val playerPlaying = runCatching { exoPlayer.isPlaying }.getOrDefault(false)
+                if (isAppForegrounded) {
+                    onlineMsAccumulator += delta
+                }
+                if (playerPlaying) {
+                    listeningMsAccumulator += delta
+                }
+                if (now - lastStatsFlushMs >= 5_000L && (listeningMsAccumulator >= 1_000L || onlineMsAccumulator >= 3_000L)) {
+                    val listenChunk = listeningMsAccumulator
+                    val onlineChunk = onlineMsAccumulator
+                    val trackForStat = current.currentTrack
+                    listeningMsAccumulator = 0L
+                    onlineMsAccumulator = 0L
+                    lastStatsFlushMs = now
+                    viewModelScope.launch {
+                        if (onlineChunk > 0L) audioSettingsRepository.addAppOnlineDuration(onlineChunk)
+                        if (listenChunk > 0L) {
+                            audioSettingsRepository.addListeningDuration(listenChunk)
+                            if (trackForStat != null) {
+                                audioSettingsRepository.recordTrackPlayStat(
+                                    trackId = trackForStat.id,
+                                    title = trackForStat.title,
+                                    artist = trackForStat.artist,
+                                    artworkUrl = trackForStat.artworkUrl,
+                                    incrementCount = false,
+                                    addMs = listenChunk
+                                )
+                            }
+                        }
+                    }
+                }
                 val audioPos = if (playerPlaying || current.isBuffering) {
                     runCatching { exoPlayer.currentPosition.coerceAtLeast(0L) }.getOrDefault(current.positionMs)
                 } else current.positionMs
@@ -834,18 +882,32 @@ class MusicViewModel(
             val resolved = runCatching {
                 if (!current.previewUrl.isNullOrBlank()) current else repository.resolvePlayableTrack(current)
             }.getOrDefault(current)
-            val streamUrl = resolved.previewUrl
+
+            // Try full-duration Piped/Invidious audio mirror BEFORE falling back to 30s preview
+            val mirrorUrl = if (audioSettings.value.prioritizeFullDuration) {
+                runCatching { repository.resolveFullAudioMirrorUrl(resolved) }.getOrNull()
+            } else null
+
+            val streamUrl = mirrorUrl ?: resolved.previewUrl
             if (streamUrl.isNullOrBlank()) {
+                _activeAudioProvider.value = "direct"
                 _playerState.update {
                     it.copy(
                         isBuffering = false,
                         isPlaying = false,
-                        errorMessage = "Audio preview tidak tersedia. Lirik tetap ditampilkan."
+                        hasPlaybackError = true,
+                        errorMessage = "Audio stream tidak tersedia saat ini. Lirik tetap ditampilkan."
                     )
                 }
                 return@launch
             }
-            loadedExoTrackId = resolved.id
+            _activeAudioProvider.value = if (!mirrorUrl.isNullOrBlank()) "mirror" else "direct"
+            val effectiveTrack = if (!mirrorUrl.isNullOrBlank()) {
+                resolved.copy(isFullTrack = true)
+            } else {
+                resolved
+            }
+            loadedExoTrackId = effectiveTrack.id
             val exoOk = runCatching {
                 exoPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
                 exoPlayer.setPlaybackParameters(
@@ -859,7 +921,7 @@ class MusicViewModel(
             }.isSuccess
             _playerState.update {
                 it.copy(
-                    currentTrack = resolved,
+                    currentTrack = effectiveTrack,
                     isBuffering = if (exoOk) it.isBuffering else false,
                     hasPlaybackError = !exoOk,
                     errorMessage = if (exoOk) null else "Gagal memuat stream audio."
@@ -871,6 +933,34 @@ class MusicViewModel(
 
     fun onYouTubeProgress(positionMs: Long, durationMs: Long, isPlaying: Boolean, isBuffering: Boolean = false) {
         if (!isYouTubeActive) return
+        val nowWall = System.currentTimeMillis()
+        if (isPlaying && lastYtTickWallMs > 0L) {
+            val deltaYt = (nowWall - lastYtTickWallMs).coerceIn(0L, 1200L)
+            listeningMsAccumulator += deltaYt
+            if (nowWall - lastStatsFlushMs >= 5_000L && listeningMsAccumulator >= 1_000L) {
+                val chunk = listeningMsAccumulator
+                val onlineChunk = onlineMsAccumulator
+                val tr = _playerState.value.currentTrack
+                listeningMsAccumulator = 0L
+                onlineMsAccumulator = 0L
+                lastStatsFlushMs = nowWall
+                viewModelScope.launch {
+                    if (onlineChunk > 0L) audioSettingsRepository.addAppOnlineDuration(onlineChunk)
+                    audioSettingsRepository.addListeningDuration(chunk)
+                    if (tr != null) {
+                        audioSettingsRepository.recordTrackPlayStat(
+                            trackId = tr.id,
+                            title = tr.title,
+                            artist = tr.artist,
+                            artworkUrl = tr.artworkUrl,
+                            incrementCount = false,
+                            addMs = chunk
+                        )
+                    }
+                }
+            }
+        }
+        lastYtTickWallMs = nowWall
         _playerState.update { current ->
             val effectiveDur = if (durationMs > 0L) durationMs else current.durationMs
             // Strictly gate lyric advancement until actual playback starts (position > 0 or playing)
@@ -1290,6 +1380,87 @@ class MusicViewModel(
         }
     }
 
+    fun requestPasswordReset(email: String, isIndo: Boolean, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            _accountState.update { it.copy(isAuthLoading = true, syncMessage = null, isError = false) }
+            sendPasswordResetEmail(email, isIndo).fold(
+                onSuccess = {
+                    _accountState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            syncMessage = if (isIndo) {
+                                "Email reset kata sandi dikirim ke ${email.trim().lowercase()}. Setelah reset, kembali ke Koraka untuk masuk otomatis."
+                            } else {
+                                "Password reset email sent to ${email.trim().lowercase()}. Return to Koraka once updated."
+                            },
+                            isError = false
+                        )
+                    }
+                    onSuccess()
+                },
+                onFailure = { err ->
+                    _accountState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            syncMessage = err.message ?: if (isIndo) "Gagal mengirim reset kata sandi." else "Failed sending password reset.",
+                            isError = true
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun verifyEmailCodeAndReload(
+        enteredCode: String,
+        expectedCode: String,
+        isIndo: Boolean,
+        onVerifiedSuccess: () -> Unit
+    ) {
+        val clean = KorakaAuthValidation.normalizeVerificationCode7(enteredCode)
+        if (!KorakaAuthValidation.isValidVerificationCode7(clean)) {
+            _accountState.update {
+                it.copy(
+                    syncMessage = if (isIndo) "Masukkan 7 karakter kode verifikasi (huruf kapital & angka)." else "Enter the 7-character verification code.",
+                    isError = true
+                )
+            }
+            return
+        }
+        if (!clean.equals(expectedCode.trim(), ignoreCase = true)) {
+            _accountState.update {
+                it.copy(
+                    syncMessage = if (isIndo) "Kode verifikasi tidak cocok. Periksa kembali kode 7 karaktermu." else "Verification code mismatch. Please check your 7-character code.",
+                    isError = true
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _accountState.update { it.copy(isAuthLoading = true, syncMessage = null, isError = false) }
+            reloadAndCheckEmailVerified()
+            _accountState.update {
+                it.copy(
+                    user = safeCurrentUser() ?: it.user,
+                    isAuthLoading = false,
+                    syncMessage = null,
+                    isError = false
+                )
+            }
+            onVerifiedSuccess()
+        }
+    }
+
+    fun checkEmailVerifiedOnResume(onVerified: () -> Unit) {
+        val cur = safeCurrentUser() ?: return
+        viewModelScope.launch {
+            if (reloadAndCheckEmailVerified()) {
+                _accountState.update { it.copy(user = safeCurrentUser() ?: cur, isError = false) }
+                onVerified()
+            }
+        }
+    }
+
     fun signOut(context: Context) {
         viewModelScope.launch {
             profileJob?.cancel()
@@ -1330,6 +1501,7 @@ class MusicViewModel(
     }
 
     fun setPresenceOnline(online: Boolean) {
+        isAppForegrounded = online
         val uid = safeCurrentUser()?.uid ?: return
         viewModelScope.launch {
             socialChatRepository.setPresenceOnline(online)
@@ -1385,7 +1557,9 @@ class MusicViewModel(
                             sharedTrackArtworkUrl = o.optString("sharedTrackArtworkUrl").ifBlank { null },
                             createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
                             deliveredAtMs = o.optLong("deliveredAtMs", 0L).takeIf { it > 0L },
-                            readAtMs = o.optLong("readAtMs", 0L).takeIf { it > 0L }
+                            readAtMs = o.optLong("readAtMs", 0L).takeIf { it > 0L },
+                            localMediaUri = o.optString("localMediaUri").ifBlank { null },
+                            mediaType = o.optString("mediaType").ifBlank { null }
                         )
                     )
                 }
@@ -1410,6 +1584,8 @@ class MusicViewModel(
                         put("createdAtMs", m.createdAtMs)
                         put("deliveredAtMs", m.deliveredAtMs ?: 0L)
                         put("readAtMs", m.readAtMs ?: 0L)
+                        put("localMediaUri", m.localMediaUri.orEmpty())
+                        put("mediaType", m.mediaType.orEmpty())
                     }
                 )
             }
@@ -1417,6 +1593,44 @@ class MusicViewModel(
                 .putBoolean("joined", true)
                 .putString("msgs_json", arr.toString())
                 .apply()
+        }
+    }
+
+    private fun saveLocalChatMediaAttachment(chatId: String, text: String, mediaUri: String, mediaType: String, createdAtMs: Long) {
+        runCatching {
+            val key = "media_$chatId"
+            val arr = runCatching { JSONArray(chatMediaPrefs.getString(key, "[]")) }.getOrDefault(JSONArray())
+            arr.put(
+                JSONObject().apply {
+                    put("text", text)
+                    put("mediaUri", mediaUri)
+                    put("mediaType", mediaType)
+                    put("createdAtMs", createdAtMs)
+                }
+            )
+            chatMediaPrefs.edit().putString(key, arr.toString()).apply()
+        }
+    }
+
+    private fun attachLocalChatMedia(chatId: String, msgs: List<ChatMessageItem>): List<ChatMessageItem> {
+        val raw = runCatching { chatMediaPrefs.getString("media_$chatId", null) }.getOrNull() ?: return msgs
+        val attachments = runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        }.getOrDefault(emptyList())
+        if (attachments.isEmpty()) return msgs
+        return msgs.map { m ->
+            if (!m.localMediaUri.isNullOrBlank()) return@map m
+            val matched = attachments.firstOrNull { a ->
+                val ts = a.optLong("createdAtMs", 0L)
+                kotlin.math.abs(m.createdAtMs - ts) <= 15_000L && a.optString("text") == m.text
+            }
+            if (matched != null) {
+                m.copy(
+                    localMediaUri = matched.optString("mediaUri").ifBlank { null },
+                    mediaType = matched.optString("mediaType").ifBlank { null }
+                )
+            } else m
         }
     }
 
@@ -1636,6 +1850,14 @@ class MusicViewModel(
                             }
                         }
                     }
+                    val stickersJson = o.optJSONArray("stickers")
+                    val stickers = buildList {
+                        if (stickersJson != null) {
+                            for (si in 0 until stickersJson.length()) {
+                                stickersJson.optString(si).takeIf { it.isNotBlank() }?.let { add(it) }
+                            }
+                        }
+                    }
                     add(
                         KorakaStoryItem(
                             id = o.optString("id"),
@@ -1653,7 +1875,14 @@ class MusicViewModel(
                             createdAtMs = o.optLong("createdAtMs", now),
                             expiresAtMs = expiresAt,
                             viewers = viewers,
-                            likedByUids = likedByUids
+                            likedByUids = likedByUids,
+                            colorFilter = o.optString("colorFilter", "Original"),
+                            privacy = o.optString("privacy", "Semua Teman"),
+                            songId = o.optString("songId").ifBlank { null },
+                            songTrimStartMs = o.optLong("songTrimStartMs", 0L),
+                            songTrimDurationMs = o.optLong("songTrimDurationMs", 15_000L),
+                            songVolume = o.optDouble("songVolume", 1.0).toFloat(),
+                            stickers = stickers
                         )
                     )
                 }
@@ -1683,6 +1912,13 @@ class MusicViewModel(
                         put("songArtworkUrl", s.songArtworkUrl.orEmpty())
                         put("createdAtMs", s.createdAtMs)
                         put("expiresAtMs", s.expiresAtMs)
+                        put("colorFilter", s.colorFilter)
+                        put("privacy", s.privacy)
+                        put("songId", s.songId.orEmpty())
+                        put("songTrimStartMs", s.songTrimStartMs)
+                        put("songTrimDurationMs", s.songTrimDurationMs)
+                        put("songVolume", s.songVolume.toDouble())
+                        put("stickers", JSONArray().apply { s.stickers.forEach { put(it) } })
                         put(
                             "viewers",
                             JSONArray().apply {
@@ -1717,17 +1953,26 @@ class MusicViewModel(
         bgEnd: String,
         mediaUri: String?,
         isVideo: Boolean,
-        attachTrack: Boolean
+        attachTrack: Boolean,
+        colorFilter: String = "Original",
+        privacy: String = "Semua Teman",
+        stickers: List<String> = emptyList(),
+        selectedSong: MusicTrack? = null,
+        songTrimStartMs: Long = 0L,
+        songTrimDurationMs: Long = 15_000L,
+        songVolume: Float = 1.0f
     ) {
         val user = _accountState.value.user
         val uid = user?.uid.orEmpty().ifBlank { "local_user" }
-        val name = audioSettings.value.customGreetingName.ifBlank {
-            user?.displayName.orEmpty().ifBlank { "Kamu" }
-        }
+        val name = KorakaAuthValidation.resolveAccountDisplayName(
+            user = user,
+            customGreetingName = audioSettings.value.customGreetingName,
+            fallback = "Kamu"
+        )
         val photo = audioSettings.value.customAvatarUri.ifBlank {
             user?.photoUrl?.toString().orEmpty()
         }
-        val track = if (attachTrack) _playerState.value.currentTrack else null
+        val track = if (attachTrack) (selectedSong ?: _playerState.value.currentTrack) else null
         val now = System.currentTimeMillis()
         val item = KorakaStoryItem(
             id = "story_${now}_${(100..999).random()}",
@@ -1743,11 +1988,21 @@ class MusicViewModel(
             songArtist = track?.artist,
             songArtworkUrl = track?.artworkUrl,
             createdAtMs = now,
-            expiresAtMs = now + STORY_TTL_MS
+            expiresAtMs = now + STORY_TTL_MS,
+            colorFilter = colorFilter,
+            privacy = privacy,
+            songId = track?.id,
+            songTrimStartMs = songTrimStartMs.coerceAtLeast(0L),
+            songTrimDurationMs = songTrimDurationMs.coerceIn(1_000L, 15_000L),
+            songVolume = songVolume.coerceIn(0f, 3f),
+            stickers = stickers
         )
         val updated = (listOf(item) + _stories.value).filter { it.isActive(now) }
         _stories.value = updated
         persistStories(updated)
+        if (track != null) {
+            viewModelScope.launch { audioSettingsRepository.recordStoryRecentTrack(track.id) }
+        }
         _socialNotice.value = korakaStringsFor(audioSettings.value.appLanguageCode).storyPublishedNotice
     }
 
@@ -1759,7 +2014,7 @@ class MusicViewModel(
         if (drafts.isEmpty()) return
         val uid = _accountState.value.user?.uid.orEmpty().ifBlank { "local_user" }
         val initialPending = drafts.mapIndexed { idx, draft ->
-            val combinedText = draft.textOverlays.joinToString("\n") { it.text }.ifBlank { draft.caption }
+            val combinedText = draft.caption.ifBlank { draft.textOverlays.joinToString("\n") { it.text } }
             PendingStoryUpload(
                 id = "pending_${System.currentTimeMillis()}_${idx}_${draft.id}",
                 authorUid = uid,
@@ -1784,14 +2039,21 @@ class MusicViewModel(
                     }
                     delay(210L)
                 }
-                val combinedText = draft.textOverlays.joinToString("\n") { it.text }.ifBlank { draft.caption }
+                val combinedText = draft.caption.ifBlank { draft.textOverlays.joinToString("\n") { it.text } }
                 publishStory(
                     text = combinedText,
                     bgStart = draft.bgStart,
                     bgEnd = draft.bgEnd,
                     mediaUri = draft.mediaUri,
                     isVideo = draft.isVideo,
-                    attachTrack = draft.attachTrack
+                    attachTrack = draft.attachTrack,
+                    colorFilter = draft.colorFilter,
+                    privacy = draft.privacy,
+                    stickers = draft.stickers,
+                    selectedSong = draft.selectedSong,
+                    songTrimStartMs = draft.songTrimStartMs,
+                    songTrimDurationMs = draft.songTrimDurationMs,
+                    songVolume = draft.songVolume
                 )
                 _pendingStoryUploads.update { list -> list.filterNot { it.id == pendingItem.id } }
             }
@@ -1945,7 +2207,7 @@ class MusicViewModel(
             socialChatRepository.observeMessages(friend.chatId, uid)
                 .catch { }
                 .collect { msgs ->
-                    _activeChatMessages.value = msgs
+                    _activeChatMessages.value = attachLocalChatMedia(friend.chatId, msgs)
                     val streak = com.example.ui.components.calculateConsecutiveChatDaysStreak(msgs.map { it.createdAtMs })
                     if (streak > 0) {
                         _liveFriendStreaks.update { it + (friend.friendUid to streak) }
@@ -1992,12 +2254,21 @@ class MusicViewModel(
         }
     }
 
-    fun sendChatMessage(text: String, sharedTrack: MusicTrack? = null) {
+    fun sendChatMessage(
+        text: String,
+        sharedTrack: MusicTrack? = null,
+        mediaUri: String? = null,
+        mediaType: String? = null
+    ) {
         val friend = _activeChatFriend.value ?: return
         val clean = text.trim()
-        if (clean.isBlank() && sharedTrack == null) return
+        if (clean.isBlank() && sharedTrack == null && mediaUri.isNullOrBlank()) return
         val body = clean.ifBlank {
-            "${sharedTrack?.title.orEmpty()} - ${sharedTrack?.artist.orEmpty()}"
+            when {
+                !mediaUri.isNullOrBlank() && mediaType == "video" -> "🎬 Video"
+                !mediaUri.isNullOrBlank() -> "📷 Foto"
+                else -> "${sharedTrack?.title.orEmpty()} - ${sharedTrack?.artist.orEmpty()}"
+            }
         }
         if (friend.friendUid == DEMO_FRIEND_UID) {
             val myUid = safeCurrentUser()?.uid ?: "local_user"
@@ -2013,7 +2284,9 @@ class MusicViewModel(
                 sharedTrackArtworkUrl = sharedTrack?.artworkUrl,
                 createdAtMs = now,
                 deliveredAtMs = now,
-                readAtMs = now
+                readAtMs = now,
+                localMediaUri = mediaUri,
+                mediaType = mediaType
             )
             val afterUser = loadDemoMessages() + userMsg
             saveDemoMessages(afterUser)
@@ -2037,6 +2310,7 @@ class MusicViewModel(
                     ?: _homeState.value.fullAudioTracks.randomOrNull()
                     ?: _homeState.value.regionalChart.randomOrNull()
                 val replyText = when {
+                    !mediaUri.isNullOrBlank() -> "Keren banget medianya! Sambil santai, coba putar lagu ini deh:"
                     sharedTrack != null -> "Wah enak banget \"${sharedTrack.title}\" dari ${sharedTrack.artist}! Nih aku juga lagi suka lagu ini:"
                     clean.contains("halo", ignoreCase = true) || clean.contains("hai", ignoreCase = true) || clean.contains("hi", ignoreCase = true) ->
                         "Halo juga! Lagi dengerin musik apa nih sekarang? Coba putar rekomendasi ini:"
@@ -2074,6 +2348,10 @@ class MusicViewModel(
             return
         }
         viewModelScope.launch {
+            val sentAt = System.currentTimeMillis()
+            if (!mediaUri.isNullOrBlank() && !mediaType.isNullOrBlank()) {
+                saveLocalChatMediaAttachment(friend.chatId, body, mediaUri, mediaType, sentAt)
+            }
             socialChatRepository.sendMessage(
                 chatId = friend.chatId,
                 recipientUid = friend.friendUid,
@@ -2204,10 +2482,11 @@ class MusicViewModel(
                     }
                 },
                 onFailure = { err ->
+                    val isIndo = audioSettings.value.appLanguageCode.equals("id", ignoreCase = true)
                     _accountState.update {
                         it.copy(
                             isSyncing = false,
-                            syncMessage = if (silent) it.syncMessage else (err.message ?: "Sinkronisasi cloud gagal."),
+                            syncMessage = if (silent) it.syncMessage else KorakaAuthValidation.toFriendlySyncError(err, isIndo),
                             isError = !silent
                         )
                     }
@@ -2242,7 +2521,118 @@ class MusicViewModel(
     }
 
     fun setCustomGreetingName(name: String) {
-        viewModelScope.launch { audioSettingsRepository.setCustomGreetingName(name) }
+        viewModelScope.launch {
+            audioSettingsRepository.setCustomGreetingName(name)
+            if (name.trim().isNotBlank() && safeCurrentUser() != null) {
+                socialChatRepository.updateCurrentUserDisplayName(name)
+            }
+        }
+    }
+
+    fun markNotifSplashPrompted() {
+        viewModelScope.launch { audioSettingsRepository.setNotifSplashPrompted(true) }
+    }
+
+    fun importCustomWallpaperFromUri(context: Context, uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val savedPath = runCatching {
+                val dir = File(context.filesDir, "koraka_wallpaper").apply { mkdirs() }
+                val dest = File(dir, "bg_wallpaper.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val raw = BitmapFactory.decodeStream(input) ?: return@runCatching null
+                    val maxEdge = 1600
+                    val scale = minOf(1f, maxEdge.toFloat() / maxOf(raw.width, raw.height).coerceAtLeast(1))
+                    val outBmp = if (scale < 0.99f) {
+                        Bitmap.createScaledBitmap(
+                            raw,
+                            (raw.width * scale).toInt().coerceAtLeast(1),
+                            (raw.height * scale).toInt().coerceAtLeast(1),
+                            true
+                        )
+                    } else raw
+                    FileOutputStream(dest).use { out ->
+                        outBmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                    }
+                    if (outBmp !== raw) outBmp.recycle()
+                    raw.recycle()
+                    dest.absolutePath
+                }
+            }.getOrNull() ?: return@launch
+            audioSettingsRepository.setCustomWallpaper("file://$savedPath?t=${System.currentTimeMillis()}", true)
+        }
+    }
+
+    fun setCustomWallpaperEnabled(enabled: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setCustomWallpaperEnabled(enabled) }
+    }
+
+    fun clearCustomWallpaper() {
+        viewModelScope.launch {
+            runCatching { File(getApplication<Application>().filesDir, "koraka_wallpaper/bg_wallpaper.jpg").delete() }
+            audioSettingsRepository.setCustomWallpaper("", false)
+        }
+    }
+
+    fun addPersistedStoryMedia(context: Context, uris: List<Uri>, isVideo: Boolean) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val mapped = uris.map { u ->
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                KorakaPersistedStoryMedia(
+                    uriString = u.toString(),
+                    isVideo = isVideo,
+                    durationMs = 0L,
+                    addedAtMs = now
+                )
+            }
+            audioSettingsRepository.addPersistedStoryMedia(mapped)
+        }
+    }
+
+    fun removePersistedStoryMedia(uriString: String) {
+        viewModelScope.launch { audioSettingsRepository.removePersistedStoryMedia(uriString) }
+    }
+
+    fun toggleStoryFavoriteTrack(trackId: String) {
+        viewModelScope.launch { audioSettingsRepository.toggleStoryFavoriteTrack(trackId) }
+    }
+
+    fun recordStoryRecentTrack(trackId: String) {
+        viewModelScope.launch { audioSettingsRepository.recordStoryRecentTrack(trackId) }
+    }
+
+    fun publishInfoPost(rawBody: String) {
+        val clean = rawBody.trim()
+        if (clean.isBlank()) return
+        val user = _accountState.value.user
+        val display = KorakaAuthValidation.resolveAccountDisplayName(
+            user = user,
+            customGreetingName = audioSettings.value.customGreetingName,
+            fallback = "Pendengar Koraka"
+        )
+        val handle = _accountState.value.korakaId.takeIf { it.isNotBlank() }?.let { "@${it.lowercase()}" }
+            ?: "@${display.lowercase().replace(Regex("[^a-z0-9]"), "").ifBlank { "koraka" }}"
+        val post = KorakaInfoPost(
+            id = "info_${System.currentTimeMillis()}_${(100..999).random()}",
+            authorName = display,
+            authorHandle = handle,
+            isVerified = _accountState.value.isOwner || user != null,
+            body = clean,
+            createdAtMs = System.currentTimeMillis(),
+            reactionCounts = emptyMap()
+        )
+        viewModelScope.launch {
+            audioSettingsRepository.publishInfoPost(post)
+        }
+    }
+
+    fun toggleInfoPostReaction(postId: String, emoji: String) {
+        viewModelScope.launch {
+            audioSettingsRepository.toggleInfoPostReaction(postId, emoji)
+        }
     }
 
     fun setShowHomeGreeting(enabled: Boolean) {
@@ -2829,6 +3219,14 @@ class MusicViewModel(
         syncBridgeFromState()
         viewModelScope.launch {
             audioSettingsRepository.recordDailyListeningStreak()
+            audioSettingsRepository.recordTrackPlayStat(
+                trackId = track.id,
+                title = track.title,
+                artist = track.artist,
+                artworkUrl = track.artworkUrl,
+                incrementCount = true,
+                addMs = 0L
+            )
         }
         val preferred = audioSettings.value.preferredAudioProvider.lowercase()
         val isLocalTrack = track.sourceLabel == "File HP"

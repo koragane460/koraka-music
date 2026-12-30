@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -453,6 +454,23 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
             loadedInPlayer = st.activeVideoId
             runCatching {
                 wv.evaluateJavascript("if(window.__korakaLoad) window.__korakaLoad('${st.activeVideoId}');", null)
+            }
+        }
+    }
+
+    // Watchdog: if YouTube player stays unstarted at 0ms (e.g., Google Workspace restriction / embed block) for 6s, switch candidate or fall back to full audio mirror
+    LaunchedEffect(st.activeVideoId, st.loadNonce, st.shouldPlay, st.isPlaying, st.positionMs, st.hasFailedAll) {
+        if (st.shouldPlay && st.activeVideoId.isNotBlank() && !st.isPlaying && st.positionMs == 0L && !st.hasFailedAll) {
+            delay(6_000L)
+            val latest = KorakaYouTubeBridge.state.value
+            if (latest.shouldPlay &&
+                latest.activeVideoId == st.activeVideoId &&
+                latest.loadNonce == st.loadNonce &&
+                !latest.isPlaying &&
+                latest.positionMs == 0L &&
+                !latest.hasFailedAll
+            ) {
+                KorakaYouTubeBridge.tryNextCandidate()
             }
         }
     }

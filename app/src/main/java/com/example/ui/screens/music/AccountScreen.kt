@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
@@ -88,6 +89,7 @@ private enum class SettingsPage {
     CATALOG,
     TIMER,
     STORAGE,
+    INFO,
     UPDATES,
     ABOUT
 }
@@ -122,6 +124,7 @@ fun AccountScreen(
         SettingsPage.CATALOG -> strings.settingsCatalog
         SettingsPage.TIMER -> strings.settingsTimer
         SettingsPage.STORAGE -> strings.settingsStorage
+        SettingsPage.INFO -> "Info Komunitas"
         SettingsPage.UPDATES -> strings.settingsUpdates
         SettingsPage.ABOUT -> strings.settingsAbout
     }
@@ -130,10 +133,11 @@ fun AccountScreen(
         activePage = SettingsPage.MAIN
     }
 
+    val hasWallpaper = com.example.ui.theme.LocalKorakaHasWallpaper.current
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(if (hasWallpaper) Color.Transparent else MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
         Row(
@@ -246,6 +250,12 @@ fun AccountScreen(
                     actions = actions
                 )
 
+                SettingsPage.INFO -> InfoBoardSubPage(
+                    accountState = accountState,
+                    audioSettings = audioSettings,
+                    actions = actions
+                )
+
                 SettingsPage.UPDATES -> {
                     if (accountState.isOwner) {
                         UpdatesGitHubSubPage(
@@ -341,8 +351,15 @@ private fun SettingsMainHub(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val resolvedName = if (user != null) {
+                                com.example.ui.auth.KorakaAuthValidation.resolveAccountDisplayName(
+                                    user = user,
+                                    customGreetingName = audioSettings.customGreetingName,
+                                    fallback = strings.settingsAccount
+                                )
+                            } else strings.settingsProfileSignIn
                             Text(
-                                text = user?.displayName ?: strings.settingsProfileSignIn,
+                                text = resolvedName,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = cs.onSurface,
                                 fontWeight = FontWeight.SemiBold,
@@ -358,7 +375,7 @@ private fun SettingsMainHub(
                             }
                         }
                         Text(
-                            text = user?.email ?: strings.settingsProfileSignInSub,
+                            text = user?.email ?: user?.phoneNumber ?: strings.settingsProfileSignInSub,
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
@@ -476,6 +493,15 @@ private fun SettingsMainHub(
                         testTag = "settings_row_updates"
                     )
                 }
+                GroupDivider()
+                SettingsNavRow(
+                    icon = Icons.Rounded.Campaign,
+                    badgeColor = KorakaCyan,
+                    title = "Info",
+                    subtitle = "Update rilis, catatan resmi & diskusi komunitas",
+                    onClick = { onOpenPage(SettingsPage.INFO) },
+                    testTag = "settings_row_info"
+                )
                 GroupDivider()
                 SettingsNavRow(
                     icon = Icons.Rounded.Info,

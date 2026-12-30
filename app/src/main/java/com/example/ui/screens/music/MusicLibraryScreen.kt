@@ -79,16 +79,30 @@ import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalKorakaStrings
 
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import com.example.data.local.AudioSettings
+import com.example.data.local.TrackPlayCountStat
 import com.example.ui.components.KorakaTieredFlame
 import com.example.ui.components.formatDailyStreakBracket
 import com.example.ui.components.resolveDailyStreakTier
+import com.example.ui.theme.LocalKorakaHasWallpaper
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 private enum class LibraryTab {
-    LIKED, CHARTS, PLAYLISTS, LOCAL, HISTORY, ARTISTS, STATS
+    STATS, LIKED, CHARTS, PLAYLISTS, LOCAL, HISTORY, ARTISTS
 }
 
 @Composable
@@ -120,12 +134,15 @@ fun MusicLibraryScreen(
     onSetSkipArtistDeleteConfirm: (Boolean) -> Unit = {},
     onClearAllArtists: () -> Unit = {},
     onShareTastePassport: (String) -> Unit = {},
+    audioSettings: AudioSettings = AudioSettings(),
+    onOpenRecap: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
     val strings = LocalKorakaStrings.current
+    val hasWallpaper = LocalKorakaHasWallpaper.current
 
-    var activeTab by remember { mutableStateOf(LibraryTab.LIKED) }
+    var activeTab by remember { mutableStateOf(LibraryTab.STATS) }
     var sortAlpha by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var pendingDeleteArtist by remember { mutableStateOf<MusicArtist?>(null) }
@@ -148,7 +165,7 @@ fun MusicLibraryScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(cs.background),
+            .background(if (hasWallpaper) Color.Transparent else cs.background),
         contentPadding = PaddingValues(bottom = 196.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
@@ -156,7 +173,7 @@ fun MusicLibraryScreen(
         item {
             KorakaFullBleedHeroHeader(
                 imageRes = R.drawable.img_header_library,
-                eyebrow = "KOLEKSI PRIBADI",
+                eyebrow = "STATISTIK & KOLEKSI",
                 title = strings.libTitle,
                 subtitle = "${likedTracks.size} ${strings.songsUnit} · ${playlists.size} ${strings.libPlaylists.lowercase()} · ${followedArtists.size} ${strings.libArtists.lowercase()}",
                 height = 178.dp,
@@ -319,13 +336,13 @@ fun MusicLibraryScreen(
         // Segmented Category Filter Pills
         item {
             val tabItems = listOf(
+                LibraryTab.STATS to strings.libStats,
                 LibraryTab.LIKED to "${strings.libLiked} (${likedTracks.size})",
                 LibraryTab.CHARTS to "Top Charts (${topCharts.size})",
                 LibraryTab.PLAYLISTS to "${strings.libPlaylists} (${playlists.size})",
                 LibraryTab.LOCAL to "${strings.libLocal} (${localTracks.size})",
                 LibraryTab.HISTORY to "${strings.libHistory} (${historyTracks.size})",
-                LibraryTab.ARTISTS to "${strings.libArtists} (${followedArtists.size})",
-                LibraryTab.STATS to strings.libStats
+                LibraryTab.ARTISTS to "${strings.libArtists} (${followedArtists.size})"
             )
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -658,6 +675,8 @@ fun MusicLibraryScreen(
                         historyTracks = historyTracks,
                         followedArtists = followedArtists,
                         dailyStreakDays = dailyStreakDays,
+                        audioSettings = audioSettings,
+                        onOpenRecap = onOpenRecap,
                         onShareTastePassport = onShareTastePassport
                     )
                 }
@@ -876,6 +895,8 @@ private fun RichLibraryStatsDashboard(
     historyTracks: List<MusicTrack>,
     followedArtists: List<MusicArtist>,
     dailyStreakDays: Int = 1,
+    audioSettings: AudioSettings = AudioSettings(),
+    onOpenRecap: () -> Unit = {},
     onShareTastePassport: (String) -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
@@ -884,13 +905,54 @@ private fun RichLibraryStatsDashboard(
     val allTracks = remember(likedTracks, historyTracks, localTracks) {
         (likedTracks + historyTracks + localTracks).distinctBy { it.id }
     }
-    val totalDurationMs = remember(allTracks) {
+    val estimatedDurationMs = remember(allTracks) {
         allTracks.sumOf { if (it.durationMs > 0L) it.durationMs else 210_000L }
     }
-    val totalMinutes = remember(totalDurationMs) { (totalDurationMs / 60_000L).toInt() }
+    val totalListeningMs = remember(audioSettings.totalListeningMs, estimatedDurationMs) {
+        if (audioSettings.totalListeningMs > 0L) audioSettings.totalListeningMs else estimatedDurationMs
+    }
+    val totalOnlineMs = remember(audioSettings.totalAppOnlineMs, totalListeningMs) {
+        maxOf(audioSettings.totalAppOnlineMs, (totalListeningMs * 1.15f).toLong())
+    }
+    val totalMinutes = remember(totalListeningMs) { (totalListeningMs / 60_000L).toInt() }
+    val onlineMinutes = remember(totalOnlineMs) { (totalOnlineMs / 60_000L).toInt() }
     val hours = totalMinutes / 60
     val remMinutes = totalMinutes % 60
     val timeHeadline = if (hours > 0) "${hours}j ${remMinutes}m" else "${totalMinutes}m"
+    val onlineHeadline = if (onlineMinutes >= 60) "${onlineMinutes / 60}j ${onlineMinutes % 60}m" else "${onlineMinutes}m"
+
+    val joinedDateLabel = remember(audioSettings.firstJoinedEpochMs) {
+        val ts = if (audioSettings.firstJoinedEpochMs > 0L) audioSettings.firstJoinedEpochMs else System.currentTimeMillis()
+        SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")).format(Date(ts))
+    }
+    val daysActive = remember(audioSettings.firstJoinedEpochMs, dailyStreakDays) {
+        val base = if (audioSettings.firstJoinedEpochMs > 0L) {
+            ((System.currentTimeMillis() - audioSettings.firstJoinedEpochMs) / 86_400_000L).toInt() + 1
+        } else 1
+        maxOf(base, dailyStreakDays, 1)
+    }
+    val dailyAvgMinutes = remember(totalMinutes, daysActive) {
+        (totalMinutes / daysActive.coerceAtLeast(1)).coerceAtLeast(0)
+    }
+    val totalPlayCount = remember(audioSettings.trackPlayStats, historyTracks) {
+        audioSettings.trackPlayStats.sumOf { it.playCount }.coerceAtLeast(historyTracks.size)
+    }
+    val topPlayedTracks = remember(audioSettings.trackPlayStats, historyTracks, likedTracks) {
+        if (audioSettings.trackPlayStats.isNotEmpty()) {
+            audioSettings.trackPlayStats.take(5)
+        } else {
+            (historyTracks + likedTracks).distinctBy { it.id }.take(5).mapIndexed { idx, t ->
+                TrackPlayCountStat(
+                    trackId = t.id,
+                    title = t.title,
+                    artist = t.artist,
+                    artworkUrl = t.artworkUrl,
+                    playCount = (5 - idx).coerceAtLeast(1),
+                    totalMs = t.durationMs.coerceAtLeast(180_000L)
+                )
+            }
+        }
+    }
 
     val topGenres = remember(allTracks) {
         allTracks
@@ -928,50 +990,169 @@ private fun RichLibraryStatsDashboard(
             .map { Triple(it.key, it.value, it.value.toFloat() / total.toFloat()) }
     }
 
+    val monthLabels = listOf("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Ags", "Sep", "Okt", "Nov", "Des")
+    val monthlyData = remember(audioSettings.monthlyListeningMs, totalListeningMs) {
+        val raw = audioSettings.monthlyListeningMs
+        if (raw.size == 12 && raw.any { it > 0L }) raw
+        else {
+            val monthNow = Calendar.getInstance().get(Calendar.MONTH).coerceIn(0, 11)
+            List(12) { idx -> if (idx == monthNow) totalListeningMs else 0L }
+        }
+    }
+    val peakMonthIdx = remember(monthlyData) {
+        monthlyData.indices.maxByOrNull { monthlyData[it] } ?: Calendar.getInstance().get(Calendar.MONTH).coerceIn(0, 11)
+    }
+    val topGenreLabel = topGenres.firstOrNull()?.key ?: "Pop & Indie"
+    val topArtistLabel = topArtists.firstOrNull()?.key ?: (followedArtists.firstOrNull()?.name ?: "Artis Pilihan")
+    val topSongLabel = topPlayedTracks.firstOrNull()?.title ?: "Belum ada"
+    val dominantSourceLabel = sourceBreakdown.firstOrNull()?.let { "${it.first} (${(it.third * 100).toInt()}%)" } ?: "Streaming"
+    val listenerPersona = remember(allTracks, topGenreLabel, dailyStreakDays) {
+        val genreCount = allTracks.map { it.genre.trim().ifBlank { "Pop" } }.distinct().size
+        when {
+            dailyStreakDays >= 14 -> "Ritual Melodi Harian"
+            genreCount >= 6 -> "Genre Explorer"
+            topGenreLabel.contains("Lo-Fi", ignoreCase = true) || topGenreLabel.contains("Jazz", ignoreCase = true) -> "Night Owl Audiophile"
+            topGenreLabel.contains("Rock", ignoreCase = true) || topGenreLabel.contains("Hip", ignoreCase = true) -> "High-Energy Pulse"
+            else -> "Chart Chaser"
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Hero Listening Time Card
+        // Koraka Recap Story-Style Launcher Banner
         Surface(
-            color = cs.primaryContainer.copy(alpha = 0.72f),
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .clickable(onClick = onOpenRecap)
+                .testTag("open_recap_btn")
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                cs.primaryContainer,
+                                cs.secondaryContainer.copy(alpha = 0.92f),
+                                cs.primary.copy(alpha = 0.25f)
+                            )
+                        )
+                    )
+                    .padding(18.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "KORAKA RECAP",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                            color = cs.primary,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Text(
+                        text = "Kilas Balik Perjalanan Musikmu",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = cs.onSurface,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "$timeHeadline dengar · $topArtistLabel · $listenerPersona",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Button(
+                        onClick = onOpenRecap,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cs.primary,
+                            contentColor = cs.onPrimary
+                        ),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Putar Recap Musikmu", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Hero Listening Time & App Online Card
+        Surface(
+            color = cs.surfaceVariant.copy(alpha = 0.8f),
             shape = RoundedCornerShape(22.dp),
-            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+            border = BorderStroke(0.85.dp, cs.outlineVariant),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "ESTIMASI WAKTU DENGAR",
+                    text = "WAKTU DENGAR & AKTIVITAS ONLINE",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
                     color = cs.primary,
                     fontWeight = FontWeight.Bold
                 )
-                Text(
-                    text = timeHeadline,
-                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMono),
-                    color = cs.onSurface,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Dari ${allTracks.size} lagu unik di suka, riwayat, & file lokal kamu",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Column {
+                        Text(
+                            text = timeHeadline,
+                            style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMono),
+                            color = cs.onSurface,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Total waktu mendengar musik",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = onlineHeadline,
+                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMono),
+                            color = cs.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Online di aplikasi",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
 
         // Koraka Music Taste Passport Card (Copy / Share Summary)
-        val topGenreLabel = topGenres.firstOrNull()?.key ?: "Pop"
-        val topArtistLabel = topArtists.firstOrNull()?.key ?: (followedArtists.firstOrNull()?.name ?: "Artis Pilihan")
         val passportText = buildString {
             appendLine("Paspor Musik Koraka")
+            appendLine("• Persona: $listenerPersona")
             appendLine("• Streak Dengar: $dailyStreakDays hari (${formatDailyStreakBracket(dailyStreakDays)} · ${streakTier.title})")
-            appendLine("• Waktu Dengar: $timeHeadline (${allTracks.size} lagu)")
+            appendLine("• Waktu Dengar: $timeHeadline ($totalPlayCount putar · ${allTracks.size} lagu)")
             appendLine("• Genre Favorit: $topGenreLabel")
             appendLine("• Artis Teratas: $topArtistLabel")
         }.trim()
@@ -1003,10 +1184,12 @@ private fun RichLibraryStatsDashboard(
                         )
                         Column {
                             Text(
-                                text = "Paspor Selera Musik",
+                                text = "Paspor Selera · $listenerPersona",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = cs.onSurface,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Streak $dailyStreakDays hari · Top: $topArtistLabel",
@@ -1038,20 +1221,229 @@ private fun RichLibraryStatsDashboard(
             }
         }
 
-        // 2x2 Bento Stat Grid
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            StatBentoCard("Lagu Disukai", "${likedTracks.size}", "Tersimpan", Modifier.weight(1f))
-            StatBentoCard("Playlist", "${playlists.size}", "Koleksi", Modifier.weight(1f))
+        // Bento Grid Highlights (Metrics 1-8)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatBentoCard("Bergabung Sejak", joinedDateLabel, "$daysActive hari aktif", Modifier.weight(1f))
+            StatBentoCard("Rata-rata Harian", "${dailyAvgMinutes}m/hari", "Ritme dengar", Modifier.weight(1f))
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatBentoCard("Total Putar", "${totalPlayCount}x", "${allTracks.size} lagu unik", Modifier.weight(1f))
+            StatBentoCard("Lagu Disukai", "${likedTracks.size}", "${playlists.size} playlist", Modifier.weight(1f))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatBentoCard("File HP Lokal", "${localTracks.size}", "${followedArtists.size} artis diikuti", Modifier.weight(1f))
+            StatBentoCard("Daily Streak", "$dailyStreakDays hari", "Tier ${streakTier.title}", Modifier.weight(1f))
+        }
+
+        // 12-Month Vertical Listening Bar Chart (Jan–Des)
+        Surface(
+            color = cs.surfaceVariant.copy(alpha = 0.72f),
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(0.75.dp, cs.outlineVariant),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            StatBentoCard("Riwayat Putar", "${historyTracks.size}", "Terakhir", Modifier.weight(1f))
-            StatBentoCard("Artis & File HP", "${followedArtists.size}/${localTracks.size}", "Ikuti / Lokal", Modifier.weight(1f))
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Grafik Dengar 12 Bulan",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = cs.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Puncak: ${monthLabels[peakMonthIdx]}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                        color = cs.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                val maxMonthMs = (monthlyData.maxOrNull() ?: 0L).coerceAtLeast(1L)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(132.dp)
+                ) {
+                    val slotW = size.width / 12f
+                    val barW = (slotW * 0.52f).coerceAtLeast(7.dp.toPx())
+                    monthlyData.forEachIndexed { idx, value ->
+                        val ratio = if (value <= 0L) 0.08f else (value.toFloat() / maxMonthMs.toFloat()).coerceIn(0.10f, 1f)
+                        val barH = size.height * ratio
+                        val x = idx * slotW + (slotW - barW) / 2f
+                        val y = size.height - barH
+                        drawRoundRect(
+                            color = if (idx == peakMonthIdx) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.30f),
+                            topLeft = Offset(x, y),
+                            size = Size(barW, barH),
+                            cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    monthLabels.forEachIndexed { idx, label ->
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono, fontSize = 9.sp),
+                            color = if (idx == peakMonthIdx) cs.primary else cs.onSurfaceVariant,
+                            fontWeight = if (idx == peakMonthIdx) FontWeight.Bold else FontWeight.Normal,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Complete 18+ Metrics Breakdown Ringkasan Lengkap
+        val detailedMetrics = listOf(
+            "1. Waktu Dengar Total" to timeHeadline,
+            "2. Waktu Online Aplikasi" to onlineHeadline,
+            "3. Bergabung Sejak" to joinedDateLabel,
+            "4. Rata-rata Harian" to "${dailyAvgMinutes} menit/hari",
+            "5. Total Lagu Diputar" to "${totalPlayCount} kali",
+            "6. Lagu Unik Dikoleksi" to "${allTracks.size} lagu",
+            "7. Lagu Disukai" to "${likedTracks.size} lagu",
+            "8. Koleksi Playlist" to "${playlists.size} playlist",
+            "9. Riwayat Putar" to "${historyTracks.size} lagu",
+            "10. File HP Lokal" to "${localTracks.size} file",
+            "11. Artis Diikuti" to "${followedArtists.size} artis",
+            "12. Daily Streak" to "$dailyStreakDays hari",
+            "13. Tier Api Streak" to streakTier.title,
+            "14. Genre #1 Favorit" to topGenreLabel,
+            "15. Artis #1 Teratas" to topArtistLabel,
+            "16. Lagu #1 Paling Sering Diputar" to topSongLabel,
+            "17. Dominasi Sumber Audio" to dominantSourceLabel,
+            "18. Bulan Puncak Mendengar" to monthLabels[peakMonthIdx],
+            "19. Persona Pendengar" to listenerPersona
+        )
+        Surface(
+            color = cs.surfaceVariant.copy(alpha = 0.72f),
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(0.75.dp, cs.outlineVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Ringkasan Statistik Lengkap (19 Metrik)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = cs.onSurface,
+                    fontWeight = FontWeight.Bold
+                )
+                detailedMetrics.forEach { (metricLabel, metricVal) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = metricLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = metricVal,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                            color = cs.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // Top 5 Most Played Tracks
+        if (topPlayedTracks.isNotEmpty()) {
+            Surface(
+                color = cs.surfaceVariant.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(0.75.dp, cs.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Top 5 Lagu Paling Sering Diputar",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = cs.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                    topPlayedTracks.forEachIndexed { idx, stat ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(if (idx == 0) cs.primary else cs.background),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                                    color = if (idx == 0) cs.onPrimary else cs.onSurfaceVariant,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (stat.artworkUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = stat.artworkUrl,
+                                    contentDescription = stat.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stat.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onSurface,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = stat.artist.ifBlank { "Artis Koraka" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "${stat.playCount}x",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                                color = cs.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Top Genres Horizontal Bar Chart

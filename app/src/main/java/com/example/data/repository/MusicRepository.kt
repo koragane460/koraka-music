@@ -791,14 +791,22 @@ class MusicRepository(
         fullAudioMirrorCache[cacheKey]?.let { return@withContext it }
 
         val candidates = resolveYouTubeVideoCandidates(track).take(3)
+        val fastClient = okHttpClient.newBuilder()
+            .callTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .connectTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
         val pipedHosts = listOf(
             "https://pipedapi.kavin.rocks",
             "https://pipedapi.adminforge.de",
-            "https://api.piped.private.coffee"
+            "https://api.piped.private.coffee",
+            "https://pipedapi.nosebs.ru"
         )
         val invidiousHosts = listOf(
             "https://invidious.nerdvpn.de",
-            "https://invidious.jing.rocks"
+            "https://invidious.jing.rocks",
+            "https://inv.nadeko.net",
+            "https://yewtu.be"
         )
         val tryInvidiousFirst = preferSource.equals("invidious", ignoreCase = true)
 
@@ -809,7 +817,7 @@ class MusicRepository(
                         .url("$host/streams/$vid")
                         .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
                         .build()
-                    okHttpClient.newCall(req).execute().use { resp ->
+                    fastClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@use null
                         val json = JSONObject(resp.body?.string().orEmpty())
                         val streams = json.optJSONArray("audioStreams") ?: return@use null
@@ -846,7 +854,7 @@ class MusicRepository(
                         .url("$host/api/v1/videos/$vid")
                         .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
                         .build()
-                    okHttpClient.newCall(req).execute().use { resp ->
+                    fastClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@use null
                         val json = JSONObject(resp.body?.string().orEmpty())
                         val formats = json.optJSONArray("adaptiveFormats") ?: return@use null

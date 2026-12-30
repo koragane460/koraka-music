@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,16 +19,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -39,6 +50,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Logout
@@ -55,6 +67,7 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -187,7 +200,12 @@ data class SettingsActions(
     val onDynamicIslandSpinSpeedChange: (String) -> Unit = {},
     val onDynamicIslandShowTimeChange: (Boolean) -> Unit = {},
     val onDynamicIslandOpacityChange: (Float) -> Unit = {},
-    val onPreferredAudioProviderChange: (String) -> Unit = {}
+    val onPreferredAudioProviderChange: (String) -> Unit = {},
+    val onPickCustomWallpaper: (Uri) -> Unit = {},
+    val onToggleCustomWallpaper: (Boolean) -> Unit = {},
+    val onClearCustomWallpaper: () -> Unit = {},
+    val onPublishInfoPost: (String) -> Unit = {},
+    val onToggleInfoReaction: (postId: String, emoji: String) -> Unit = { _, _ -> }
 )
 
 @Composable
@@ -276,7 +294,13 @@ internal fun AccountGoogleSubPage(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = user?.displayName ?: strings.settingsNotSignedIn,
+                                    text = if (user != null) {
+                                        com.example.ui.auth.KorakaAuthValidation.resolveAccountDisplayName(
+                                            user = user,
+                                            customGreetingName = audioSettings.customGreetingName,
+                                            fallback = strings.settingsAccount
+                                        )
+                                    } else strings.settingsNotSignedIn,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = KorakaTextPrimary,
                                     fontWeight = FontWeight.Bold,
@@ -750,6 +774,100 @@ internal fun DisplaySubPage(audioSettings: AudioSettings, actions: SettingsActio
                 SettingsToggleRow(Icons.Rounded.Palette, Color(0xFF526273), "Bingkai Kaca Poster", "Efek bingkai tipis pada poster layar penuh", audioSettings.posterGlassEffect, actions.onPosterGlassEffectChange)
                 GroupDivider()
                 SettingsToggleRow(Icons.Rounded.FormatListNumbered, Color(0xFF53665A), "Ciutkan Navigasi Saat Scroll", "Ringkas pill & mini-player saat gulir ke bawah", audioSettings.collapseNavOnScroll, actions.onCollapseNavOnScrollChange)
+            }
+        }
+        item {
+            val cs = MaterialTheme.colorScheme
+            val wallpaperPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.PickVisualMedia()
+            ) { uri ->
+                if (uri != null) actions.onPickCustomWallpaper(uri)
+            }
+            val hasWallpaper = audioSettings.customWallpaperUri.isNotBlank()
+            SettingsGroupCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionIconLabel(Icons.Rounded.Image, KorakaCyan, "Latar Belakang Aplikasi (Wallpaper)")
+                    Text(
+                        text = "Pasang foto rasio 9:16 secara tajam tanpa blur di belakang layar utama aplikasi.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                    if (hasWallpaper) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            AsyncImage(
+                                model = audioSettings.customWallpaperUri,
+                                contentDescription = "Pratinjau Wallpaper 9:16",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .aspectRatio(9f / 16f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, cs.primary.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    }
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = if (audioSettings.customWallpaperEnabled) "Wallpaper Aktif" else "Wallpaper Nonaktif",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = cs.onSurface,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Switch(
+                                        checked = audioSettings.customWallpaperEnabled,
+                                        onCheckedChange = actions.onToggleCustomWallpaper,
+                                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = KorakaEmerald)
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("pick_wallpaper_btn")
+                                    ) {
+                                        Text("Ganti Foto", maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = actions.onClearCustomWallpaper,
+                                        border = BorderStroke(1.dp, KorakaCoral.copy(alpha = 0.5f)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.height(48.dp).testTag("reset_wallpaper_btn")
+                                    ) {
+                                        Text("Reset", color = KorakaCoral)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pick_wallpaper_btn")
+                        ) {
+                            Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Pilih Foto Wallpaper 9:16", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
     }
@@ -1316,3 +1434,303 @@ private fun OptionChip(label: String, selected: Boolean, accent: Color, onClick:
         }
     }
 }
+
+@Composable
+internal fun InfoBoardSubPage(
+    accountState: AccountUiState,
+    audioSettings: AudioSettings,
+    actions: SettingsActions
+) {
+    val cs = MaterialTheme.colorScheme
+    val posts = audioSettings.infoPosts
+    var draftPost by remember { mutableStateOf("") }
+    var openedPost by remember { mutableStateOf<com.example.data.local.KorakaInfoPost?>(null) }
+
+    BackHandler(enabled = openedPost != null) {
+        openedPost = null
+    }
+
+    if (openedPost != null) {
+        val activePost = posts.firstOrNull { it.id == openedPost?.id } ?: openedPost!!
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(cs.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                androidx.compose.material3.IconButton(onClick = { openedPost = null }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Tutup detail info",
+                        tint = cs.onBackground
+                    )
+                }
+                Text(
+                    text = "Detail Postingan",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = cs.onBackground,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                InfoPostHeaderRow(post = activePost)
+                Text(
+                    text = activePost.body,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = cs.onBackground,
+                    lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
+                )
+                Text(
+                    text = formatInfoRelativeTime(activePost.createdAtMs),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = cs.onSurfaceVariant
+                )
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+                InfoReactionRow(
+                    post = activePost,
+                    onToggleReaction = { emoji -> actions.onToggleInfoReaction(activePost.id, emoji) }
+                )
+            }
+        }
+        return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding()
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)
+        ) {
+            items(posts, key = { it.id }) { post ->
+                var hasOverflow by remember(post.id, post.body) { mutableStateOf(false) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { openedPost = post }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    InfoPostHeaderRow(post = post)
+                    Text(
+                        text = post.body,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onBackground,
+                        maxLines = 7,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { result -> hasOverflow = result.hasVisualOverflow }
+                    )
+                    if (hasOverflow) {
+                        Text(
+                            text = "… Baca selengkapnya",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { openedPost = post }
+                                .padding(vertical = 2.dp)
+                        )
+                    }
+                    InfoReactionRow(
+                        post = post,
+                        onToggleReaction = { emoji -> actions.onToggleInfoReaction(post.id, emoji) }
+                    )
+                }
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+            }
+        }
+
+        // Bottom composer pinned neatly above navigation dock
+        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(cs.surface.copy(alpha = 0.96f))
+                .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 106.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = draftPost,
+                onValueChange = { draftPost = it },
+                placeholder = {
+                    val labelName = com.example.ui.auth.KorakaAuthValidation.resolveAccountDisplayName(
+                        user = accountState.user,
+                        customGreetingName = audioSettings.customGreetingName,
+                        fallback = "Pendengar"
+                    )
+                    Text("Tulis info sebagai $labelName…")
+                },
+                maxLines = 3,
+                shape = RoundedCornerShape(22.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = cs.primary,
+                    unfocusedBorderColor = cs.outlineVariant
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("info_post_input")
+            )
+            androidx.compose.material3.IconButton(
+                onClick = {
+                    if (draftPost.isNotBlank()) {
+                        actions.onPublishInfoPost(draftPost.trim())
+                        draftPost = ""
+                    }
+                },
+                enabled = draftPost.isNotBlank(),
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(if (draftPost.isNotBlank()) cs.primary else cs.surfaceContainerHigh)
+                    .testTag("info_post_send_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                    contentDescription = "Kirim info",
+                    tint = if (draftPost.isNotBlank()) cs.onPrimary else cs.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoPostHeaderRow(post: com.example.data.local.KorakaInfoPost) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(cs.primary.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = post.authorName.take(1).uppercase(),
+                style = MaterialTheme.typography.titleSmall,
+                color = cs.primary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = post.authorName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = cs.onBackground,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (post.isVerified) {
+                    Icon(
+                        imageVector = Icons.Rounded.Verified,
+                        contentDescription = "Terverifikasi",
+                        tint = Color(0xFF1D9BF0),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                if (post.authorHandle.isNotBlank()) {
+                    Text(
+                        text = post.authorHandle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Text(
+                text = formatInfoRelativeTime(post.createdAtMs),
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun InfoReactionRow(
+    post: com.example.data.local.KorakaInfoPost,
+    onToggleReaction: (String) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val emojis = listOf("🔥", "❤️", "🎵", "👏")
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        emojis.forEach { emoji ->
+            val reacted = emoji in post.myReactions
+            val count = post.reactionCounts[emoji] ?: 0
+            Surface(
+                color = if (reacted) cs.primary.copy(alpha = 0.2f) else cs.surfaceVariant.copy(alpha = 0.65f),
+                shape = CircleShape,
+                border = BorderStroke(
+                    width = 0.8.dp,
+                    color = if (reacted) cs.primary else cs.outlineVariant.copy(alpha = 0.6f)
+                ),
+                modifier = Modifier
+                    .heightIn(min = 34.dp)
+                    .clip(CircleShape)
+                    .clickable { onToggleReaction(emoji) }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(emoji, style = MaterialTheme.typography.labelMedium)
+                    if (count > 0) {
+                        Text(
+                            text = "$count",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (reacted) cs.primary else cs.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatInfoRelativeTime(createdAtMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    val diffSec = ((nowMs - createdAtMs).coerceAtLeast(0L)) / 1000L
+    return when {
+        diffSec < 60L -> "${diffSec.coerceAtLeast(1L)} detik yang lalu"
+        diffSec < 3600L -> "${diffSec / 60L} menit yang lalu"
+        diffSec < 86_400L -> "${diffSec / 3600L} jam yang lalu"
+        diffSec < 2_592_000L -> "${diffSec / 86_400L} hari yang lalu"
+        else -> "${diffSec / 2_592_000L} bulan yang lalu"
+    }
+}
+

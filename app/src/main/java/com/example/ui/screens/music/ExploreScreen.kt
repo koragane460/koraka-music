@@ -48,6 +48,7 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.TrackRowItem
 import com.example.ui.components.TrackSquareCard
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LocalKorakaHasWallpaper
 import com.example.ui.theme.LocalKorakaStrings
 import com.example.ui.viewmodel.MusicHomeUiState
 
@@ -90,11 +91,12 @@ fun ExploreScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val strings = LocalKorakaStrings.current
+    val hasWallpaper = LocalKorakaHasWallpaper.current
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(cs.background)
+            .background(if (hasWallpaper) Color.Transparent else cs.background)
             .statusBarsPadding(),
         contentPadding = PaddingValues(bottom = 176.dp, top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)

@@ -15,9 +15,270 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
 import java.util.Locale
 
 private val Context.audioDataStore: DataStore<Preferences> by preferencesDataStore(name = "koraka_audio_settings")
+
+@Immutable
+data class KorakaPersistedStoryMedia(
+    val uriString: String,
+    val isVideo: Boolean,
+    val durationMs: Long = 0L,
+    val addedAtMs: Long = 0L
+)
+
+@Immutable
+data class TrackPlayCountStat(
+    val trackId: String,
+    val title: String,
+    val artist: String,
+    val artworkUrl: String = "",
+    val playCount: Int = 1,
+    val totalMs: Long = 0L
+)
+
+@Immutable
+data class KorakaInfoPost(
+    val id: String,
+    val authorName: String,
+    val authorHandle: String,
+    val isVerified: Boolean = true,
+    val body: String,
+    val createdAtMs: Long,
+    val reactionCounts: Map<String, Int> = emptyMap(),
+    val myReactions: Set<String> = emptySet()
+)
+
+object KorakaStatsAndSocialCodec {
+    val defaultInfoPosts: List<KorakaInfoPost> = listOf(
+        KorakaInfoPost(
+            id = "koraka_update_v19",
+            authorName = "Koraka Official",
+            authorHandle = "@korakamusic",
+            isVerified = true,
+            body = "Selamat datang di Papan Info Koraka! Di sini kami membagikan pembaruan fitur resmi, peningkatan audio full duration, pemutar Story interaktif dengan pemotong waveform 15 detik, serta statistik dan Recap tahunan musikmu.\n\nKamu juga bisa menulis catatan, masukan fitur, atau rekomendasi lagu favorit langsung dari kolom di bawah agar komunitas semakin hidup!",
+            createdAtMs = 1_767_000_000_000L,
+            reactionCounts = mapOf("🔥" to 128, "❤️" to 94, "🎵" to 76, "👏" to 52)
+        ),
+        KorakaInfoPost(
+            id = "koraka_update_audio",
+            authorName = "Tim Audio Koraka",
+            authorHandle = "@korakaaudio",
+            isVerified = true,
+            body = "Audio mirror multi-sumber kini lebih responsif saat menghadapi pembatasan pemutar atau koneksi lemah. Gunakan halaman Statistik untuk melihat lagu paling sering diputar, bulan paling aktif, dan buka Koraka Recap kapan saja!",
+            createdAtMs = 1_766_900_000_000L,
+            reactionCounts = mapOf("🎵" to 64, "🔥" to 49, "👏" to 31)
+        )
+    )
+
+    fun parseMonthlyListeningMs(raw: String): List<Long> {
+        val base = MutableList(12) { 0L }
+        if (raw.isBlank()) return base
+        runCatching {
+            val arr = JSONArray(raw)
+            for (i in 0 until minOf(12, arr.length())) {
+                base[i] = arr.optLong(i, 0L).coerceAtLeast(0L)
+            }
+        }
+        return base
+    }
+
+    fun addListeningMs(rawJson: String, monthIndexZeroBased: Int, deltaMs: Long): String {
+        val list = parseMonthlyListeningMs(rawJson).toMutableList()
+        val idx = monthIndexZeroBased.coerceIn(0, 11)
+        list[idx] = (list[idx] + deltaMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+        return JSONArray().apply { list.forEach { put(it) } }.toString()
+    }
+
+    fun parseTrackPlayCounts(raw: String): List<TrackPlayCountStat> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("trackId")
+                if (id.isBlank()) return@mapNotNull null
+                TrackPlayCountStat(
+                    trackId = id,
+                    title = o.optString("title"),
+                    artist = o.optString("artist"),
+                    artworkUrl = o.optString("artworkUrl"),
+                    playCount = o.optInt("playCount", 1).coerceAtLeast(1),
+                    totalMs = o.optLong("totalMs", 0L).coerceAtLeast(0L)
+                )
+            }.sortedWith(compareByDescending<TrackPlayCountStat> { it.playCount }.thenByDescending { it.totalMs })
+        }.getOrDefault(emptyList())
+    }
+
+    fun recordTrackPlayJson(
+        rawJson: String,
+        trackId: String,
+        title: String,
+        artist: String,
+        artworkUrl: String,
+        incrementCount: Boolean,
+        addMs: Long = 0L
+    ): String {
+        if (trackId.isBlank()) return rawJson
+        val items = parseTrackPlayCounts(rawJson).toMutableList()
+        val idx = items.indexOfFirst { it.trackId == trackId }
+        if (idx >= 0) {
+            val cur = items[idx]
+            items[idx] = cur.copy(
+                title = title.ifBlank { cur.title },
+                artist = artist.ifBlank { cur.artist },
+                artworkUrl = artworkUrl.ifBlank { cur.artworkUrl },
+                playCount = if (incrementCount) cur.playCount + 1 else cur.playCount,
+                totalMs = (cur.totalMs + addMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+            )
+        } else {
+            items.add(
+                TrackPlayCountStat(
+                    trackId = trackId,
+                    title = title,
+                    artist = artist,
+                    artworkUrl = artworkUrl,
+                    playCount = if (incrementCount) 1 else 1,
+                    totalMs = addMs.coerceAtLeast(0L)
+                )
+            )
+        }
+        val capped = items
+            .sortedWith(compareByDescending<TrackPlayCountStat> { it.playCount }.thenByDescending { it.totalMs })
+            .take(80)
+        return JSONArray().apply {
+            capped.forEach { s ->
+                put(
+                    JSONObject().apply {
+                        put("trackId", s.trackId)
+                        put("title", s.title)
+                        put("artist", s.artist)
+                        put("artworkUrl", s.artworkUrl)
+                        put("playCount", s.playCount)
+                        put("totalMs", s.totalMs)
+                    }
+                )
+            }
+        }.toString()
+    }
+
+    fun parsePersistedStoryMedia(raw: String): List<KorakaPersistedStoryMedia> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val uri = o.optString("uriString")
+                if (uri.isBlank()) return@mapNotNull null
+                KorakaPersistedStoryMedia(
+                    uriString = uri,
+                    isVideo = o.optBoolean("isVideo", false),
+                    durationMs = o.optLong("durationMs", 0L),
+                    addedAtMs = o.optLong("addedAtMs", 0L)
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun encodePersistedStoryMedia(items: List<KorakaPersistedStoryMedia>): String = JSONArray().apply {
+        items.take(80).forEach { m ->
+            put(
+                JSONObject().apply {
+                    put("uriString", m.uriString)
+                    put("isVideo", m.isVideo)
+                    put("durationMs", m.durationMs)
+                    put("addedAtMs", m.addedAtMs)
+                }
+            )
+        }
+    }.toString()
+
+    fun parseStringList(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
+        }.getOrDefault(emptyList())
+    }
+
+    fun encodeStringList(items: List<String>): String = JSONArray().apply {
+        items.distinct().take(60).forEach { put(it) }
+    }.toString()
+
+    fun parseInfoPosts(raw: String): List<KorakaInfoPost> {
+        if (raw.isBlank()) return defaultInfoPosts
+        val parsed = runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id")
+                val body = o.optString("body")
+                if (id.isBlank() || body.isBlank()) return@mapNotNull null
+                val rcObj = o.optJSONObject("reactionCounts")
+                val rc = mutableMapOf<String, Int>()
+                if (rcObj != null) {
+                    val keys = rcObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        rc[k] = rcObj.optInt(k, 0).coerceAtLeast(0)
+                    }
+                }
+                val mrArr = o.optJSONArray("myReactions")
+                val mr = mutableSetOf<String>()
+                if (mrArr != null) {
+                    for (j in 0 until mrArr.length()) {
+                        mrArr.optString(j).takeIf { it.isNotBlank() }?.let { mr.add(it) }
+                    }
+                }
+                KorakaInfoPost(
+                    id = id,
+                    authorName = o.optString("authorName", "Koraka User"),
+                    authorHandle = o.optString("authorHandle", "@koraka"),
+                    isVerified = o.optBoolean("isVerified", false),
+                    body = body,
+                    createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
+                    reactionCounts = rc,
+                    myReactions = mr
+                )
+            }
+        }.getOrDefault(emptyList())
+        return if (parsed.isEmpty()) defaultInfoPosts else parsed
+    }
+
+    fun encodeInfoPosts(posts: List<KorakaInfoPost>): String = JSONArray().apply {
+        posts.take(50).forEach { p ->
+            put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("authorName", p.authorName)
+                    put("authorHandle", p.authorHandle)
+                    put("isVerified", p.isVerified)
+                    put("body", p.body)
+                    put("createdAtMs", p.createdAtMs)
+                    put("reactionCounts", JSONObject().apply { p.reactionCounts.forEach { (k, v) -> put(k, v) } })
+                    put("myReactions", JSONArray().apply { p.myReactions.forEach { put(it) } })
+                }
+            )
+        }
+    }.toString()
+
+    fun toggleReactionOnPost(posts: List<KorakaInfoPost>, postId: String, emoji: String): List<KorakaInfoPost> {
+        return posts.map { post ->
+            if (post.id != postId) post
+            else {
+                val alreadyReacted = emoji in post.myReactions
+                val updatedMine = if (alreadyReacted) post.myReactions - emoji else post.myReactions + emoji
+                val currentCount = post.reactionCounts[emoji] ?: 0
+                val nextCount = if (alreadyReacted) (currentCount - 1).coerceAtLeast(0) else currentCount + 1
+                val updatedMap = post.reactionCounts.toMutableMap().apply {
+                    if (nextCount > 0) put(emoji, nextCount) else remove(emoji)
+                }
+                post.copy(reactionCounts = updatedMap, myReactions = updatedMine)
+            }
+        }
+    }
+}
 
 private val supportedLangCodes = setOf(
     "id", "en", "ja", "ko", "ms", "th", "vi", "tl", "zh", "zh-tw",
@@ -104,7 +365,23 @@ data class AudioSettings(
     val friendStreaksMap: Map<String, Int> = emptyMap(),
     // Library & Provider Preferences
     val preferredAudioProvider: String = "auto",
-    val skipArtistDeleteConfirm: Boolean = false
+    val skipArtistDeleteConfirm: Boolean = false,
+    // Notification auto-prompt & Wallpaper
+    val notifSplashPrompted: Boolean = false,
+    val customWallpaperUri: String = "",
+    val customWallpaperEnabled: Boolean = false,
+    // Listening Statistics & Recap
+    val firstJoinedEpochMs: Long = 0L,
+    val totalListeningMs: Long = 0L,
+    val monthlyListeningMs: List<Long> = List(12) { 0L },
+    val totalAppOnlineMs: Long = 0L,
+    val trackPlayStats: List<TrackPlayCountStat> = emptyList(),
+    // Story persistence & Music Sheet
+    val persistedStoryMedia: List<KorakaPersistedStoryMedia> = emptyList(),
+    val storyFavoriteTrackIds: List<String> = emptyList(),
+    val storyRecentTrackIds: List<String> = emptyList(),
+    // Settings Info Board
+    val infoPosts: List<KorakaInfoPost> = KorakaStatsAndSocialCodec.defaultInfoPosts
 )
 
 class AudioSettingsRepository(private val context: Context) {
@@ -167,6 +444,18 @@ class AudioSettingsRepository(private val context: Context) {
         val FRIEND_STREAKS_JSON = stringPreferencesKey("friend_streaks_json")
         val PREFERRED_AUDIO_PROVIDER = stringPreferencesKey("preferred_audio_provider")
         val SKIP_ARTIST_DELETE_CONFIRM = booleanPreferencesKey("skip_artist_delete_confirm")
+        val NOTIF_SPLASH_PROMPTED = booleanPreferencesKey("notif_splash_prompted")
+        val CUSTOM_WALLPAPER_URI = stringPreferencesKey("custom_wallpaper_uri")
+        val CUSTOM_WALLPAPER_ENABLED = booleanPreferencesKey("custom_wallpaper_enabled")
+        val FIRST_JOINED_EPOCH_MS = stringPreferencesKey("first_joined_epoch_ms")
+        val TOTAL_LISTENING_MS = stringPreferencesKey("total_listening_ms")
+        val MONTHLY_LISTENING_MS_JSON = stringPreferencesKey("monthly_listening_ms_json")
+        val TOTAL_APP_ONLINE_MS = stringPreferencesKey("total_app_online_ms")
+        val TRACK_PLAY_COUNTS_JSON = stringPreferencesKey("track_play_counts_json")
+        val PERSISTED_STORY_MEDIA_JSON = stringPreferencesKey("persisted_story_media_json")
+        val STORY_FAVORITE_TRACK_IDS_JSON = stringPreferencesKey("story_favorite_track_ids_json")
+        val STORY_RECENT_TRACK_IDS_JSON = stringPreferencesKey("story_recent_track_ids_json")
+        val INFO_POSTS_JSON = stringPreferencesKey("info_posts_json")
     }
 
     val settingsFlow: Flow<AudioSettings> = context.audioDataStore.data.map { prefs ->
@@ -228,7 +517,19 @@ class AudioSettingsRepository(private val context: Context) {
             lastStreakEpochDay = prefs[Keys.LAST_STREAK_EPOCH_DAY]?.toLongOrNull() ?: 0L,
             friendStreaksMap = parseFriendStreaks(prefs[Keys.FRIEND_STREAKS_JSON].orEmpty()),
             preferredAudioProvider = prefs[Keys.PREFERRED_AUDIO_PROVIDER] ?: "auto",
-            skipArtistDeleteConfirm = prefs[Keys.SKIP_ARTIST_DELETE_CONFIRM] ?: false
+            skipArtistDeleteConfirm = prefs[Keys.SKIP_ARTIST_DELETE_CONFIRM] ?: false,
+            notifSplashPrompted = prefs[Keys.NOTIF_SPLASH_PROMPTED] ?: false,
+            customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI].orEmpty(),
+            customWallpaperEnabled = prefs[Keys.CUSTOM_WALLPAPER_ENABLED] ?: false,
+            firstJoinedEpochMs = prefs[Keys.FIRST_JOINED_EPOCH_MS]?.toLongOrNull() ?: 0L,
+            totalListeningMs = prefs[Keys.TOTAL_LISTENING_MS]?.toLongOrNull() ?: 0L,
+            monthlyListeningMs = KorakaStatsAndSocialCodec.parseMonthlyListeningMs(prefs[Keys.MONTHLY_LISTENING_MS_JSON].orEmpty()),
+            totalAppOnlineMs = prefs[Keys.TOTAL_APP_ONLINE_MS]?.toLongOrNull() ?: 0L,
+            trackPlayStats = KorakaStatsAndSocialCodec.parseTrackPlayCounts(prefs[Keys.TRACK_PLAY_COUNTS_JSON].orEmpty()),
+            persistedStoryMedia = KorakaStatsAndSocialCodec.parsePersistedStoryMedia(prefs[Keys.PERSISTED_STORY_MEDIA_JSON].orEmpty()),
+            storyFavoriteTrackIds = KorakaStatsAndSocialCodec.parseStringList(prefs[Keys.STORY_FAVORITE_TRACK_IDS_JSON].orEmpty()),
+            storyRecentTrackIds = KorakaStatsAndSocialCodec.parseStringList(prefs[Keys.STORY_RECENT_TRACK_IDS_JSON].orEmpty()),
+            infoPosts = KorakaStatsAndSocialCodec.parseInfoPosts(prefs[Keys.INFO_POSTS_JSON].orEmpty())
         )
     }
 
@@ -348,6 +649,121 @@ class AudioSettingsRepository(private val context: Context) {
     suspend fun setDynamicIslandOpacity(opacity: Float) = edit { it[Keys.DI_OPACITY] = opacity.coerceIn(0.80f, 1.0f) }
     suspend fun setPreferredAudioProvider(providerId: String) = edit { it[Keys.PREFERRED_AUDIO_PROVIDER] = providerId.ifBlank { "auto" } }
     suspend fun setSkipArtistDeleteConfirm(skip: Boolean) = edit { it[Keys.SKIP_ARTIST_DELETE_CONFIRM] = skip }
+    suspend fun setNotifSplashPrompted(prompted: Boolean) = edit { it[Keys.NOTIF_SPLASH_PROMPTED] = prompted }
+    suspend fun setCustomWallpaper(uri: String, enabled: Boolean) = edit {
+        it[Keys.CUSTOM_WALLPAPER_URI] = uri.trim()
+        it[Keys.CUSTOM_WALLPAPER_ENABLED] = enabled && uri.isNotBlank()
+    }
+    suspend fun setCustomWallpaperEnabled(enabled: Boolean) = edit {
+        it[Keys.CUSTOM_WALLPAPER_ENABLED] = enabled && !it[Keys.CUSTOM_WALLPAPER_URI].isNullOrBlank()
+    }
+
+    suspend fun ensureFirstJoinedRecorded(nowMs: Long = System.currentTimeMillis()) = edit { prefs ->
+        if ((prefs[Keys.FIRST_JOINED_EPOCH_MS]?.toLongOrNull() ?: 0L) <= 0L) {
+            prefs[Keys.FIRST_JOINED_EPOCH_MS] = nowMs.toString()
+        }
+    }
+
+    suspend fun addListeningDuration(deltaMs: Long, monthIndexZeroBased: Int = Calendar.getInstance().get(Calendar.MONTH)) {
+        if (deltaMs <= 0L) return
+        edit { prefs ->
+            if ((prefs[Keys.FIRST_JOINED_EPOCH_MS]?.toLongOrNull() ?: 0L) <= 0L) {
+                prefs[Keys.FIRST_JOINED_EPOCH_MS] = System.currentTimeMillis().toString()
+            }
+            val cur = prefs[Keys.TOTAL_LISTENING_MS]?.toLongOrNull() ?: 0L
+            prefs[Keys.TOTAL_LISTENING_MS] = (cur + deltaMs).toString()
+            prefs[Keys.MONTHLY_LISTENING_MS_JSON] = KorakaStatsAndSocialCodec.addListeningMs(
+                prefs[Keys.MONTHLY_LISTENING_MS_JSON].orEmpty(),
+                monthIndexZeroBased,
+                deltaMs
+            )
+        }
+    }
+
+    suspend fun addAppOnlineDuration(deltaMs: Long) {
+        if (deltaMs <= 0L) return
+        edit { prefs ->
+            if ((prefs[Keys.FIRST_JOINED_EPOCH_MS]?.toLongOrNull() ?: 0L) <= 0L) {
+                prefs[Keys.FIRST_JOINED_EPOCH_MS] = System.currentTimeMillis().toString()
+            }
+            val cur = prefs[Keys.TOTAL_APP_ONLINE_MS]?.toLongOrNull() ?: 0L
+            prefs[Keys.TOTAL_APP_ONLINE_MS] = (cur + deltaMs).toString()
+        }
+    }
+
+    suspend fun recordTrackPlayStat(
+        trackId: String,
+        title: String,
+        artist: String,
+        artworkUrl: String,
+        incrementCount: Boolean,
+        addMs: Long = 0L
+    ) {
+        if (trackId.isBlank()) return
+        edit { prefs ->
+            prefs[Keys.TRACK_PLAY_COUNTS_JSON] = KorakaStatsAndSocialCodec.recordTrackPlayJson(
+                rawJson = prefs[Keys.TRACK_PLAY_COUNTS_JSON].orEmpty(),
+                trackId = trackId,
+                title = title,
+                artist = artist,
+                artworkUrl = artworkUrl,
+                incrementCount = incrementCount,
+                addMs = addMs
+            )
+        }
+    }
+
+    suspend fun addPersistedStoryMedia(newItems: List<KorakaPersistedStoryMedia>) {
+        if (newItems.isEmpty()) return
+        edit { prefs ->
+            val current = KorakaStatsAndSocialCodec.parsePersistedStoryMedia(prefs[Keys.PERSISTED_STORY_MEDIA_JSON].orEmpty())
+            val merged = (newItems + current).distinctBy { it.uriString }.take(80)
+            prefs[Keys.PERSISTED_STORY_MEDIA_JSON] = KorakaStatsAndSocialCodec.encodePersistedStoryMedia(merged)
+        }
+    }
+
+    suspend fun removePersistedStoryMedia(uriString: String) {
+        edit { prefs ->
+            val current = KorakaStatsAndSocialCodec.parsePersistedStoryMedia(prefs[Keys.PERSISTED_STORY_MEDIA_JSON].orEmpty())
+                .filterNot { it.uriString == uriString }
+            prefs[Keys.PERSISTED_STORY_MEDIA_JSON] = KorakaStatsAndSocialCodec.encodePersistedStoryMedia(current)
+        }
+    }
+
+    suspend fun toggleStoryFavoriteTrack(trackId: String) {
+        if (trackId.isBlank()) return
+        edit { prefs ->
+            val cur = KorakaStatsAndSocialCodec.parseStringList(prefs[Keys.STORY_FAVORITE_TRACK_IDS_JSON].orEmpty()).toMutableList()
+            if (trackId in cur) cur.remove(trackId) else cur.add(0, trackId)
+            prefs[Keys.STORY_FAVORITE_TRACK_IDS_JSON] = KorakaStatsAndSocialCodec.encodeStringList(cur)
+        }
+    }
+
+    suspend fun recordStoryRecentTrack(trackId: String) {
+        if (trackId.isBlank()) return
+        edit { prefs ->
+            val cur = KorakaStatsAndSocialCodec.parseStringList(prefs[Keys.STORY_RECENT_TRACK_IDS_JSON].orEmpty())
+                .filterNot { it == trackId }
+            val next = (listOf(trackId) + cur).take(25)
+            prefs[Keys.STORY_RECENT_TRACK_IDS_JSON] = KorakaStatsAndSocialCodec.encodeStringList(next)
+        }
+    }
+
+    suspend fun publishInfoPost(post: KorakaInfoPost) {
+        edit { prefs ->
+            val cur = KorakaStatsAndSocialCodec.parseInfoPosts(prefs[Keys.INFO_POSTS_JSON].orEmpty())
+            val next = (listOf(post) + cur).take(50)
+            prefs[Keys.INFO_POSTS_JSON] = KorakaStatsAndSocialCodec.encodeInfoPosts(next)
+        }
+    }
+
+    suspend fun toggleInfoPostReaction(postId: String, emoji: String) {
+        edit { prefs ->
+            val cur = KorakaStatsAndSocialCodec.parseInfoPosts(prefs[Keys.INFO_POSTS_JSON].orEmpty())
+            val next = KorakaStatsAndSocialCodec.toggleReactionOnPost(cur, postId, emoji)
+            prefs[Keys.INFO_POSTS_JSON] = KorakaStatsAndSocialCodec.encodeInfoPosts(next)
+        }
+    }
 
     suspend fun resetAudioPreferences() {
         context.audioDataStore.edit {

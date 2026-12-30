@@ -145,6 +145,8 @@ import com.example.ui.screens.social.FriendsHubScreen
 import com.example.ui.screens.social.KorakaStoryComposerScreen
 import com.example.ui.screens.social.KorakaStoryViewerOverlay
 import com.example.ui.screens.studio.PosterStudioScreen
+import com.example.ui.auth.KorakaAuthValidation
+import com.example.ui.screens.music.KorakaRecapOverlay
 import com.example.ui.theme.KorakaSurfaceStyle
 import com.example.ui.theme.KorakaTheme
 import com.example.ui.theme.LocalIsKorakaDark
@@ -232,6 +234,7 @@ fun KorakaApp(
     var showDailyStreakGuide by remember { mutableStateOf(false) }
     var friendStreakGuideTarget by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var showStoryComposer by remember { mutableStateOf(false) }
+    var showRecap by remember { mutableStateOf(false) }
     var activeStoryAuthorUid by remember { mutableStateOf<String?>(null) }
     var showSplash by remember { mutableStateOf(true) }
     var hasPromptedNotifications by remember { mutableStateOf(false) }
@@ -239,6 +242,7 @@ fun KorakaApp(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
+        viewModel.markNotifSplashPrompted()
         com.example.ui.notifications.KorakaNotificationHelper.ensureChannels(context)
     }
 
@@ -248,16 +252,17 @@ fun KorakaApp(
         }
     }
 
-    LaunchedEffect(showSplash, audioSettings.onboardingCompleted, accountState.user?.uid) {
-        if (!showSplash &&
-            audioSettings.onboardingCompleted &&
-            accountState.user != null &&
-            !hasPromptedNotifications &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !com.example.ui.notifications.KorakaNotificationHelper.hasNotificationPermission(context)
-        ) {
+    LaunchedEffect(showSplash, audioSettings.notifSplashPrompted) {
+        if (!showSplash && !audioSettings.notifSplashPrompted && !hasPromptedNotifications) {
             hasPromptedNotifications = true
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !com.example.ui.notifications.KorakaNotificationHelper.hasNotificationPermission(context)
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                viewModel.markNotifSplashPrompted()
+                com.example.ui.notifications.KorakaNotificationHelper.ensureChannels(context)
+            }
         }
     }
 
@@ -286,9 +291,11 @@ fun KorakaApp(
     val likedIds = remember(likedTracks) { likedTracks.map { it.id }.toSet() }
     val followedArtistIds = remember(followedArtists) { followedArtists.map { it.id }.toSet() }
     val friendUidSet = remember(friendsList) { friendsList.filter { it.isAddedFriend }.map { it.friendUid }.toSet() }
-    val effectiveGreetingName = audioSettings.customGreetingName.ifBlank {
-        accountState.user?.displayName.orEmpty()
-    }
+    val effectiveGreetingName = KorakaAuthValidation.resolveAccountDisplayName(
+        user = accountState.user,
+        customGreetingName = audioSettings.customGreetingName,
+        fallback = ""
+    )
     val effectiveAvatarUrl = audioSettings.customAvatarUri.ifBlank {
         accountState.user?.photoUrl?.toString().orEmpty()
     }
@@ -343,11 +350,14 @@ fun KorakaApp(
         showStudio = true
     }
 
+    val hasWallpaper = audioSettings.customWallpaperEnabled && audioSettings.customWallpaperUri.isNotBlank()
+
     KorakaTheme(
         themeMode = audioSettings.themeMode,
         surfaceStyle = audioSettings.uiSurfaceStyle,
         accentPalette = audioSettings.accentPalette,
-        languageCode = audioSettings.appLanguageCode
+        languageCode = audioSettings.appLanguageCode,
+        hasCustomWallpaper = hasWallpaper
     ) {
         val cs = MaterialTheme.colorScheme
         val strings = LocalKorakaStrings.current
@@ -360,6 +370,22 @@ fun KorakaApp(
                 .fillMaxSize()
                 .background(cs.background)
         ) {
+            if (hasWallpaper) {
+                AsyncImage(
+                    model = Uri.parse(audioSettings.customWallpaperUri),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            if (isDark) Color.Black.copy(alpha = 0.44f)
+                            else Color.White.copy(alpha = 0.22f)
+                        )
+                )
+            }
             val isWideScreen = maxWidth >= 600.dp
 
             val playAndMaybeOpen: (MusicTrack, List<MusicTrack>) -> Unit = { track, queue ->
@@ -479,7 +505,21 @@ fun KorakaApp(
                     onDynamicIslandSpinSpeedChange = viewModel::setDynamicIslandSpinSpeed,
                     onDynamicIslandShowTimeChange = viewModel::setDynamicIslandShowTime,
                     onDynamicIslandOpacityChange = viewModel::setDynamicIslandOpacity,
-                    onPreferredAudioProviderChange = viewModel::setPreferredAudioProvider
+                    onPreferredAudioProviderChange = viewModel::setPreferredAudioProvider,
+                    onPickCustomWallpaper = { uri ->
+                        viewModel.importCustomWallpaperFromUri(context, uri)
+                        showToast("Wallpaper diperbarui")
+                    },
+                    onToggleCustomWallpaper = viewModel::setCustomWallpaperEnabled,
+                    onClearCustomWallpaper = {
+                        viewModel.clearCustomWallpaper()
+                        showToast("Wallpaper dihapus")
+                    },
+                    onPublishInfoPost = { body ->
+                        viewModel.publishInfoPost(body)
+                        showToast("Info dipublikasikan")
+                    },
+                    onToggleInfoReaction = viewModel::toggleInfoPostReaction
                 )
             }
 
@@ -678,6 +718,8 @@ fun KorakaApp(
                                 onOpenStudio = { openStudio(playerState.currentTrack, null) },
                                 topCharts = combinedCharts,
                                 dailyStreakDays = audioSettings.dailyStreakDays,
+                                audioSettings = audioSettings,
+                                onOpenRecap = { showRecap = true },
                                 onShareTastePassport = { payload ->
                                     if (payload.startsWith("Salin:")) {
                                         showToast("Paspor Musik berhasil disalin")
@@ -930,6 +972,7 @@ fun KorakaApp(
                 ) {
                     activeChatFriend?.let { friend ->
                     val chatStreakDays = friendStreaks[friend.friendUid] ?: 0
+                    val friendHasStory = stories.any { it.isActive() && it.authorUid == friend.friendUid }
                     ChatConversationScreen(
                         currentUid = accountState.user?.uid.orEmpty(),
                         friend = friend,
@@ -959,6 +1002,10 @@ fun KorakaApp(
                         onOpenFriendStreakGuide = {
                             val label = friend.friendName.ifBlank { friend.friendKorakaId }
                             friendStreakGuideTarget = label to chatStreakDays
+                        },
+                        friendHasStory = friendHasStory,
+                        onOpenFriendStory = {
+                            if (friendHasStory) activeStoryAuthorUid = friend.friendUid
                         }
                     )
                 }
@@ -1159,19 +1206,83 @@ fun KorakaApp(
                             isIndo = strings.actionClose.equals("Tutup", ignoreCase = true)
                         )
                     },
+                    onRequestPasswordReset = { email, onSuccess ->
+                        viewModel.requestPasswordReset(
+                            email = email,
+                            isIndo = strings.actionClose.equals("Tutup", ignoreCase = true),
+                            onSuccess = onSuccess
+                        )
+                    },
+                    onVerifyEmailCode = { entered, expected, onSuccess ->
+                        viewModel.verifyEmailCodeAndReload(
+                            enteredCode = entered,
+                            expectedCode = expected,
+                            isIndo = strings.actionClose.equals("Tutup", ignoreCase = true),
+                            onVerifiedSuccess = onSuccess
+                        )
+                    },
+                    onCheckEmailVerifiedOnResume = { onVerified ->
+                        viewModel.checkEmailVerifiedOnResume(onVerified)
+                    },
                     onComplete = { viewModel.setOnboardingCompleted(true) }
                 )
             }
 
             // 24h Multi-Media Story Composer & TikTok-Style Editor
             if (showStoryComposer) {
+                val storyMusicPool = remember(
+                    playerState.currentTrack,
+                    homeState.fullAudioTracks,
+                    homeState.regionalChart,
+                    homeState.globalChart,
+                    likedTracks,
+                    historyTracks
+                ) {
+                    (listOfNotNull(playerState.currentTrack) +
+                        homeState.fullAudioTracks +
+                        homeState.regionalChart +
+                        homeState.globalChart +
+                        likedTracks +
+                        historyTracks).distinctBy { it.id }
+                }
                 KorakaStoryComposerScreen(
                     currentTrack = playerState.currentTrack,
+                    persistedMedia = audioSettings.persistedStoryMedia,
+                    availableTracks = storyMusicPool,
+                    favoriteTrackIds = audioSettings.storyFavoriteTrackIds,
+                    recentTrackIds = audioSettings.storyRecentTrackIds,
+                    onPersistNewMedia = { uris, isVid ->
+                        viewModel.addPersistedStoryMedia(context, uris, isVid)
+                    },
+                    onToggleFavoriteTrack = viewModel::toggleStoryFavoriteTrack,
+                    onRecordRecentTrack = viewModel::recordStoryRecentTrack,
                     onPublishDrafts = { drafts ->
                         viewModel.publishStoryDrafts(drafts)
                         showStoryComposer = false
                     },
                     onDismiss = { showStoryComposer = false }
+                )
+            }
+
+            // Full-Screen Koraka Music Recap Overlay
+            if (showRecap) {
+                KorakaRecapOverlay(
+                    userName = effectiveGreetingName.ifBlank { "Pendengar Koraka" },
+                    audioSettings = audioSettings,
+                    likedTracks = likedTracks,
+                    historyTracks = historyTracks,
+                    localTracks = localTracks,
+                    followedArtists = followedArtists,
+                    onShareRecap = { recapSummary ->
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, recapSummary)
+                        }
+                        runCatching {
+                            context.startActivity(Intent.createChooser(shareIntent, "Bagikan Koraka Recap"))
+                        }
+                    },
+                    onClose = { showRecap = false }
                 )
             }
 

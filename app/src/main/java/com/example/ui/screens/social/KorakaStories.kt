@@ -78,6 +78,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -130,7 +132,14 @@ data class KorakaStoryItem(
     val createdAtMs: Long = System.currentTimeMillis(),
     val expiresAtMs: Long = System.currentTimeMillis() + STORY_TTL_MS,
     val viewers: List<KorakaStoryViewer> = emptyList(),
-    val likedByUids: Set<String> = emptySet()
+    val likedByUids: Set<String> = emptySet(),
+    val colorFilter: String = "Original",
+    val privacy: String = "Semua Teman",
+    val songId: String? = null,
+    val songTrimStartMs: Long = 0L,
+    val songTrimDurationMs: Long = 15_000L,
+    val songVolume: Float = 1.0f,
+    val stickers: List<String> = emptyList()
 ) {
     fun isActive(nowMs: Long = System.currentTimeMillis()): Boolean = expiresAtMs > nowMs
 }
@@ -569,7 +578,38 @@ fun KorakaStoryViewerOverlay(
                 )
             }
     ) {
-        // Real Video or Photo background
+        // Real Video or Photo background with optional Color Filter
+        val storyMatrix = remember(story.colorFilter) {
+            when (story.colorFilter) {
+                "Mono" -> ColorMatrix().apply { setToSaturation(0f) }
+                "Warm" -> ColorMatrix(
+                    floatArrayOf(
+                        1.10f, 0f, 0f, 0f, 10f,
+                        0f, 1.02f, 0f, 0f, 4f,
+                        0f, 0f, 0.88f, 0f, 0f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+                "Cool" -> ColorMatrix(
+                    floatArrayOf(
+                        0.90f, 0f, 0f, 0f, 0f,
+                        0f, 1.00f, 0f, 0f, 4f,
+                        0f, 0f, 1.14f, 0f, 10f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+                "Vivid" -> ColorMatrix().apply { setToSaturation(1.38f) }
+                "Night" -> ColorMatrix(
+                    floatArrayOf(
+                        0.82f, 0f, 0f, 0f, -8f,
+                        0f, 0.86f, 0f, 0f, -4f,
+                        0f, 0f, 1.04f, 0f, 8f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+                else -> null
+            }
+        }
         if (!story.mediaUri.isNullOrBlank()) {
             if (story.isVideo) {
                 KorakaStoryVideoPlayer(
@@ -579,11 +619,23 @@ fun KorakaStoryViewerOverlay(
                     onDurationResolved = { dur -> durationMs = dur.toInt() },
                     modifier = Modifier.fillMaxSize()
                 )
+                if (story.colorFilter != "Original") {
+                    val tintOverlay = when (story.colorFilter) {
+                        "Warm" -> Color(0x28FF9800)
+                        "Cool" -> Color(0x282196F3)
+                        "Mono" -> Color(0x38000000)
+                        "Vivid" -> Color(0x18E91E63)
+                        "Night" -> Color(0x420A192F)
+                        else -> Color.Transparent
+                    }
+                    Box(modifier = Modifier.fillMaxSize().background(tintOverlay))
+                }
             } else {
                 AsyncImage(
                     model = Uri.parse(story.mediaUri),
                     contentDescription = story.text,
                     contentScale = ContentScale.Crop,
+                    colorFilter = storyMatrix?.let { ColorFilter.colorMatrix(it) },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -701,7 +753,13 @@ fun KorakaStoryViewerOverlay(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = relativeTimeLabel,
+                        text = buildString {
+                            append(relativeTimeLabel)
+                            if (isOwner && story.privacy.isNotBlank()) {
+                                append(" · ")
+                                append(story.privacy)
+                            }
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.82f)
                     )
@@ -719,6 +777,21 @@ fun KorakaStoryViewerOverlay(
                     modifier = Modifier.testTag("story_close_btn")
                 ) {
                     Icon(Icons.Rounded.Close, contentDescription = strings.actionClose, tint = Color.White)
+                }
+            }
+        }
+
+        // Stickers rendered cleanly on canvas when added
+        if (story.stickers.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 74.dp, end = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                story.stickers.take(4).forEach { sticker ->
+                    Text(text = sticker, style = MaterialTheme.typography.headlineMedium)
                 }
             }
         }
@@ -792,8 +865,13 @@ fun KorakaStoryViewerOverlay(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val trimSec = (story.songTrimDurationMs.coerceIn(1_000L, 15_000L) / 1000L)
                             Text(
-                                text = story.songArtist.orEmpty(),
+                                text = buildString {
+                                    append(story.songArtist.orEmpty())
+                                    append(" · ")
+                                    append("${trimSec}d")
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White.copy(alpha = 0.78f),
                                 maxLines = 1,

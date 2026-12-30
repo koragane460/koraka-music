@@ -68,7 +68,7 @@ class KorakaStrings internal constructor(
     val navSearch: String get() = get("navSearch", "Search")
     val navFriends: String get() = get("navFriends", "Friends")
     val navExplore: String get() = get("navExplore", "Explore")
-    val navLibrary: String get() = get("navLibrary", "Library")
+    val navLibrary: String get() = get("navLibrary", "Stats")
     val navAccount: String get() = get("navAccount", "Settings")
     val greetMorning: String get() = get("greetMorning", "Good morning")
     val greetAfternoon: String get() = get("greetAfternoon", "Good afternoon")
@@ -124,7 +124,7 @@ class KorakaStrings internal constructor(
     val searchExploreGenreSub: String get() = get("searchExploreGenreSub", "Tap a category to explore curated tracks and artists")
     val searchAiTitle: String get() = get("searchAiTitle", "Describe a mood with Koraka AI")
     val searchAiSub: String get() = get("searchAiSub", "Ask for songs, remixes, or late-night soundtracks")
-    val libTitle: String get() = get("libTitle", "Library")
+    val libTitle: String get() = get("libTitle", "Stats")
     val libLiked: String get() = get("libLiked", "Liked")
     val libLikedSongs: String get() = get("libLikedSongs", "Liked Songs")
     val libPlaylists: String get() = get("libPlaylists", "Playlists")
@@ -344,7 +344,7 @@ private val indonesianStrings = KorakaStrings(
         "navSearch" to "Cari",
         "navFriends" to "Teman",
         "navExplore" to "Jelajah",
-        "navLibrary" to "Koleksi",
+        "navLibrary" to "Statistik",
         "navAccount" to "Setelan",
         "greetMorning" to "Selamat pagi",
         "greetAfternoon" to "Selamat siang",
@@ -400,7 +400,7 @@ private val indonesianStrings = KorakaStrings(
         "searchExploreGenreSub" to "Ketuk genre untuk melihat lagu dan artis pilihan",
         "searchAiTitle" to "Cari musik lewat obrolan AI",
         "searchAiSub" to "Minta lagu, remix, atau playlist sesuai suasana hatimu",
-        "libTitle" to "Koleksi",
+        "libTitle" to "Statistik",
         "libLiked" to "Suka",
         "libLikedSongs" to "Lagu Disukai",
         "libPlaylists" to "Playlist",
@@ -624,7 +624,7 @@ fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
         "navSearch" to "検索",
         "navFriends" to "友達",
         "navExplore" to "見つける",
-        "navLibrary" to "ライブラリ",
+        "navLibrary" to "統計",
         "navAccount" to "設定",
         "greetMorning" to "おはよう",
         "greetAfternoon" to "こんにちは",
@@ -677,7 +677,7 @@ fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
         "aiRemixBtn" to "Remix",
         "aiAddPlaylistBtn" to "+ リスト",
         "aiNewChat" to "新しいチャット",
-        "libTitle" to "ライブラリ",
+        "libTitle" to "統計",
         "libLiked" to "いいね",
         "libLikedSongs" to "いいねした曲",
         "libPlaylists" to "プレイリスト",
@@ -728,7 +728,7 @@ fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
         "navSearch" to "검색",
         "navFriends" to "친구",
         "navExplore" to "탐색",
-        "navLibrary" to "보관함",
+        "navLibrary" to "통계",
         "navAccount" to "설정",
         "greetMorning" to "좋은 아침이에요",
         "greetAfternoon" to "안녕하세요",
@@ -778,7 +778,7 @@ fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
         "aiRemixBtn" to "리믹스",
         "aiAddPlaylistBtn" to "+ 플레이리스트",
         "aiNewChat" to "새 채팅",
-        "libTitle" to "보관함",
+        "libTitle" to "통계",
         "libLiked" to "좋아요",
         "libLikedSongs" to "좋아요 표시한 곡",
         "libPlaylists" to "플레이리스트",
@@ -826,7 +826,7 @@ fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
         "navSearch" to "Cari",
         "navFriends" to "Rakan",
         "navExplore" to "Teroka",
-        "navLibrary" to "Koleksi",
+        "navLibrary" to "Statistik",
         "navAccount" to "Tetapan",
         "homePopular" to "Popular",
         "homeRecent" to "Baru Dimainkan",
@@ -845,7 +845,7 @@ fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
         "navSearch" to "Buscar",
         "navFriends" to "Amigos",
         "navExplore" to "Explorar",
-        "navLibrary" to "Biblioteca",
+        "navLibrary" to "Estadísticas",
         "navAccount" to "Ajustes",
         "greetMorning" to "Buenos días",
         "greetAfternoon" to "Buenas tardes",
@@ -876,7 +876,7 @@ fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
         "friendsTitle" to "Amigos y Chat",
         "friendsAddBtn" to "Añadir Amigo",
         "friendsTyping" to "Escribiendo...",
-        "libTitle" to "Biblioteca",
+        "libTitle" to "Estadísticas",
         "libLiked" to "Favoritas",
         "libPlaylists" to "Playlists",
         "libLocal" to "Local",
@@ -900,7 +900,7 @@ fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
         "navSearch" to "Rechercher",
         "navFriends" to "Amis",
         "navExplore" to "Explorer",
-        "navLibrary" to "Bibliothèque",
+        "navLibrary" to "Statistiques",
         "navAccount" to "Réglages",
         "greetMorning" to "Bonjour",
         "greetAfternoon" to "Bon après-midi",
@@ -924,7 +924,7 @@ fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
         "friendsTitle" to "Amis et Chat",
         "friendsAddBtn" to "Ajouter",
         "friendsTyping" to "Écrit...",
-        "libTitle" to "Bibliothèque",
+        "libTitle" to "Statistiques",
         "libLiked" to "Aimés",
         "libPlaylists" to "Playlists",
         "libLocal" to "Appareil",
@@ -944,7 +944,7 @@ fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
         "navSearch" to "Suche",
         "navFriends" to "Freunde",
         "navExplore" to "Entdecken",
-        "navLibrary" to "Bibliothek",
+        "navLibrary" to "Statistik",
         "navAccount" to "Einstell.",
         "greetMorning" to "Guten Morgen",
         "greetAfternoon" to "Guten Tag",
@@ -968,7 +968,7 @@ fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
         "friendsTitle" to "Freunde & Chat",
         "friendsAddBtn" to "Hinzufügen",
         "friendsTyping" to "Schreibt...",
-        "libTitle" to "Bibliothek",
+        "libTitle" to "Statistik",
         "libLiked" to "Favoriten",
         "libPlaylists" to "Playlists",
         "libLocal" to "Gerät",
@@ -987,7 +987,7 @@ fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
         "navSearch" to "搜索",
         "navFriends" to "好友",
         "navExplore" to "发现",
-        "navLibrary" to "音乐库",
+        "navLibrary" to "统计",
         "navAccount" to "设置",
         "greetMorning" to "早上好",
         "greetAfternoon" to "下午好",
@@ -1012,7 +1012,7 @@ fun korakaStringsFor(code: String): KorakaStrings = when (code.lowercase()) {
         "friendsTitle" to "好友聊天",
         "friendsAddBtn" to "添加好友",
         "friendsTyping" to "正在输入...",
-        "libTitle" to "音乐库",
+        "libTitle" to "统计",
         "libLiked" to "喜欢",
         "libPlaylists" to "歌单",
         "libLocal" to "本地",
