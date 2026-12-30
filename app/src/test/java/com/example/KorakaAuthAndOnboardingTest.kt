@@ -10,7 +10,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.example.ui.auth.AMBIGUOUS_CANCEL_THRESHOLD_MS
 import com.example.ui.auth.isGenuineUserCancel
+import com.example.ui.auth.resolveCancellationMessage
+import com.example.ui.auth.shouldAttemptAccountPickerFallback
 import com.example.ui.auth.signInWithGoogleInteractive
 import com.example.ui.components.KorakaSplashOverlay
 import com.example.ui.screens.onboarding.WelcomeOnboardingScreen
@@ -282,5 +285,26 @@ class KorakaAuthAndOnboardingTest {
         assertFalse(isGenuineUserCancel("DEVELOPER_ERROR 10: certificate hash mismatch"))
         assertFalse(isGenuineUserCancel("Error 28444 getting credential"))
         assertFalse(isGenuineUserCancel("Network timeout while exchanging token"))
+    }
+
+    @Test
+    fun cancellationMessageAndFallback_handleLoadingAbortAndPreventInfiniteLoop() {
+        // Quick dismiss keeps concise cancellation text
+        assertEquals("Login dibatalkan.", resolveCancellationMessage("activity is cancelled by the user.", 250L))
+
+        // Sheet closing after loading spinner does not mislead user with "Login dibatalkan."
+        val afterLoadingMsg = resolveCancellationMessage("activity is cancelled by the user.", AMBIGUOUS_CANCEL_THRESHOLD_MS + 400L)
+        assertFalse(afterLoadingMsg == "Login dibatalkan.")
+        assertTrue(afterLoadingMsg.contains("SHA-1"))
+
+        // Explicit errors always map accurately regardless of duration
+        val reauthMsg = resolveCancellationMessage("[16] Account reauth failed.", 120L)
+        assertTrue(reauthMsg.contains("disegarkan"))
+
+        // Fallback allowed once for system/reauth errors, never on genuine cancel or second attempt
+        assertTrue(shouldAttemptAccountPickerFallback("[16] Account reauth failed.", hasTriedFallback = false))
+        assertFalse(shouldAttemptAccountPickerFallback("[16] Account reauth failed.", hasTriedFallback = true))
+        assertFalse(shouldAttemptAccountPickerFallback("activity is cancelled by the user.", hasTriedFallback = false))
+        assertFalse(shouldAttemptAccountPickerFallback("", hasTriedFallback = false))
     }
 }
