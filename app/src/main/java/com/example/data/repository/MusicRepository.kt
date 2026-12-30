@@ -587,9 +587,19 @@ class MusicRepository(
         }
     }
 
-    private val ytVideoCandidatesCache = mutableMapOf<String, List<String>>()
-    private val fullAudioMirrorCache = mutableMapOf<String, String>()
-    private val artistBioCache = mutableMapOf<String, String>()
+    private val ytVideoCandidatesCache = java.util.Collections.synchronizedMap(mutableMapOf<String, List<String>>())
+    private val fullAudioMirrorCache = java.util.Collections.synchronizedMap(mutableMapOf<String, String>())
+    private val failedMirrorHosts = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    @Volatile private var preferredHealthyHost: String? = null
+    private val artistBioCache = java.util.Collections.synchronizedMap(mutableMapOf<String, String>())
+
+    private val fastMirrorClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .callTimeout(3200, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .connectTimeout(2200, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .readTimeout(2800, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .build()
+    }
 
     fun isYouTubeApiConfigured(): Boolean {
         val key = BuildConfig.YOUTUBE_API_KEY.trim()
@@ -609,7 +619,7 @@ class MusicRepository(
 
         val cleanTitle = cleanSongTitle(track.title)
         val cleanArtist = cleanArtistName(track.artist)
-        val scored = mutableMapOf<String, Int>()
+        val scored = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
         val requestedLower = cleanTitle.lowercase()
         val cleanTitleTokens = requestedLower.split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }
@@ -657,9 +667,8 @@ class MusicRepository(
 
             if (channel.contains("vevo")) score -= 14
             if (title.contains("official music video") || title.contains("official video") || title.contains(" mv")) score -= 10
-            val existing = scored[vid]
-            if (existing == null || score > existing) {
-                scored[vid] = score
+            scored.compute(vid) { _, existing ->
+                if (existing == null || score > existing) score else existing
             }
         }
 
@@ -691,73 +700,79 @@ class MusicRepository(
             }
         }
 
-        // Keyless Piped / Invidious search fallback so YouTube Full & Audio Mirror work even without YOUTUBE_API_KEY or when quota hits
+        // Fast parallel keyless Piped / Invidious search fallback (max ~3s instead of sequential 25s stalls)
         if (scored.isEmpty()) {
             withContext(Dispatchers.IO) {
                 val query = Uri.encode("$cleanTitle $cleanArtist official audio".trim())
                 val pipedInstances = listOf(
                     "https://pipedapi.kavin.rocks",
                     "https://pipedapi.adminforge.de",
-                    "https://api.piped.private.coffee"
+                    "https://api.piped.private.coffee",
+                    "https://pipedapi.ducks.party"
                 )
-                for (host in pipedInstances) {
-                    if (scored.size >= 4) break
-                    runCatching {
-                        val req = Request.Builder()
-                            .url("$host/search?q=$query&filter=music_songs")
-                            .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
-                            .build()
-                        okHttpClient.newCall(req).execute().use { resp ->
-                            if (!resp.isSuccessful) return@use
-                            val body = resp.body?.string().orEmpty()
-                            val arr = JSONObject(body).optJSONArray("items") ?: JSONArray()
-                            for (i in 0 until minOf(arr.length(), 8)) {
-                                val item = arr.optJSONObject(i) ?: continue
-                                val rawUrl = item.optString("url")
-                                val vid = extractYouTubeIdFromPath(rawUrl) ?: continue
-                                val dur = item.optLong("duration", 0L)
-                                if (dur in 1..40) continue
-                                scoreCandidate(
-                                    vid = vid,
-                                    rawTitle = item.optString("title"),
-                                    rawChannel = item.optString("uploaderName"),
-                                    baseBonus = 8 + (8 - i).coerceAtLeast(0)
-                                )
-                            }
-                        }
-                    }
-                }
-                if (scored.isEmpty()) {
-                    val invidiousInstances = listOf(
-                        "https://invidious.nerdvpn.de",
-                        "https://invidious.jing.rocks"
-                    )
-                    for (host in invidiousInstances) {
-                        if (scored.size >= 4) break
-                        runCatching {
-                            val req = Request.Builder()
-                                .url("$host/api/v1/search?q=$query&type=video")
-                                .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
-                                .build()
-                            okHttpClient.newCall(req).execute().use { resp ->
-                                if (!resp.isSuccessful) return@use
-                                val body = resp.body?.string().orEmpty()
-                                val arr = JSONArray(body)
-                                for (i in 0 until minOf(arr.length(), 8)) {
-                                    val item = arr.optJSONObject(i) ?: continue
-                                    val vid = item.optString("videoId")
-                                    val dur = item.optLong("lengthSeconds", 0L)
-                                    if (vid.isBlank() || (dur in 1..40)) continue
-                                    scoreCandidate(
-                                        vid = vid,
-                                        rawTitle = item.optString("title"),
-                                        rawChannel = item.optString("author"),
-                                        baseBonus = 6 + (8 - i).coerceAtLeast(0)
-                                    )
+                val invidiousInstances = listOf(
+                    "https://invidious.nerdvpn.de",
+                    "https://inv.nadeko.net",
+                    "https://invidious.jing.rocks",
+                    "https://yewtu.be"
+                )
+                coroutineScope {
+                    val pipedJobs = pipedInstances.map { host ->
+                        async {
+                            runCatching {
+                                val req = Request.Builder()
+                                    .url("$host/search?q=$query&filter=music_songs")
+                                    .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
+                                    .build()
+                                fastMirrorClient.newCall(req).execute().use { resp ->
+                                    if (!resp.isSuccessful) return@use
+                                    val body = resp.body?.string().orEmpty()
+                                    val arr = JSONObject(body).optJSONArray("items") ?: JSONArray()
+                                    for (i in 0 until minOf(arr.length(), 8)) {
+                                        val item = arr.optJSONObject(i) ?: continue
+                                        val rawUrl = item.optString("url")
+                                        val vid = extractYouTubeIdFromPath(rawUrl) ?: continue
+                                        val dur = item.optLong("duration", 0L)
+                                        if (dur in 1..40) continue
+                                        scoreCandidate(
+                                            vid = vid,
+                                            rawTitle = item.optString("title"),
+                                            rawChannel = item.optString("uploaderName"),
+                                            baseBonus = 8 + (8 - i).coerceAtLeast(0)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                    val invJobs = invidiousInstances.map { host ->
+                        async {
+                            runCatching {
+                                val req = Request.Builder()
+                                    .url("$host/api/v1/search?q=$query&type=video")
+                                    .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
+                                    .build()
+                                fastMirrorClient.newCall(req).execute().use { resp ->
+                                    if (!resp.isSuccessful) return@use
+                                    val body = resp.body?.string().orEmpty()
+                                    val arr = JSONArray(body)
+                                    for (i in 0 until minOf(arr.length(), 8)) {
+                                        val item = arr.optJSONObject(i) ?: continue
+                                        val vid = item.optString("videoId")
+                                        val dur = item.optLong("lengthSeconds", 0L)
+                                        if (vid.isBlank() || (dur in 1..40)) continue
+                                        scoreCandidate(
+                                            vid = vid,
+                                            rawTitle = item.optString("title"),
+                                            rawChannel = item.optString("author"),
+                                            baseBonus = 6 + (8 - i).coerceAtLeast(0)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    (pipedJobs + invJobs).awaitAll()
                 }
             }
         }
@@ -790,110 +805,184 @@ class MusicRepository(
         val cacheKey = "${preferSource}|${track.id}|${track.title.lowercase().trim()}|${track.artist.lowercase().trim()}"
         fullAudioMirrorCache[cacheKey]?.let { return@withContext it }
 
-        val candidates = resolveYouTubeVideoCandidates(track).take(3)
-        val fastClient = okHttpClient.newBuilder()
-            .callTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
-            .connectTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
-            .build()
         val pipedHosts = listOf(
             "https://pipedapi.kavin.rocks",
             "https://pipedapi.adminforge.de",
             "https://api.piped.private.coffee",
+            "https://pipedapi.ducks.party",
             "https://pipedapi.nosebs.ru"
         )
         val invidiousHosts = listOf(
             "https://invidious.nerdvpn.de",
-            "https://invidious.jing.rocks",
             "https://inv.nadeko.net",
+            "https://invidious.jing.rocks",
             "https://yewtu.be"
         )
-        val tryInvidiousFirst = preferSource.equals("invidious", ignoreCase = true)
 
-        suspend fun tryPiped(vid: String): String? {
-            for (host in pipedHosts) {
-                val found = runCatching {
-                    val req = Request.Builder()
-                        .url("$host/streams/$vid")
-                        .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
-                        .build()
-                    fastClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use null
-                        val json = JSONObject(resp.body?.string().orEmpty())
-                        val streams = json.optJSONArray("audioStreams") ?: return@use null
-                        var bestUrl: String? = null
-                        var bestScore = -1
-                        for (i in 0 until streams.length()) {
-                            val s = streams.optJSONObject(i) ?: continue
-                            val url = s.optString("url")
-                            if (!url.startsWith("http")) continue
-                            val mime = s.optString("mimeType").lowercase()
-                            val bitrate = s.optInt("bitrate", 0)
-                            val mimeBonus = if (mime.contains("mp4") || mime.contains("m4a")) 500_000 else 0
-                            val score = mimeBonus + bitrate
-                            if (score > bestScore) {
-                                bestScore = score
-                                bestUrl = url
-                            }
-                        }
-                        bestUrl
-                    }
-                }.getOrNull()
-                if (!found.isNullOrBlank()) {
-                    fullAudioMirrorCache[cacheKey] = found
-                    return@tryPiped found
-                }
+        fun orderedHosts(base: List<String>): List<String> {
+            val healthy = base.filter { it !in failedMirrorHosts }
+            val pool = healthy.ifEmpty {
+                failedMirrorHosts.removeAll(base.toSet())
+                base
             }
-            return null
+            val pref = preferredHealthyHost
+            return if (pref != null && pref in pool) {
+                listOf(pref) + pool.filter { it != pref }
+            } else pool
         }
 
-        suspend fun tryInvidious(vid: String): String? {
-            for (host in invidiousHosts) {
-                val found = runCatching {
-                    val req = Request.Builder()
-                        .url("$host/api/v1/videos/$vid")
-                        .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
-                        .build()
-                    fastClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use null
-                        val json = JSONObject(resp.body?.string().orEmpty())
-                        val formats = json.optJSONArray("adaptiveFormats") ?: return@use null
-                        var bestUrl: String? = null
-                        var bestScore = -1
-                        for (i in 0 until formats.length()) {
-                            val s = formats.optJSONObject(i) ?: continue
-                            val type = s.optString("type").lowercase()
-                            if (!type.startsWith("audio/")) continue
-                            val url = s.optString("url")
-                            if (!url.startsWith("http")) continue
-                            val bitrate = s.optInt("bitrate", 0)
-                            val mimeBonus = if (type.contains("mp4")) 500_000 else 0
-                            val score = mimeBonus + bitrate
-                            if (score > bestScore) {
-                                bestScore = score
-                                bestUrl = url
-                            }
-                        }
-                        bestUrl
+        fun fetchPipedStreamSync(host: String, vid: String): String? {
+            return runCatching {
+                val req = Request.Builder()
+                    .url("$host/streams/$vid")
+                    .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
+                    .build()
+                fastMirrorClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        failedMirrorHosts.add(host)
+                        return@use null
                     }
-                }.getOrNull()
-                if (!found.isNullOrBlank()) {
-                    return found
+                    val json = JSONObject(resp.body?.string().orEmpty())
+                    val streams = json.optJSONArray("audioStreams") ?: return@use null
+                    var bestUrl: String? = null
+                    var bestScore = -1
+                    for (i in 0 until streams.length()) {
+                        val s = streams.optJSONObject(i) ?: continue
+                        val url = s.optString("url")
+                        if (!url.startsWith("http")) continue
+                        val mime = s.optString("mimeType").lowercase()
+                        val bitrate = s.optInt("bitrate", 0)
+                        val mimeBonus = if (mime.contains("mp4") || mime.contains("m4a")) 500_000 else 0
+                        val score = mimeBonus + bitrate
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestUrl = url
+                        }
+                    }
+                    if (!bestUrl.isNullOrBlank()) preferredHealthyHost = host
+                    bestUrl
                 }
-            }
-            return null
+            }.onFailure {
+                failedMirrorHosts.add(host)
+            }.getOrNull()
         }
 
-        for (vid in candidates) {
-            val found = if (tryInvidiousFirst) {
-                tryInvidious(vid) ?: tryPiped(vid)
+        fun fetchInvidiousStreamSync(host: String, vid: String): String? {
+            return runCatching {
+                val req = Request.Builder()
+                    .url("$host/api/v1/videos/$vid")
+                    .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Koraka/1.0")
+                    .build()
+                fastMirrorClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        failedMirrorHosts.add(host)
+                        return@use null
+                    }
+                    val json = JSONObject(resp.body?.string().orEmpty())
+                    val formats = json.optJSONArray("adaptiveFormats") ?: return@use null
+                    var bestUrl: String? = null
+                    var bestScore = -1
+                    for (i in 0 until formats.length()) {
+                        val s = formats.optJSONObject(i) ?: continue
+                        val type = s.optString("type").lowercase()
+                        if (!type.startsWith("audio/")) continue
+                        val url = s.optString("url")
+                        if (!url.startsWith("http")) continue
+                        val bitrate = s.optInt("bitrate", 0)
+                        val mimeBonus = if (type.contains("mp4")) 500_000 else 0
+                        val score = mimeBonus + bitrate
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestUrl = url
+                        }
+                    }
+                    if (!bestUrl.isNullOrBlank()) preferredHealthyHost = host
+                    bestUrl
+                }
+            }.onFailure {
+                failedMirrorHosts.add(host)
+            }.getOrNull()
+        }
+
+        suspend fun raceFirstValidStream(tasks: List<suspend () -> String?>): String? {
+            if (tasks.isEmpty()) return null
+            return coroutineScope {
+                val winner = kotlinx.coroutines.CompletableDeferred<String?>()
+                val jobs = tasks.map { block ->
+                    async {
+                        val result = runCatching { block() }.getOrNull()
+                        if (!result.isNullOrBlank()) {
+                            winner.complete(result)
+                        }
+                        result
+                    }
+                }
+                val watcher = async {
+                    jobs.awaitAll()
+                    if (!winner.isCompleted) winner.complete(null)
+                }
+                val winningUrl = winner.await()
+                jobs.forEach { it.cancel() }
+                watcher.cancel()
+                winningUrl
+            }
+        }
+
+        val candidatesDef = async { resolveYouTubeVideoCandidates(track).take(2) }
+        val audiusDef = async {
+            val cleanTitle = cleanSongTitle(track.title)
+            val cleanArtist = cleanArtistName(track.artist)
+            if (preferSource.equals("piped", true) || preferSource.equals("invidious", true)) {
+                null
             } else {
-                tryPiped(vid) ?: tryInvidious(vid)
+                runCatching {
+                    audiusApi.searchTracks(query = "$cleanTitle $cleanArtist", limit = 5).data
+                        .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 45 }
+                        .firstOrNull { candidate ->
+                            !KorakaAudioProviders.isLikelyRemixOrMismatch(
+                                candidateTitle = candidate.title.orEmpty(),
+                                candidateArtist = (candidate.user?.name ?: candidate.user?.handle).orEmpty(),
+                                requestedTitle = cleanTitle,
+                                requestedArtist = cleanArtist
+                            )
+                        }?.toDomain()?.previewUrl
+                }.getOrNull()
             }
-            if (!found.isNullOrBlank()) {
-                fullAudioMirrorCache[cacheKey] = found
-                return@withContext found
+        }
+
+        val candidates = candidatesDef.await()
+        if (candidates.isNotEmpty()) {
+            val firstVid = candidates.first()
+            val primaryTasks = when {
+                preferSource.equals("invidious", ignoreCase = true) ->
+                    orderedHosts(invidiousHosts).take(4).map { host -> suspend { fetchInvidiousStreamSync(host, firstVid) } }
+                preferSource.equals("piped", ignoreCase = true) ->
+                    orderedHosts(pipedHosts).take(4).map { host -> suspend { fetchPipedStreamSync(host, firstVid) } }
+                else ->
+                    orderedHosts(pipedHosts).take(3).map { host -> suspend { fetchPipedStreamSync(host, firstVid) } } +
+                        orderedHosts(invidiousHosts).take(3).map { host -> suspend { fetchInvidiousStreamSync(host, firstVid) } }
             }
+            val fastWinner = raceFirstValidStream(primaryTasks)
+            if (!fastWinner.isNullOrBlank()) {
+                fullAudioMirrorCache[cacheKey] = fastWinner
+                return@withContext fastWinner
+            }
+
+            candidates.getOrNull(1)?.let { secondVid ->
+                val secondaryTasks = orderedHosts(pipedHosts).take(2).map { host -> suspend { fetchPipedStreamSync(host, secondVid) } } +
+                    orderedHosts(invidiousHosts).take(2).map { host -> suspend { fetchInvidiousStreamSync(host, secondVid) } }
+                val secondWinner = raceFirstValidStream(secondaryTasks)
+                if (!secondWinner.isNullOrBlank()) {
+                    fullAudioMirrorCache[cacheKey] = secondWinner
+                    return@withContext secondWinner
+                }
+            }
+        }
+
+        val audiusUrl = audiusDef.await()
+        if (!audiusUrl.isNullOrBlank()) {
+            fullAudioMirrorCache[cacheKey] = audiusUrl
+            return@withContext audiusUrl
         }
         null
     }

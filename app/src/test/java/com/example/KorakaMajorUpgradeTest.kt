@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.local.KorakaInfoComment
 import com.example.data.local.KorakaInfoPost
 import com.example.data.local.KorakaPersistedStoryMedia
 import com.example.data.local.KorakaStatsAndSocialCodec
@@ -8,6 +9,7 @@ import com.example.ui.auth.KORAKA_COUNTRY_CODES
 import com.example.ui.auth.KorakaAuthValidation
 import com.example.ui.components.dailyStreakTiers
 import com.example.ui.components.friendStreakMilestones
+import com.example.ui.screens.music.KorakaLyricSweepMath
 import com.example.ui.screens.social.KorakaStoryItem
 import com.example.ui.screens.social.PendingStoryUpload
 import org.junit.Assert.assertEquals
@@ -257,5 +259,65 @@ class KorakaMajorUpgradeTest {
 
         assertEquals(15_000L, 42_000L.coerceIn(1_000L, 15_000L))
         assertEquals(1_000L, 250L.coerceIn(1_000L, 15_000L))
+    }
+
+    // 11. Info post comments serialization & prepending
+    @Test
+    fun infoPostComments_roundTripAndPrependAccurately() {
+        val initialPosts = listOf(
+            KorakaInfoPost(
+                id = "post_1",
+                authorName = "Koraka Official",
+                authorHandle = "@koraka",
+                isVerified = true,
+                body = "Info rilis v1.2",
+                createdAtMs = 1_000L,
+                comments = listOf(
+                    KorakaInfoComment("c1", "Riko", "@riko", false, "Keren!", 1_200L)
+                )
+            )
+        )
+        val newComment = KorakaInfoComment("c2", "Dev", "@dev", true, "Mantap!", 1_500L)
+        val updated = KorakaStatsAndSocialCodec.addCommentToPost(initialPosts, "post_1", newComment)
+        assertEquals(2, updated.first().comments.size)
+        assertEquals("c2", updated.first().comments.first().id)
+
+        val encoded = KorakaStatsAndSocialCodec.encodeInfoPosts(updated)
+        val decoded = KorakaStatsAndSocialCodec.parseInfoPosts(encoded)
+        assertEquals(2, decoded.first().comments.size)
+        assertEquals("Mantap!", decoded.first().comments.first().body)
+        assertTrue(decoded.first().comments.first().isVerified)
+    }
+
+    // 12. Phone auth Firebase error differentiation (disabled vs SHA/Play Integrity)
+    @Test
+    fun phoneAuthErrors_distinguishDisabledProviderVsAppVerification() {
+        val disabledErr = Throwable("OPERATION_NOT_ALLOWED: This sign-in provider is disabled.")
+        val disabledMsg = KorakaAuthValidation.friendlyFirebaseAuthError(disabledErr, isIndo = true)
+        assertTrue(disabledMsg.contains("belum diaktifkan", ignoreCase = true))
+
+        val shaErr = Throwable("CONFIGURATION_NOT_FOUND: Missing valid app identifier / Play Integrity check")
+        val shaMsg = KorakaAuthValidation.friendlyFirebaseAuthError(shaErr, isIndo = true)
+        assertFalse(shaMsg.contains("belum diaktifkan", ignoreCase = true))
+        assertTrue(shaMsg.contains("SHA", ignoreCase = true))
+
+        val invalidPhone = KorakaAuthValidation.friendlyFirebaseAuthError(Throwable("INVALID_PHONE_NUMBER"), isIndo = true)
+        assertTrue(invalidPhone.contains("+62", ignoreCase = true))
+    }
+
+    // 13. Lyric sweep math avoids pre-vocal sweep and long-gap trailing lag
+    @Test
+    fun lyricSweepMath_avoidsPrematureStartAndLongInstrumentalLag() {
+        val timestamps = listOf(12_000L, 21_000L, 25_000L)
+        assertEquals(-1, KorakaLyricSweepMath.findActiveLyricIndex(0L, timestamps))
+        assertEquals(-1, KorakaLyricSweepMath.findActiveLyricIndex(5_500L, timestamps))
+        assertEquals(0, KorakaLyricSweepMath.findActiveLyricIndex(12_000L, timestamps))
+        assertEquals(1, KorakaLyricSweepMath.findActiveLyricIndex(22_500L, timestamps))
+
+        val lyric = "aku tanpa mu hanya sebatang kara"
+        assertEquals(0f, KorakaLyricSweepMath.computeLineSweepProgress(11_900L, 12_000L, 21_000L, lyric), 0.001f)
+        // After ~2.8s of singing across a 9s gap until next lyric, sweep should already reach 1.0f (finished)
+        val endOfVocal = KorakaLyricSweepMath.computeLineSweepProgress(14_900L, 12_000L, 21_000L, lyric)
+        assertEquals(1.0f, endOfVocal, 0.01f)
     }
 }

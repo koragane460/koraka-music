@@ -2635,6 +2635,30 @@ class MusicViewModel(
         }
     }
 
+    fun addInfoPostComment(postId: String, rawBody: String) {
+        val clean = rawBody.trim()
+        if (postId.isBlank() || clean.isBlank()) return
+        val user = _accountState.value.user
+        val display = KorakaAuthValidation.resolveAccountDisplayName(
+            user = user,
+            customGreetingName = audioSettings.value.customGreetingName,
+            fallback = "Pendengar Koraka"
+        )
+        val handle = _accountState.value.korakaId.takeIf { it.isNotBlank() }?.let { "@${it.lowercase()}" }
+            ?: "@${display.lowercase().replace(Regex("[^a-z0-9]"), "").ifBlank { "koraka" }}"
+        val comment = com.example.data.local.KorakaInfoComment(
+            id = "cmt_${System.currentTimeMillis()}_${(100..999).random()}",
+            authorName = display,
+            authorHandle = handle,
+            isVerified = _accountState.value.isOwner || user != null,
+            body = clean,
+            createdAtMs = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            audioSettingsRepository.addInfoPostComment(postId, comment)
+        }
+    }
+
     fun setShowHomeGreeting(enabled: Boolean) {
         viewModelScope.launch { audioSettingsRepository.setShowHomeGreeting(enabled) }
     }
@@ -3247,11 +3271,17 @@ class MusicViewModel(
         }
         viewModelScope.launch {
             runCatching {
-                val resolved = repository.resolvePlayableTrack(track)
+                val resolvedDef = async { repository.resolvePlayableTrack(track) }
+                val ytCandidatesDef = if (wantYtFull) {
+                    async { repository.resolveYouTubeVideoCandidates(track) }
+                } else null
+                val resolved = resolvedDef.await()
                 val fullDur = resolved.durationMs.takeIf { it > 35_000L } ?: estimatedFull
 
                 if (wantYtFull) {
-                    val ytCandidates = repository.resolveYouTubeVideoCandidates(resolved)
+                    val ytCandidates = (ytCandidatesDef?.await().orEmpty()).ifEmpty {
+                        repository.resolveYouTubeVideoCandidates(resolved)
+                    }
                     val ytId = ytCandidates.firstOrNull()
                     if (!ytId.isNullOrBlank()) {
                         if (_playerState.value.currentTrack?.id != track.id) return@launch
@@ -3296,14 +3326,21 @@ class MusicViewModel(
                 isYouTubeActive = false
                 KorakaYouTubeBridge.stop()
                 var streamUrl: String? = null
+                var effectiveTrack = resolved
                 when (preferred) {
                     KorakaAudioProviders.PIPED_AUDIO -> {
                         streamUrl = repository.resolveFullAudioMirrorUrl(resolved, preferSource = "piped")
-                        if (!streamUrl.isNullOrBlank()) _activeAudioProvider.value = "piped"
+                        if (!streamUrl.isNullOrBlank()) {
+                            _activeAudioProvider.value = "piped"
+                            effectiveTrack = resolved.copy(isFullTrack = true)
+                        }
                     }
                     KorakaAudioProviders.INVIDIOUS_AUDIO -> {
                         streamUrl = repository.resolveFullAudioMirrorUrl(resolved, preferSource = "invidious")
-                        if (!streamUrl.isNullOrBlank()) _activeAudioProvider.value = "invidious"
+                        if (!streamUrl.isNullOrBlank()) {
+                            _activeAudioProvider.value = "invidious"
+                            effectiveTrack = resolved.copy(isFullTrack = true)
+                        }
                     }
                     KorakaAudioProviders.DEEZER_CATALOG -> {
                         streamUrl = resolved.previewUrl
@@ -3314,51 +3351,61 @@ class MusicViewModel(
                         if (!streamUrl.isNullOrBlank()) _activeAudioProvider.value = "local"
                     }
                     else -> {
-                        streamUrl = resolved.previewUrl
+                        if (resolved.isFullTrack && !resolved.previewUrl.isNullOrBlank()) {
+                            streamUrl = resolved.previewUrl
+                            _activeAudioProvider.value = if (isLocalTrack) "local" else "direct"
+                        } else if (audioSettings.value.prioritizeFullDuration) {
+                            streamUrl = repository.resolveFullAudioMirrorUrl(resolved, preferSource = "auto")
+                            if (!streamUrl.isNullOrBlank()) {
+                                _activeAudioProvider.value = "mirror"
+                                effectiveTrack = resolved.copy(isFullTrack = true)
+                            }
+                        }
                     }
                 }
                 if (streamUrl.isNullOrBlank() && preferred != KorakaAudioProviders.LOCAL_FILE) {
-                    streamUrl = repository.resolveFullAudioMirrorUrl(
-                        resolved,
-                        preferSource = if (preferred == KorakaAudioProviders.INVIDIOUS_AUDIO) "invidious" else "auto"
-                    )
+                    if (preferred != KorakaAudioProviders.DEEZER_CATALOG && preferred != KorakaAudioProviders.AUTO) {
+                        streamUrl = repository.resolveFullAudioMirrorUrl(
+                            resolved,
+                            preferSource = if (preferred == KorakaAudioProviders.INVIDIOUS_AUDIO) "invidious" else "auto"
+                        )
+                    }
                     if (!streamUrl.isNullOrBlank()) {
                         _activeAudioProvider.value = if (preferred == KorakaAudioProviders.INVIDIOUS_AUDIO) "invidious" else "mirror"
+                        effectiveTrack = resolved.copy(isFullTrack = true)
                     } else if (!resolved.previewUrl.isNullOrBlank()) {
                         streamUrl = resolved.previewUrl
                         _activeAudioProvider.value = "direct"
                     }
-                } else if (!streamUrl.isNullOrBlank() && preferred == KorakaAudioProviders.AUTO) {
-                    _activeAudioProvider.value = if (isLocalTrack) "local" else "direct"
                 }
                 if (streamUrl.isNullOrBlank()) {
                     _playerState.update {
                         it.copy(
-                            currentTrack = resolved,
+                            currentTrack = effectiveTrack,
                             fullDurationMs = fullDur,
                             isBuffering = false,
                             isPlaying = false,
-                            hasPlaybackError = resolved.youtubeVideoId.isNullOrBlank(),
-                            errorMessage = if (!resolved.youtubeVideoId.isNullOrBlank()) null else "Audio belum tersedia. Ketuk ulangi untuk mencoba lagi."
+                            hasPlaybackError = effectiveTrack.youtubeVideoId.isNullOrBlank(),
+                            errorMessage = if (!effectiveTrack.youtubeVideoId.isNullOrBlank()) null else "Audio belum tersedia. Ketuk ulangi untuk mencoba lagi."
                         )
                     }
                     syncBridgeFromState()
-                    fetchLyricsForTrack(resolved)
+                    fetchLyricsForTrack(effectiveTrack)
                     return@launch
                 }
                 val updatedQueue = safeQueue.toMutableList().apply {
-                    if (idx in indices) this[idx] = resolved
+                    if (idx in indices) this[idx] = effectiveTrack
                 }
                 _playerState.update {
                     it.copy(
-                        currentTrack = resolved,
+                        currentTrack = effectiveTrack,
                         queue = updatedQueue,
                         fullDurationMs = fullDur,
                         errorMessage = null
                     )
                 }
-                repository.recordPlay(resolved)
-                loadedExoTrackId = resolved.id
+                repository.recordPlay(effectiveTrack)
+                loadedExoTrackId = effectiveTrack.id
                 exoPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
                 exoPlayer.setPlaybackParameters(
                     PlaybackParameters(
@@ -3368,7 +3415,7 @@ class MusicViewModel(
                 )
                 exoPlayer.prepare()
                 exoPlayer.playWhenReady = true
-                fetchLyricsForTrack(resolved)
+                fetchLyricsForTrack(effectiveTrack)
             }.onFailure {
                 _playerState.update {
                     it.copy(
@@ -3688,7 +3735,7 @@ class MusicViewModel(
         syncBridgeFromState()
         if (isYouTubeActive && !current.youtubeVideoId.isNullOrBlank()) {
             KorakaYouTubeBridge.loadTrack(current.youtubeVideoId, current.youtubeFallbackIds, autoPlay = true)
-        } else if (!isYouTubeActive && loadedExoTrackId == current.id && exoPlayer.mediaItemCount > 0) {
+        } else if (!isYouTubeActive && loadedExoTrackId == current.id && runCatching { exoPlayer.mediaItemCount > 0 }.getOrDefault(false)) {
             val resumePos = state.positionMs.coerceAtLeast(0L)
             runCatching {
                 exoPlayer.prepare()

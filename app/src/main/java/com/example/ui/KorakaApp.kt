@@ -1,7 +1,10 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -308,10 +311,14 @@ fun KorakaApp(
     var isHomeScrollCollapsed by remember { mutableStateOf(false) }
     var showAiCurator by remember { mutableStateOf(false) }
     var showAddFriend by remember { mutableStateOf(false) }
+    var isAccountFullscreenSubpage by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeTab, showDetail) {
         if (activeTab != MusicTab.HOME || showDetail) {
             isHomeScrollCollapsed = false
+        }
+        if (activeTab != MusicTab.ACCOUNT || showDetail) {
+            isAccountFullscreenSubpage = false
         }
     }
 
@@ -370,9 +377,12 @@ fun KorakaApp(
                 .fillMaxSize()
                 .background(cs.background)
         ) {
-            if (hasWallpaper) {
+            val wallpaperUri = remember(audioSettings.customWallpaperUri) {
+                if (hasWallpaper) runCatching { Uri.parse(audioSettings.customWallpaperUri) }.getOrNull() else null
+            }
+            if (wallpaperUri != null) {
                 AsyncImage(
-                    model = Uri.parse(audioSettings.customWallpaperUri),
+                    model = wallpaperUri,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -519,7 +529,11 @@ fun KorakaApp(
                         viewModel.publishInfoPost(body)
                         showToast("Info dipublikasikan")
                     },
-                    onToggleInfoReaction = viewModel::toggleInfoPostReaction
+                    onToggleInfoReaction = viewModel::toggleInfoPostReaction,
+                    onAddInfoComment = { postId, body ->
+                        viewModel.addInfoPostComment(postId, body)
+                        showToast("Komentar dikirim")
+                    }
                 )
             }
 
@@ -746,7 +760,8 @@ fun KorakaApp(
                             historyCount = historyTracks.size,
                             sleepTimerMinutes = playerState.sleepTimerMinutes,
                             isYouTubeApiConfigured = viewModel.isYouTubeApiConfigured,
-                            actions = settingsActions
+                            actions = settingsActions,
+                            onFullscreenSubpageChange = { isAccountFullscreenSubpage = it }
                         )
                     }
                 }
@@ -754,7 +769,8 @@ fun KorakaApp(
 
             if (!showSplash && isWideScreen) {
                 Row(modifier = Modifier.fillMaxSize()) {
-                    NavigationRail(
+                    if (!isAccountFullscreenSubpage) {
+                        NavigationRail(
                         containerColor = cs.surface,
                         contentColor = cs.onSurfaceVariant,
                         modifier = Modifier.fillMaxHeight()
@@ -789,11 +805,12 @@ fun KorakaApp(
                             )
                         }
                     }
+                    }
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             mainContent()
                         }
-                        if (playerState.currentTrack != null && !showNowPlaying) {
+                        if (playerState.currentTrack != null && !showNowPlaying && !isAccountFullscreenSubpage) {
                             MiniPlayerBar(
                                 playerState = playerState,
                                 onBarClick = {
@@ -816,7 +833,8 @@ fun KorakaApp(
                 Box(modifier = Modifier.fillMaxSize()) {
                     mainContent()
 
-                    AnimatedContent(
+                    if (!isAccountFullscreenSubpage) {
+                        AnimatedContent(
                         targetState = isDockCollapsed,
                         transitionSpec = {
                             val bounceSlideIn = slideInVertically(
@@ -936,6 +954,7 @@ fun KorakaApp(
                                 )
                             }
                         }
+                    }
                     }
                 }
             }
@@ -1189,7 +1208,7 @@ fun KorakaApp(
                         viewModel.registerWithEmail(email, pass, confirm, isIndo = strings.actionClose.equals("Tutup", ignoreCase = true))
                     },
                     onSendPhoneOtp = { phone, onSent ->
-                        val activity = context as? android.app.Activity
+                        val activity = context.findActivity()
                         if (activity != null) {
                             viewModel.sendPhoneOtp(
                                 activity = activity,
@@ -1197,6 +1216,8 @@ fun KorakaApp(
                                 isIndo = strings.actionClose.equals("Tutup", ignoreCase = true),
                                 onCodeSent = onSent
                             )
+                        } else {
+                            showToast("Gagal membuka verifikasi nomor HP di layar ini.")
                         }
                     },
                     onVerifyPhoneOtp = { verificationId, code ->
@@ -1740,4 +1761,10 @@ private fun AddToPlaylistSheet(
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

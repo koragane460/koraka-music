@@ -148,6 +148,39 @@ import com.example.ui.theme.KorakaOutline
 import com.example.ui.theme.KorakaTextMuted
 import com.example.ui.theme.KorakaTextPrimary
 import com.example.ui.theme.KorakaTextSecondary
+import kotlinx.coroutines.delay
+
+internal object KorakaLyricSweepMath {
+    fun findActiveLyricIndex(positionMs: Long, timestamps: List<Long>): Int {
+        if (positionMs <= 0L || timestamps.isEmpty()) return -1
+        return timestamps.indexOfLast { it <= positionMs }
+    }
+
+    fun computeVocalDurationMs(
+        lineText: String,
+        lineStartMs: Long,
+        nextLineStartMs: Long
+    ): Long {
+        val gapMs = (nextLineStartMs - lineStartMs).coerceAtLeast(650L)
+        val clean = lineText.trim()
+        if (clean.isEmpty()) return gapMs.coerceAtMost(2_800L)
+        val nonSpaceChars = clean.count { !it.isWhitespace() }
+        val wordCount = clean.split(Regex("\\s+")).count { it.isNotBlank() }
+        val estimatedPhraseMs = (nonSpaceChars * 64L + wordCount * 95L + 300L).coerceIn(1_050L, 4_500L)
+        return minOf(gapMs, estimatedPhraseMs).coerceAtLeast(650L)
+    }
+
+    fun computeLineSweepProgress(
+        positionMs: Long,
+        lineStartMs: Long,
+        nextLineStartMs: Long,
+        lineText: String
+    ): Float {
+        if (positionMs <= lineStartMs) return 0f
+        val vocalDur = computeVocalDurationMs(lineText, lineStartMs, nextLineStartMs)
+        return ((positionMs - lineStartMs).toFloat() / vocalDur.toFloat()).coerceIn(0f, 1f)
+    }
+}
 
 @Composable
 fun NowPlayingScreen(
@@ -497,7 +530,7 @@ fun NowPlayingScreen(
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }
-                                    if (playerState.isBuffering || !isCurrentYtActive) {
+                                    if (!isCurrentYtActive || (!ytState.isPlaying && ytState.positionMs == 0L)) {
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1384,32 +1417,38 @@ private fun AutoFollowLyricsPanel(
                     }
                 }
                 else -> {
-                    // 60fps smooth clock interpolator between player ticks so lyric sweep never stutters
+                    // 60fps smooth clock interpolator between player ticks — pauses cleanly during buffering/pause
                     var smoothLyricPosMs by remember(track.id) { mutableLongStateOf(playerState.lyricPositionMs) }
-                    LaunchedEffect(track.id, playerState.lyricPositionMs, playerState.isPlaying) {
+                    LaunchedEffect(track.id, playerState.lyricPositionMs, playerState.isPlaying, playerState.isBuffering) {
                         val anchorPos = playerState.lyricPositionMs
                         smoothLyricPosMs = anchorPos
-                        if (playerState.isPlaying && anchorPos > 0L) {
+                        if (playerState.isPlaying && !playerState.isBuffering && anchorPos > 0L) {
                             val startNanos = withFrameNanos { it }
                             while (true) {
                                 val nowNanos = withFrameNanos { it }
-                                val deltaMs = ((nowNanos - startNanos) / 1_000_000L).coerceIn(0L, 1_500L)
+                                val deltaMs = ((nowNanos - startNanos) / 1_000_000L).coerceIn(0L, 420L)
                                 smoothLyricPosMs = anchorPos + deltaMs
                             }
                         }
                     }
 
-                    val playbackStarted = smoothLyricPosMs > 0L
-                    val activeIdx = if (playbackStarted) {
-                        lyrics.syncedLines
-                            .indexOfLast { it.timestampMs <= smoothLyricPosMs }
-                            .coerceAtLeast(0)
-                    } else -1
+                    val lineTimestamps = remember(lyrics.syncedLines) { lyrics.syncedLines.map { it.timestampMs } }
+                    val activeIdx = KorakaLyricSweepMath.findActiveLyricIndex(smoothLyricPosMs, lineTimestamps)
                     val listState = rememberLazyListState()
 
                     LaunchedEffect(activeIdx, lyrics.syncedLines.size, autoScrollLyrics) {
                         if (autoScrollLyrics && activeIdx >= 0 && lyrics.syncedLines.isNotEmpty()) {
-                            listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
+                            val target = (activeIdx - if (showTranslation) 1 else 2).coerceAtLeast(0)
+                            listState.animateScrollToItem(target)
+                        }
+                    }
+
+                    // Keep camera centered on active sung line whenever translation is toggled ON/OFF or translated lines finish loading
+                    LaunchedEffect(showTranslation, isTranslating, lyrics.translatedLines.size) {
+                        if (activeIdx >= 0 && lyrics.syncedLines.isNotEmpty()) {
+                            delay(55)
+                            val target = (activeIdx - if (showTranslation) 1 else 2).coerceAtLeast(0)
+                            listState.animateScrollToItem(target)
                         }
                     }
 
@@ -1423,10 +1462,14 @@ private fun AutoFollowLyricsPanel(
                             val isPast = activeIdx >= 0 && idx < activeIdx
                             val isInstrumental = isInstrumentalLyricLine(line.text)
                             val nextTs = lyrics.syncedLines.getOrNull(idx + 1)?.timestampMs ?: (line.timestampMs + 4_000L)
-                            val lineDuration = (nextTs - line.timestampMs).coerceAtLeast(800L)
                             val lineProgress = when {
                                 isPast -> 1f
-                                isActive -> ((smoothLyricPosMs - line.timestampMs).toFloat() / lineDuration.toFloat()).coerceIn(0f, 1f)
+                                isActive -> KorakaLyricSweepMath.computeLineSweepProgress(
+                                    positionMs = smoothLyricPosMs,
+                                    lineStartMs = line.timestampMs,
+                                    nextLineStartMs = nextTs,
+                                    lineText = line.text
+                                )
                                 else -> 0f
                             }
                             val translatedLine = if (showTranslation && !isInstrumental) {

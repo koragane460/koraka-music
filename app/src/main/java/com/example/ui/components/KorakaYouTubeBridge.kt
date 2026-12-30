@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -46,7 +48,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlin.math.roundToInt
 
-private const val KORAKA_PERSIST_ORIGIN = "https://com.aistudio.koraka.anmhdx"
+private const val KORAKA_PERSIST_ORIGIN = "https://www.youtube.com"
 
 data class PersistentYouTubeState(
     val activeVideoId: String = "",
@@ -256,7 +258,7 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
             <html>
             <head>
               <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-              <meta name="referrer" content="strict-origin-when-cross-origin">
+              <meta name="referrer" content="origin">
               <style>
                 html, body { margin: 0; padding: 0; background: #000; width: 100%; height: 100%; overflow: hidden; }
                 #player { width: 100%; height: 100%; border: 0; display: block; }
@@ -268,11 +270,11 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
               <script>
                 var player = null;
                 var tickTimer = null;
+                var nudgeTimer = null;
                 var currentVideoId = "";
                 var pendingVideoId = "";
                 var lastErrId = "";
-
-                var tickIntervalMs = 260;
+                var tickIntervalMs = 240;
 
                 function startTicker() {
                   if (tickTimer) clearInterval(tickTimer);
@@ -290,8 +292,21 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                   }, tickIntervalMs);
                 }
 
+                function schedulePlayNudge(vid) {
+                  if (nudgeTimer) clearTimeout(nudgeTimer);
+                  nudgeTimer = setTimeout(function() {
+                    try {
+                      if (!player || currentVideoId !== vid) return;
+                      var st = player.getPlayerState ? player.getPlayerState() : -1;
+                      if (st === -1 || st === 2 || st === 5) {
+                        player.playVideo();
+                      }
+                    } catch (_) {}
+                  }, 750);
+                }
+
                 window.__korakaSetBg = function(isBg) {
-                  var nextMs = isBg ? 680 : 260;
+                  var nextMs = isBg ? 640 : 240;
                   if (nextMs !== tickIntervalMs) {
                     tickIntervalMs = nextMs;
                     if (tickTimer) startTicker();
@@ -304,9 +319,11 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                   lastErrId = "";
                   if (player && typeof player.loadVideoById === 'function') {
                     try {
+                      if (player.unMute) player.unMute();
                       player.loadVideoById({ videoId: videoId, startSeconds: 0 });
                       player.playVideo();
                       startTicker();
+                      schedulePlayNudge(videoId);
                       return;
                     } catch (_) {}
                   }
@@ -325,6 +342,7 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                 window.__korakaStop = function() {
                   currentVideoId = "";
                   pendingVideoId = "";
+                  if (nudgeTimer) { clearTimeout(nudgeTimer); nudgeTimer = null; }
                   try { if (player && player.stopVideo) player.stopVideo(); } catch (_) {}
                 };
 
@@ -333,7 +351,9 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                     player = new YT.Player('player', {
                       width: '100%',
                       height: '100%',
+                      host: '$KORAKA_PERSIST_ORIGIN',
                       playerVars: {
+                        enablejsapi: 1,
                         autoplay: 1,
                         playsinline: 1,
                         controls: 0,
@@ -342,11 +362,16 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                         rel: 0,
                         modestbranding: 1,
                         iv_load_policy: 3,
-                        origin: '$KORAKA_PERSIST_ORIGIN',
-                        widget_referrer: '$KORAKA_PERSIST_ORIGIN'
+                        origin: '$KORAKA_PERSIST_ORIGIN'
                       },
                       events: {
-                        onReady: function() {
+                        onReady: function(ev) {
+                          try {
+                            var ifr = ev && ev.target && ev.target.getIframe ? ev.target.getIframe() : null;
+                            if (ifr) {
+                              ifr.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+                            }
+                          } catch (_) {}
                           startTicker();
                           if (window.KorakaYT) window.KorakaYT.onReady();
                           if (pendingVideoId) {
@@ -458,10 +483,10 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
         }
     }
 
-    // Watchdog: if YouTube player stays unstarted at 0ms (e.g., Google Workspace restriction / embed block) for 6s, switch candidate or fall back to full audio mirror
+    // Watchdog: if YouTube player stays unstarted at 0ms for 3.2s, try next candidate (max 2 auto-attempts) or switch immediately to full audio mirror
     LaunchedEffect(st.activeVideoId, st.loadNonce, st.shouldPlay, st.isPlaying, st.positionMs, st.hasFailedAll) {
         if (st.shouldPlay && st.activeVideoId.isNotBlank() && !st.isPlaying && st.positionMs == 0L && !st.hasFailedAll) {
-            delay(6_000L)
+            delay(3_200L)
             val latest = KorakaYouTubeBridge.state.value
             if (latest.shouldPlay &&
                 latest.activeVideoId == st.activeVideoId &&
@@ -470,7 +495,11 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                 latest.positionMs == 0L &&
                 !latest.hasFailedAll
             ) {
-                KorakaYouTubeBridge.tryNextCandidate()
+                if (latest.candidateIndex >= 1) {
+                    KorakaYouTubeBridge.onAllCandidatesFailed?.invoke()
+                } else {
+                    KorakaYouTubeBridge.tryNextCandidate()
+                }
             }
         }
     }
@@ -494,10 +523,17 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
             .alpha(0.01f)
     }
 
-    LaunchedEffect(showVisible) {
+    LaunchedEffect(showVisible, rect) {
         val wv = webViewRef ?: return@LaunchedEffect
         runCatching {
-            wv.evaluateJavascript("if(window.__korakaSetBg) window.__korakaSetBg(${!showVisible});", null)
+            wv.resumeTimers()
+            wv.onResume()
+            wv.requestLayout()
+            wv.invalidate()
+            wv.evaluateJavascript(
+                "if(window.__korakaSetBg) window.__korakaSetBg(${!showVisible}); window.dispatchEvent(new Event('resize'));",
+                null
+            )
         }
     }
 
@@ -511,6 +547,7 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                         setBackgroundColor(android.graphics.Color.BLACK)
+                        setLayerType(View.LAYER_TYPE_NONE, null)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
                         }
@@ -521,9 +558,15 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                                 setAcceptThirdPartyCookies(currentWebView, true)
                             }
                         }
+                        val baseUa = settings.userAgentString.orEmpty()
+                        if (baseUa.isNotBlank()) {
+                            settings.userAgentString = baseUa
+                                .replace("; wv)", ")")
+                                .replace("Version/4.0 ", "")
+                        }
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        settings.databaseEnabled = false
+                        settings.databaseEnabled = true
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
                         settings.setSupportMultipleWindows(false)
@@ -541,7 +584,9 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                                 return !(url.contains("youtube.com") ||
                                     url.contains("youtube-nocookie.com") ||
                                     url.contains("googlevideo.com") ||
-                                    url.contains("accounts.google.com"))
+                                    url.contains("ytimg.com") ||
+                                    url.contains("gstatic.com") ||
+                                    url.contains("google.com"))
                             }
 
                             override fun onRenderProcessGone(
@@ -554,7 +599,7 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                             }
                         }
                         addJavascriptInterface(jsBridge, "KorakaYT")
-                        loadDataWithBaseURL(KORAKA_PERSIST_ORIGIN, shellHtml, "text/html", "utf-8", null)
+                        loadDataWithBaseURL(KORAKA_PERSIST_ORIGIN, shellHtml, "text/html", "utf-8", KORAKA_PERSIST_ORIGIN)
                         webViewRef = this
                     }
                 }.getOrElse {
@@ -595,8 +640,17 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                                 awaitPointerEvent().changes.forEach { it.consume() }
                             }
                         }
-                    }
-            )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                if (!st.isPlaying && (st.isBuffering || st.positionMs == 0L)) {
+                    CircularProgressIndicator(
+                        color = Color(0xFFFF6B6B),
+                        strokeWidth = 2.6.dp,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
         }
     }
 }

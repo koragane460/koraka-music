@@ -173,14 +173,30 @@ object KorakaAuthValidation {
     fun friendlyFirebaseAuthError(err: Throwable, isIndo: Boolean): String {
         val msg = err.message.orEmpty()
         return when {
-            msg.contains("CONFIGURATION_NOT_FOUND", ignoreCase = true) ||
-                msg.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) ||
+            msg.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) ||
                 msg.contains("sign-in provider is disabled", ignoreCase = true) ->
                 if (isIndo) {
                     "Metode login ini belum diaktifkan di Firebase Console (Authentication → Sign-in method)."
                 } else {
                     "This sign-in method isn't enabled yet in Firebase Console (Authentication → Sign-in method)."
                 }
+            msg.contains("CONFIGURATION_NOT_FOUND", ignoreCase = true) ||
+                msg.contains("MISSING_CLIENT_IDENTIFIER", ignoreCase = true) ||
+                msg.contains("app is not authorized", ignoreCase = true) ||
+                msg.contains("Play Integrity", ignoreCase = true) ||
+                msg.contains("CAPTCHA", ignoreCase = true) ||
+                msg.contains("SHA", ignoreCase = true) ->
+                if (isIndo) {
+                    "Verifikasi keamanan Firebase (SHA-1/SHA-256 & Play Integrity / reCAPTCHA) belum cocok untuk build ini. Pastikan SHA-1 & SHA-256 APK sudah terdaftar di Firebase Console → Project Settings."
+                } else {
+                    "Firebase app verification (SHA-1/SHA-256 & Play Integrity / reCAPTCHA) does not match this build yet. Verify SHA-1 & SHA-256 in Firebase Console → Project Settings."
+                }
+            msg.contains("INVALID_PHONE_NUMBER", ignoreCase = true) ->
+                if (isIndo) "Format nomor HP tidak valid. Gunakan awalan kode negara, misalnya +628..." else "Invalid phone number format."
+            msg.contains("QUOTA_EXCEEDED", ignoreCase = true) ||
+                msg.contains("TOO_MANY_REQUESTS", ignoreCase = true) ||
+                msg.contains("TOO_MANY_ATTEMPTS", ignoreCase = true) ->
+                if (isIndo) "Terlalu banyak percobaan atau kuota SMS sementara penuh. Tunggu sebentar lalu coba lagi." else "Too many attempts or SMS quota reached. Please wait and try again."
             msg.contains("INVALID_LOGIN_CREDENTIALS", ignoreCase = true) ||
                 msg.contains("INVALID_PASSWORD", ignoreCase = true) ||
                 msg.contains("wrong password", ignoreCase = true) ->
@@ -190,8 +206,6 @@ object KorakaAuthValidation {
             msg.contains("EMAIL_EXISTS", ignoreCase = true) ||
                 msg.contains("already in use", ignoreCase = true) ->
                 if (isIndo) "Email ini sudah terdaftar. Silakan masuk." else "Email is already registered. Please sign in."
-            msg.contains("TOO_MANY_ATTEMPTS", ignoreCase = true) ->
-                if (isIndo) "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi." else "Too many attempts. Please wait and try again."
             msg.contains("INVALID_VERIFICATION_CODE", ignoreCase = true) ||
                 msg.contains("invalid verification code", ignoreCase = true) ->
                 if (isIndo) "Kode OTP salah. Periksa kembali SMS kamu." else "Invalid OTP code. Please check your SMS."

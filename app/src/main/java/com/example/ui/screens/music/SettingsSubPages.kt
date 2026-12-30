@@ -205,7 +205,8 @@ data class SettingsActions(
     val onToggleCustomWallpaper: (Boolean) -> Unit = {},
     val onClearCustomWallpaper: () -> Unit = {},
     val onPublishInfoPost: (String) -> Unit = {},
-    val onToggleInfoReaction: (postId: String, emoji: String) -> Unit = { _, _ -> }
+    val onToggleInfoReaction: (postId: String, emoji: String) -> Unit = { _, _ -> },
+    val onAddInfoComment: (postId: String, body: String) -> Unit = { _, _ -> }
 )
 
 @Composable
@@ -1439,178 +1440,357 @@ private fun OptionChip(label: String, selected: Boolean, accent: Color, onClick:
 internal fun InfoBoardSubPage(
     accountState: AccountUiState,
     audioSettings: AudioSettings,
-    actions: SettingsActions
+    actions: SettingsActions,
+    openedPostId: String? = null,
+    onOpenPost: (String?) -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
     val posts = audioSettings.infoPosts
     var draftPost by remember { mutableStateOf("") }
-    var openedPost by remember { mutableStateOf<com.example.data.local.KorakaInfoPost?>(null) }
+    var draftComment by remember(openedPostId) { mutableStateOf("") }
+    var showNewPostComposer by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = openedPost != null) {
-        openedPost = null
-    }
-
-    if (openedPost != null) {
-        val activePost = posts.firstOrNull { it.id == openedPost?.id } ?: openedPost!!
-        Column(
+    val activePost = openedPostId?.let { targetId -> posts.firstOrNull { it.id == targetId } }
+    if (openedPostId != null && activePost != null) {
+        val labelName = com.example.ui.auth.KorakaAuthValidation.resolveAccountDisplayName(
+            user = accountState.user,
+            customGreetingName = audioSettings.customGreetingName,
+            fallback = "Pendengar"
+        )
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(cs.background)
-                .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding(),
+            contentPadding = PaddingValues(bottom = 28.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                androidx.compose.material3.IconButton(onClick = { openedPost = null }) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Tutup detail info",
-                        tint = cs.onBackground
+            item(key = "opened_post_body") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    InfoPostHeaderRow(post = activePost)
+                    Text(
+                        text = activePost.body,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = cs.onBackground,
+                        lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
+                    )
+                    Text(
+                        text = formatInfoRelativeTime(activePost.createdAtMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = cs.onSurfaceVariant
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+                    InfoReactionRow(
+                        post = activePost,
+                        onToggleReaction = { emoji -> actions.onToggleInfoReaction(activePost.id, emoji) }
                     )
                 }
-                Text(
-                    text = "Detail Postingan",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = cs.onBackground,
-                    fontWeight = FontWeight.Bold
-                )
             }
-            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                InfoPostHeaderRow(post = activePost)
-                Text(
-                    text = activePost.body,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = cs.onBackground,
-                    lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
-                )
-                Text(
-                    text = formatInfoRelativeTime(activePost.createdAtMs),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = cs.onSurfaceVariant
-                )
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
-                InfoReactionRow(
-                    post = activePost,
-                    onToggleReaction = { emoji -> actions.onToggleInfoReaction(activePost.id, emoji) }
-                )
+
+            item(key = "inline_comment_composer") {
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = draftComment,
+                            onValueChange = { draftComment = it },
+                            placeholder = { Text("Tulis info atau komentar sebagai $labelName…") },
+                            maxLines = 4,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = cs.primary,
+                                unfocusedBorderColor = cs.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("info_comment_input")
+                        )
+                        androidx.compose.material3.IconButton(
+                            onClick = {
+                                if (draftComment.isNotBlank()) {
+                                    actions.onAddInfoComment(activePost.id, draftComment.trim())
+                                    draftComment = ""
+                                }
+                            },
+                            enabled = draftComment.isNotBlank(),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(if (draftComment.isNotBlank()) cs.primary else cs.surfaceContainerHigh)
+                                .testTag("info_comment_send_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "Kirim komentar info",
+                                tint = if (draftComment.isNotBlank()) cs.onPrimary else cs.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+            }
+
+            item(key = "comments_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Komentar Pengguna (${activePost.comments.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = cs.onBackground,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (activePost.comments.isEmpty()) {
+                item(key = "comments_empty") {
+                    Text(
+                        text = "Belum ada komentar lain. Jadilah yang pertama menulis tanggapan di atas.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                    )
+                }
+            } else {
+                items(activePost.comments, key = { it.id }) { comment ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(cs.primary.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = comment.authorName.take(1).uppercase(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = comment.authorName,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = cs.onBackground,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (comment.isVerified) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Verified,
+                                            contentDescription = "Terverifikasi",
+                                            tint = Color(0xFF1D9BF0),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                    if (comment.authorHandle.isNotBlank()) {
+                                        Text(
+                                            text = comment.authorHandle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = cs.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = formatInfoRelativeTime(comment.createdAtMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = comment.body,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onBackground,
+                            modifier = Modifier.padding(start = 42.dp)
+                        )
+                    }
+                    HorizontalDivider(
+                        color = cs.outlineVariant.copy(alpha = 0.28f),
+                        modifier = Modifier.padding(start = 60.dp, end = 18.dp)
+                    )
+                }
             }
         }
         return
     }
 
-    Column(
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .imePadding()
+            .navigationBarsPadding()
+            .imePadding(),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp)
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)
-        ) {
-            items(posts, key = { it.id }) { post ->
-                var hasOverflow by remember(post.id, post.body) { mutableStateOf(false) }
-                Column(
+        item(key = "info_feed_top_compose") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = cs.surfaceContainerHigh.copy(alpha = 0.72f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(0.8.dp, cs.outlineVariant.copy(alpha = 0.65f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { openedPost = post }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showNewPostComposer = !showNewPostComposer }
+                        .testTag("info_toggle_new_post_btn")
                 ) {
-                    InfoPostHeaderRow(post = post)
-                    Text(
-                        text = post.body,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = cs.onBackground,
-                        maxLines = 7,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { result -> hasOverflow = result.hasVisualOverflow }
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (showNewPostComposer) "Tutup kolom postingan baru" else "Buat postingan info baru…",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = cs.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                if (showNewPostComposer) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = draftPost,
+                            onValueChange = { draftPost = it },
+                            placeholder = { Text("Tulis postingan info komunitas…") },
+                            maxLines = 4,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = cs.primary,
+                                unfocusedBorderColor = cs.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("info_post_input")
+                        )
+                        androidx.compose.material3.IconButton(
+                            onClick = {
+                                if (draftPost.isNotBlank()) {
+                                    actions.onPublishInfoPost(draftPost.trim())
+                                    draftPost = ""
+                                    showNewPostComposer = false
+                                }
+                            },
+                            enabled = draftPost.isNotBlank(),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(if (draftPost.isNotBlank()) cs.primary else cs.surfaceContainerHigh)
+                                .testTag("info_post_send_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "Kirim postingan",
+                                tint = if (draftPost.isNotBlank()) cs.onPrimary else cs.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+        }
+
+        items(posts, key = { it.id }) { post ->
+            var hasOverflow by remember(post.id, post.body) { mutableStateOf(false) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenPost(post.id) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                InfoPostHeaderRow(post = post)
+                Text(
+                    text = post.body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onBackground,
+                    maxLines = 7,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { result -> hasOverflow = result.hasVisualOverflow }
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     if (hasOverflow) {
                         Text(
                             text = "… Baca selengkapnya",
                             style = MaterialTheme.typography.labelMedium,
                             color = cs.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { openedPost = post }
-                                .padding(vertical = 2.dp)
+                            fontWeight = FontWeight.SemiBold
                         )
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
                     }
-                    InfoReactionRow(
-                        post = post,
-                        onToggleReaction = { emoji -> actions.onToggleInfoReaction(post.id, emoji) }
+                    Text(
+                        text = "${post.comments.size} komentar • Buka",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant
                     )
                 }
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
-            }
-        }
-
-        // Bottom composer pinned neatly above navigation dock
-        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(cs.surface.copy(alpha = 0.96f))
-                .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 106.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
-                value = draftPost,
-                onValueChange = { draftPost = it },
-                placeholder = {
-                    val labelName = com.example.ui.auth.KorakaAuthValidation.resolveAccountDisplayName(
-                        user = accountState.user,
-                        customGreetingName = audioSettings.customGreetingName,
-                        fallback = "Pendengar"
-                    )
-                    Text("Tulis info sebagai $labelName…")
-                },
-                maxLines = 3,
-                shape = RoundedCornerShape(22.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = cs.primary,
-                    unfocusedBorderColor = cs.outlineVariant
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("info_post_input")
-            )
-            androidx.compose.material3.IconButton(
-                onClick = {
-                    if (draftPost.isNotBlank()) {
-                        actions.onPublishInfoPost(draftPost.trim())
-                        draftPost = ""
-                    }
-                },
-                enabled = draftPost.isNotBlank(),
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(if (draftPost.isNotBlank()) cs.primary else cs.surfaceContainerHigh)
-                    .testTag("info_post_send_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                    contentDescription = "Kirim info",
-                    tint = if (draftPost.isNotBlank()) cs.onPrimary else cs.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
+                InfoReactionRow(
+                    post = post,
+                    onToggleReaction = { emoji -> actions.onToggleInfoReaction(post.id, emoji) }
                 )
             }
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
         }
     }
 }

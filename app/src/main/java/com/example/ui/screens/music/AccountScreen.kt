@@ -42,6 +42,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,12 +108,24 @@ fun AccountScreen(
     sleepTimerMinutes: Int?,
     isYouTubeApiConfigured: Boolean = false,
     actions: SettingsActions,
+    onFullscreenSubpageChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var activePage by remember { mutableStateOf(SettingsPage.MAIN) }
+    var openedInfoPostId by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val strings = com.example.ui.theme.LocalKorakaStrings.current
+
+    LaunchedEffect(activePage) {
+        onFullscreenSubpageChange(activePage == SettingsPage.INFO)
+        if (activePage != SettingsPage.INFO) {
+            openedInfoPostId = null
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { onFullscreenSubpageChange(false) }
+    }
 
     val pageTitle = when (activePage) {
         SettingsPage.MAIN -> strings.settingsTitle
@@ -130,7 +144,11 @@ fun AccountScreen(
     }
 
     BackHandler(enabled = activePage != SettingsPage.MAIN) {
-        activePage = SettingsPage.MAIN
+        if (activePage == SettingsPage.INFO && openedInfoPostId != null) {
+            openedInfoPostId = null
+        } else {
+            activePage = SettingsPage.MAIN
+        }
     }
 
     val hasWallpaper = com.example.ui.theme.LocalKorakaHasWallpaper.current
@@ -148,7 +166,13 @@ fun AccountScreen(
         ) {
             if (activePage != SettingsPage.MAIN) {
                 IconButton(
-                    onClick = { activePage = SettingsPage.MAIN },
+                    onClick = {
+                        if (activePage == SettingsPage.INFO && openedInfoPostId != null) {
+                            openedInfoPostId = null
+                        } else {
+                            activePage = SettingsPage.MAIN
+                        }
+                    },
                     modifier = Modifier.testTag("settings_back_btn")
                 ) {
                     Icon(
@@ -253,7 +277,9 @@ fun AccountScreen(
                 SettingsPage.INFO -> InfoBoardSubPage(
                     accountState = accountState,
                     audioSettings = audioSettings,
-                    actions = actions
+                    actions = actions,
+                    openedPostId = openedInfoPostId,
+                    onOpenPost = { openedInfoPostId = it }
                 )
 
                 SettingsPage.UPDATES -> {

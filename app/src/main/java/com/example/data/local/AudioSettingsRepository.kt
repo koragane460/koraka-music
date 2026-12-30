@@ -39,6 +39,16 @@ data class TrackPlayCountStat(
 )
 
 @Immutable
+data class KorakaInfoComment(
+    val id: String,
+    val authorName: String,
+    val authorHandle: String,
+    val isVerified: Boolean = false,
+    val body: String,
+    val createdAtMs: Long
+)
+
+@Immutable
 data class KorakaInfoPost(
     val id: String,
     val authorName: String,
@@ -47,7 +57,8 @@ data class KorakaInfoPost(
     val body: String,
     val createdAtMs: Long,
     val reactionCounts: Map<String, Int> = emptyMap(),
-    val myReactions: Set<String> = emptySet()
+    val myReactions: Set<String> = emptySet(),
+    val comments: List<KorakaInfoComment> = emptyList()
 )
 
 object KorakaStatsAndSocialCodec {
@@ -59,7 +70,25 @@ object KorakaStatsAndSocialCodec {
             isVerified = true,
             body = "Selamat datang di Papan Info Koraka! Di sini kami membagikan pembaruan fitur resmi, peningkatan audio full duration, pemutar Story interaktif dengan pemotong waveform 15 detik, serta statistik dan Recap tahunan musikmu.\n\nKamu juga bisa menulis catatan, masukan fitur, atau rekomendasi lagu favorit langsung dari kolom di bawah agar komunitas semakin hidup!",
             createdAtMs = 1_767_000_000_000L,
-            reactionCounts = mapOf("🔥" to 128, "❤️" to 94, "🎵" to 76, "👏" to 52)
+            reactionCounts = mapOf("🔥" to 128, "❤️" to 94, "🎵" to 76, "👏" to 52),
+            comments = listOf(
+                KorakaInfoComment(
+                    id = "cmt_welcome_1",
+                    authorName = "Raka Pratama",
+                    authorHandle = "@rakapratama",
+                    isVerified = false,
+                    body = "Mantap, fitur lirik dan statistik Recap-nya bikin pengalaman dengar musik makin seru!",
+                    createdAtMs = 1_767_000_360_000L
+                ),
+                KorakaInfoComment(
+                    id = "cmt_welcome_2",
+                    authorName = "Nadia Putri",
+                    authorHandle = "@nadiaptr",
+                    isVerified = true,
+                    body = "Audio penuhnya sekarang cepat terbuka, semoga makin banyak lagu favorit masuk chart.",
+                    createdAtMs = 1_767_000_720_000L
+                )
+            )
         ),
         KorakaInfoPost(
             id = "koraka_update_audio",
@@ -68,7 +97,17 @@ object KorakaStatsAndSocialCodec {
             isVerified = true,
             body = "Audio mirror multi-sumber kini lebih responsif saat menghadapi pembatasan pemutar atau koneksi lemah. Gunakan halaman Statistik untuk melihat lagu paling sering diputar, bulan paling aktif, dan buka Koraka Recap kapan saja!",
             createdAtMs = 1_766_900_000_000L,
-            reactionCounts = mapOf("🎵" to 64, "🔥" to 49, "👏" to 31)
+            reactionCounts = mapOf("🎵" to 64, "🔥" to 49, "👏" to 31),
+            comments = listOf(
+                KorakaInfoComment(
+                    id = "cmt_audio_1",
+                    authorName = "Dimas Arya",
+                    authorHandle = "@dimasarya",
+                    isVerified = false,
+                    body = "Terima kasih tim! Terjemahan lirik dan mode video sangat membantu saat santai.",
+                    createdAtMs = 1_766_900_480_000L
+                )
+            )
         )
     )
 
@@ -231,6 +270,25 @@ object KorakaStatsAndSocialCodec {
                         mrArr.optString(j).takeIf { it.isNotBlank() }?.let { mr.add(it) }
                     }
                 }
+                val commentsArr = o.optJSONArray("comments")
+                val parsedComments = if (commentsArr != null) {
+                    (0 until commentsArr.length()).mapNotNull { cIdx ->
+                        val co = commentsArr.optJSONObject(cIdx) ?: return@mapNotNull null
+                        val cid = co.optString("id")
+                        val cbody = co.optString("body")
+                        if (cid.isBlank() || cbody.isBlank()) return@mapNotNull null
+                        KorakaInfoComment(
+                            id = cid,
+                            authorName = co.optString("authorName", "Koraka User"),
+                            authorHandle = co.optString("authorHandle", "@koraka"),
+                            isVerified = co.optBoolean("isVerified", false),
+                            body = cbody,
+                            createdAtMs = co.optLong("createdAtMs", System.currentTimeMillis())
+                        )
+                    }
+                } else {
+                    defaultInfoPosts.firstOrNull { it.id == id }?.comments.orEmpty()
+                }
                 KorakaInfoPost(
                     id = id,
                     authorName = o.optString("authorName", "Koraka User"),
@@ -239,7 +297,8 @@ object KorakaStatsAndSocialCodec {
                     body = body,
                     createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
                     reactionCounts = rc,
-                    myReactions = mr
+                    myReactions = mr,
+                    comments = parsedComments
                 )
             }
         }.getOrDefault(emptyList())
@@ -258,6 +317,23 @@ object KorakaStatsAndSocialCodec {
                     put("createdAtMs", p.createdAtMs)
                     put("reactionCounts", JSONObject().apply { p.reactionCounts.forEach { (k, v) -> put(k, v) } })
                     put("myReactions", JSONArray().apply { p.myReactions.forEach { put(it) } })
+                    put(
+                        "comments",
+                        JSONArray().apply {
+                            p.comments.take(100).forEach { c ->
+                                put(
+                                    JSONObject().apply {
+                                        put("id", c.id)
+                                        put("authorName", c.authorName)
+                                        put("authorHandle", c.authorHandle)
+                                        put("isVerified", c.isVerified)
+                                        put("body", c.body)
+                                        put("createdAtMs", c.createdAtMs)
+                                    }
+                                )
+                            }
+                        }
+                    )
                 }
             )
         }
@@ -276,6 +352,18 @@ object KorakaStatsAndSocialCodec {
                 }
                 post.copy(reactionCounts = updatedMap, myReactions = updatedMine)
             }
+        }
+    }
+
+    fun addCommentToPost(
+        posts: List<KorakaInfoPost>,
+        postId: String,
+        comment: KorakaInfoComment
+    ): List<KorakaInfoPost> {
+        if (comment.body.isBlank()) return posts
+        return posts.map { post ->
+            if (post.id != postId) post
+            else post.copy(comments = (listOf(comment) + post.comments).take(100))
         }
     }
 }
@@ -761,6 +849,14 @@ class AudioSettingsRepository(private val context: Context) {
         edit { prefs ->
             val cur = KorakaStatsAndSocialCodec.parseInfoPosts(prefs[Keys.INFO_POSTS_JSON].orEmpty())
             val next = KorakaStatsAndSocialCodec.toggleReactionOnPost(cur, postId, emoji)
+            prefs[Keys.INFO_POSTS_JSON] = KorakaStatsAndSocialCodec.encodeInfoPosts(next)
+        }
+    }
+
+    suspend fun addInfoPostComment(postId: String, comment: KorakaInfoComment) {
+        edit { prefs ->
+            val cur = KorakaStatsAndSocialCodec.parseInfoPosts(prefs[Keys.INFO_POSTS_JSON].orEmpty())
+            val next = KorakaStatsAndSocialCodec.addCommentToPost(cur, postId, comment)
             prefs[Keys.INFO_POSTS_JSON] = KorakaStatsAndSocialCodec.encodeInfoPosts(next)
         }
     }
