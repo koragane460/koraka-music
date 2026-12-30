@@ -103,18 +103,23 @@ internal fun shouldAttemptAccountPickerFallback(
     return !isGenuineUserCancel(detail)
 }
 
-internal fun resolveCancellationMessage(detail: String, elapsedMs: Long): String {
+internal fun resolveCancellationMessage(
+    detail: String,
+    elapsedMs: Long,
+    apkSha1: String? = null
+): String {
     if (!isGenuineUserCancel(detail)) {
-        return friendlyAuthError(detail)
+        return friendlyAuthError(detail, apkSha1)
     }
     return if (elapsedMs >= AMBIGUOUS_CANCEL_THRESHOLD_MS) {
-        "Gagal memverifikasi akun Google setelah dipilih. Jika tertutup sendiri saat loading, konfigurasi OAuth/SHA-1 Firebase (google-services.json) belum cocok."
+        val shaHint = apkSha1?.takeIf { it.isNotBlank() }?.let { "\nSHA-1 APK ini: $it" }.orEmpty()
+        "Gagal memverifikasi akun Google setelah dipilih. Jika tertutup sendiri saat loading, konfigurasi OAuth/SHA-1 Firebase belum cocok.$shaHint"
     } else {
         "Login dibatalkan."
     }
 }
 
-private fun friendlyAuthError(detail: String): String = when {
+private fun friendlyAuthError(detail: String, apkSha1: String? = null): String = when {
     detail.contains("network", ignoreCase = true) ||
         detail.contains("connection", ignoreCase = true) ||
         detail.contains("timeout", ignoreCase = true) ->
@@ -123,8 +128,10 @@ private fun friendlyAuthError(detail: String): String = when {
         detail.contains("DEVELOPER_ERROR", ignoreCase = true) ||
         detail.contains("certificate", ignoreCase = true) ||
         detail.contains("hash", ignoreCase = true) ||
-        detail.contains("10:") ->
-        "Layanan login Google belum cocok dengan konfigurasi Firebase (OAuth/SHA-1). Coba lagi setelah konfigurasi diperbarui."
+        detail.contains("10:") -> {
+        val shaHint = apkSha1?.takeIf { it.isNotBlank() }?.let { "\nSHA-1 APK ini: $it" }.orEmpty()
+        "Layanan login Google belum cocok dengan konfigurasi Firebase (OAuth/SHA-1).$shaHint"
+    }
     detail.contains("reauth", ignoreCase = true) ||
         detail.contains("[16]") ->
         "Sesi akun Google perlu disegarkan. Ketuk ulang untuk memilih akun."
@@ -218,21 +225,23 @@ private suspend fun tryGoogleIdPickerFallback(
     } catch (e: GetCredentialCancellationException) {
         val detail = e.message.orEmpty()
         val elapsedMs = SystemClock.elapsedRealtime() - startedAtMs
+        val apkSha1 = getAppSigningSha1(activity)
         Log.w(
             "Auth",
-            "GoogleId fallback cancelled (${e.type}, elapsed=${elapsedMs}ms): $detail | clientId=$serverClientId | SHA-1=${getAppSigningSha1(activity)}"
+            "GoogleId fallback cancelled (${e.type}, elapsed=${elapsedMs}ms): $detail | clientId=$serverClientId | SHA-1=$apkSha1"
         )
-        Result.failure(IllegalStateException(resolveCancellationMessage(detail, elapsedMs)))
+        Result.failure(IllegalStateException(resolveCancellationMessage(detail, elapsedMs, apkSha1)))
     } catch (e: NoCredentialException) {
         Result.failure(IllegalStateException("Belum ada akun Google di perangkat ini."))
     } catch (e: Exception) {
         val detail = e.message.orEmpty()
+        val apkSha1 = getAppSigningSha1(activity)
         Log.e(
             "Auth",
-            "GoogleId fallback failed: $detail | clientId=$serverClientId | SHA-1=${getAppSigningSha1(activity)}",
+            "GoogleId fallback failed: $detail | clientId=$serverClientId | SHA-1=$apkSha1",
             e
         )
-        Result.failure(IllegalStateException(friendlyAuthError(detail)))
+        Result.failure(IllegalStateException(friendlyAuthError(detail, apkSha1)))
     }
 }
 
@@ -280,38 +289,41 @@ suspend fun signInWithGoogleInteractive(context: Context): Result<FirebaseUser> 
     } catch (e: GetCredentialCancellationException) {
         val detail = e.message.orEmpty()
         val elapsedMs = SystemClock.elapsedRealtime() - startedAtMs
+        val apkSha1 = getAppSigningSha1(context)
         Log.w(
             "Auth",
-            "CredentialManager cancelled (${e.type}, elapsed=${elapsedMs}ms): $detail | clientId=$serverClientId | SHA-1=${getAppSigningSha1(context)}"
+            "CredentialManager cancelled (${e.type}, elapsed=${elapsedMs}ms): $detail | clientId=$serverClientId | SHA-1=$apkSha1"
         )
         if (shouldAttemptAccountPickerFallback(detail, hasTriedFallback = false)) {
             runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
             return tryGoogleIdPickerFallback(activity, credentialManager, serverClientId)
         }
-        Result.failure(IllegalStateException(resolveCancellationMessage(detail, elapsedMs)))
+        Result.failure(IllegalStateException(resolveCancellationMessage(detail, elapsedMs, apkSha1)))
     } catch (e: NoCredentialException) {
         Log.w("Auth", "No credential on primary option, trying GoogleId picker: ${e.message}")
         tryGoogleIdPickerFallback(activity, credentialManager, serverClientId)
     } catch (e: GetCredentialException) {
         val detail = e.message.orEmpty()
         val elapsedMs = SystemClock.elapsedRealtime() - startedAtMs
+        val apkSha1 = getAppSigningSha1(context)
         Log.e(
             "Auth",
-            "CredentialManager error (${e.type}, elapsed=${elapsedMs}ms): $detail | clientId=$serverClientId | SHA-1=${getAppSigningSha1(context)}"
+            "CredentialManager error (${e.type}, elapsed=${elapsedMs}ms): $detail | clientId=$serverClientId | SHA-1=$apkSha1"
         )
         if (shouldAttemptAccountPickerFallback(detail, hasTriedFallback = false)) {
             runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
             return tryGoogleIdPickerFallback(activity, credentialManager, serverClientId)
         }
-        Result.failure(IllegalStateException(friendlyAuthError(detail)))
+        Result.failure(IllegalStateException(friendlyAuthError(detail, apkSha1)))
     } catch (e: Exception) {
         val detail = e.message.orEmpty()
+        val apkSha1 = getAppSigningSha1(context)
         Log.e(
             "Auth",
-            "Google Sign-In failed: $detail | clientId=$serverClientId | SHA-1=${getAppSigningSha1(context)}",
+            "Google Sign-In failed: $detail | clientId=$serverClientId | SHA-1=$apkSha1",
             e
         )
-        Result.failure(IllegalStateException(friendlyAuthError(detail)))
+        Result.failure(IllegalStateException(friendlyAuthError(detail, apkSha1)))
     }
 }
 

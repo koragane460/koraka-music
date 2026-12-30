@@ -1099,8 +1099,8 @@ fun KorakaApp(
             }
             }
 
-            // One-time Welcome Onboarding Screen (4 welcome steps + unified Google Web Login)
-            if (!showSplash && (!audioSettings.onboardingCompleted || accountState.user == null)) {
+            // One-time Welcome Onboarding Screen (4 welcome steps + native Google Sign-In with skip)
+            if (!showSplash && !audioSettings.onboardingCompleted) {
                 WelcomeOnboardingScreen(
                     selectedLanguageCode = audioSettings.appLanguageCode,
                     selectedThemeMode = audioSettings.themeMode,

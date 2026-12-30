@@ -66,6 +66,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -236,7 +239,8 @@ fun WelcomeOnboardingScreen(
                 },
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .clipToBounds(),
                 label = "onboarding_step"
             ) { currentStep ->
                 when (currentStep) {
@@ -648,11 +652,11 @@ private fun FullscreenGoogleSignInStep(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 18.dp),
+            .padding(top = 12.dp, bottom = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         Column(
             modifier = Modifier
@@ -666,12 +670,12 @@ private fun FullscreenGoogleSignInStep(
                 contentDescription = "Koraka Logo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(88.dp)
-                    .korakaFloatingHover(amplitude = 4.dp, durationMs = 3100)
-                    .clip(RoundedCornerShape(22.dp))
+                    .size(76.dp)
+                    .korakaFloatingHover(amplitude = 3.dp, durationMs = 3100)
+                    .clip(RoundedCornerShape(20.dp))
             )
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Text(
                 text = strings.onboardingGoogleTitle,
@@ -683,7 +687,7 @@ private fun FullscreenGoogleSignInStep(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
                 text = if (isIndo) {
@@ -693,20 +697,20 @@ private fun FullscreenGoogleSignInStep(
                 },
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontFamily = DmSansFontFamily,
-                    lineHeight = 22.sp
+                    lineHeight = 20.sp
                 ),
                 color = cs.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             // Open unboxed ambient soundwave ribbon sitting straight on the canvas
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(28.dp),
+                    .height(24.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -715,7 +719,7 @@ private fun FullscreenGoogleSignInStep(
                     val centerDist = kotlin.math.abs(idx - (barCount - 1) / 2f) / ((barCount - 1) / 2f)
                     val envelope = (1f - centerDist * 0.72f).coerceIn(0.22f, 1f)
                     val wave = 0.5f + 0.5f * kotlin.math.sin(wavePhase + idx * 0.55f)
-                    val barHeight = (6f + 20f * envelope * wave).dp
+                    val barHeight = (5f + 17f * envelope * wave).dp
                     Box(
                         modifier = Modifier
                             .width(2.5.dp)
@@ -728,7 +732,7 @@ private fun FullscreenGoogleSignInStep(
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             // Open, unboxed 2x2 editorial feature index (zero boxes, zero fake numbers, clean hairline grid)
             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.28f))
@@ -777,7 +781,7 @@ private fun FullscreenGoogleSignInStep(
             }
             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.28f))
 
-            Spacer(modifier = Modifier.height(30.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             if (user != null) {
                 Row(
@@ -914,17 +918,38 @@ private fun FullscreenGoogleSignInStep(
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                TextButton(
+                    onClick = onEnterApp,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("onboarding_skip_login_btn")
+                ) {
+                    Text(
+                        text = if (isIndo) "Nanti dulu, dengarkan musik" else "Skip for now, listen to music",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = DmSansFontFamily,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = cs.onSurfaceVariant
+                    )
+                }
             }
 
             if (accountState.isError && !accountState.syncMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = accountState.syncMessage,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
-                    color = cs.error,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.testTag("login_error_message")
-                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SelectionContainer {
+                    Text(
+                        text = accountState.syncMessage,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
+                        color = cs.error,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp)
+                            .testTag("login_error_message")
+                    )
+                }
             }
         }
 

@@ -293,9 +293,14 @@ class KorakaAuthAndOnboardingTest {
         assertEquals("Login dibatalkan.", resolveCancellationMessage("activity is cancelled by the user.", 250L))
 
         // Sheet closing after loading spinner does not mislead user with "Login dibatalkan."
-        val afterLoadingMsg = resolveCancellationMessage("activity is cancelled by the user.", AMBIGUOUS_CANCEL_THRESHOLD_MS + 400L)
+        val afterLoadingMsg = resolveCancellationMessage(
+            "activity is cancelled by the user.",
+            AMBIGUOUS_CANCEL_THRESHOLD_MS + 400L,
+            "AA:BB:CC:DD"
+        )
         assertFalse(afterLoadingMsg == "Login dibatalkan.")
         assertTrue(afterLoadingMsg.contains("SHA-1"))
+        assertTrue(afterLoadingMsg.contains("AA:BB:CC:DD"))
 
         // Explicit errors always map accurately regardless of duration
         val reauthMsg = resolveCancellationMessage("[16] Account reauth failed.", 120L)
@@ -306,5 +311,34 @@ class KorakaAuthAndOnboardingTest {
         assertFalse(shouldAttemptAccountPickerFallback("[16] Account reauth failed.", hasTriedFallback = true))
         assertFalse(shouldAttemptAccountPickerFallback("activity is cancelled by the user.", hasTriedFallback = false))
         assertFalse(shouldAttemptAccountPickerFallback("", hasTriedFallback = false))
+    }
+
+    @Test
+    fun loginScreen_skipButton_invokesOnCompleteToListenImmediately() {
+        var entered = 0
+        composeRule.setContent {
+            KorakaTheme(languageCode = "id") {
+                WelcomeOnboardingScreen(
+                    selectedLanguageCode = "id",
+                    selectedThemeMode = "Gelap",
+                    selectedSurfaceStyle = "Obsidian",
+                    selectedAccentPalette = "Koraka Sage",
+                    accountState = AccountUiState(
+                        isError = true,
+                        syncMessage = "Gagal memverifikasi akun Google setelah dipilih."
+                    ),
+                    initialStep = 4,
+                    onLanguageSelect = {},
+                    onThemeSelect = {},
+                    onSurfaceSelect = {},
+                    onAccentSelect = {},
+                    onGoogleSignIn = {},
+                    onComplete = { entered++ }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("onboarding_skip_login_btn").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(1, entered)
     }
 }
