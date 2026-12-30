@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Surface
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,53 +72,53 @@ data class DailyStreakTier(
 val dailyStreakTiers = listOf(
     DailyStreakTier(
         level = 1,
-        title = "Nyala Awal",
+        title = "Percikan",
         rangeLabel = "1d",
         minDays = 1,
         maxDays = 29,
-        paletteSummary = "Merah • Oranye • Kuning",
-        description = "Api klasik hangat untuk membangun kebiasaan dengar setiap minggu.",
-        colors = listOf(Color(0xFFEF4444), Color(0xFFF97316), Color(0xFFFACC15))
+        paletteSummary = "Amber • Oranye Hangat • Emas Muda",
+        description = "Ritme harian pertama untuk menjaga kebiasaan mendengarkan musik.",
+        colors = listOf(Color(0xFFD97706), Color(0xFFF59E0B), Color(0xFFFCD34D))
     ),
     DailyStreakTier(
         level = 2,
-        title = "Bara Biru",
+        title = "Bara",
         rangeLabel = "30d",
         minDays = 30,
         maxDays = 89,
-        paletteSummary = "Merah • Mawar • Biru Elektrik",
-        description = "Nyala api lebih panas dengan inti biru elektrik dan aura luar.",
-        colors = listOf(Color(0xFFEF4444), Color(0xFFFB7185), Color(0xFF3B82F6))
+        paletteSummary = "Tembaga • Oranye Senja • Amber",
+        description = "Nyala hangat yang konsisten selama sebulan penuh.",
+        colors = listOf(Color(0xFFC2410C), Color(0xFFEA580C), Color(0xFFFDBA74))
     ),
     DailyStreakTier(
         level = 3,
-        title = "Api Zamrud",
+        title = "Nyala",
         rangeLabel = "90d",
         minDays = 90,
         maxDays = 145,
-        paletteSummary = "Hijau Tua • Hijau Muda • Emas",
-        description = "Api emerald bertingkat dengan percikan emas menawan.",
-        colors = listOf(Color(0xFF15803D), Color(0xFF4ADE80), Color(0xFFFDE047))
+        paletteSummary = "Crimson • Koral Hangat • Emas",
+        description = "Api merah tembaga yang matang dan stabil.",
+        colors = listOf(Color(0xFFBE123C), Color(0xFFE11D48), Color(0xFFFDA4AF))
     ),
     DailyStreakTier(
         level = 4,
-        title = "Api Kosmik",
+        title = "Pijar",
         rangeLabel = "146d",
         minDays = 146,
         maxDays = 199,
-        paletteSummary = "Ungu Royal • Magenta • Sian",
-        description = "Nyala kosmik bercahaya neon dengan aura ganda dan partikel energi.",
-        colors = listOf(Color(0xFF7C3AED), Color(0xFFEC4899), Color(0xFF22D3EE))
+        paletteSummary = "Indigo Senja • Violet Halus • Lavender",
+        description = "Pijar tenang bernuansa senja untuk pendengar setia.",
+        colors = listOf(Color(0xFF4F46E5), Color(0xFF7C3AED), Color(0xFFC4B5FD))
     ),
     DailyStreakTier(
         level = 5,
-        title = "Legenda Koraka",
+        title = "Abadi",
         rangeLabel = "200d",
         minDays = 200,
         maxDays = null,
-        paletteSummary = "Emas Prismatik • Kristal • Rose",
-        description = "Tingkat tertinggi: mahkota api prismatik berkilau penuh.",
-        colors = listOf(Color(0xFFFEF08A), Color(0xFF67E8F9), Color(0xFFF472B6))
+        paletteSummary = "Perunggu • Emas Cair • Gading",
+        description = "Pencapaian tertinggi: kilau emas hangat yang abadi.",
+        colors = listOf(Color(0xFFB45309), Color(0xFFEAB308), Color(0xFFFEF08A))
     )
 )
 
@@ -149,51 +151,51 @@ data class FriendStreakTier(
 val friendStreakMilestones = listOf(
     FriendStreakTier(
         level = 1,
-        title = "Api Hangat",
+        title = "Hangat",
         targetDays = 3,
         label = "3d",
-        paletteSummary = "Mawar • Oranye • Kuning",
-        colors = listOf(Color(0xFFFB7185), Color(0xFFF97316), Color(0xFFFACC15))
+        paletteSummary = "Amber • Oranye Hangat • Emas Muda",
+        colors = listOf(Color(0xFFD97706), Color(0xFFF59E0B), Color(0xFFFCD34D))
     ),
     FriendStreakTier(
         level = 2,
-        title = "Bara Akrab",
+        title = "Akrab",
         targetDays = 10,
         label = "10d",
-        paletteSummary = "Oranye • Merah • Magenta",
-        colors = listOf(Color(0xFFF97316), Color(0xFFF43F5E), Color(0xFFEC4899))
+        paletteSummary = "Tembaga • Oranye Senja • Persik",
+        colors = listOf(Color(0xFFC2410C), Color(0xFFEA580C), Color(0xFFFDBA74))
     ),
     FriendStreakTier(
         level = 3,
-        title = "Nyala Biru",
+        title = "Setia",
         targetDays = 30,
         label = "30d",
-        paletteSummary = "Langit • Biru • Indigo",
-        colors = listOf(Color(0xFF38BDF8), Color(0xFF3B82F6), Color(0xFF818CF8))
+        paletteSummary = "Laut Tenang • Biru Halus • Langit",
+        colors = listOf(Color(0xFF0369A1), Color(0xFF0284C7), Color(0xFF7DD3FC))
     ),
     FriendStreakTier(
         level = 4,
-        title = "Zamrud Emas",
+        title = "Erat",
         targetDays = 60,
         label = "60d",
-        paletteSummary = "Hijau Tua • Hijau Muda • Emas",
-        colors = listOf(Color(0xFF15803D), Color(0xFF4ADE80), Color(0xFFFDE047))
+        paletteSummary = "Sage Tua • Zamrud • Mint Lembut",
+        colors = listOf(Color(0xFF047857), Color(0xFF10B981), Color(0xFF6EE7B7))
     ),
     FriendStreakTier(
         level = 5,
-        title = "Prisma Abadi",
+        title = "Harmoni",
         targetDays = 100,
         label = "100d",
-        paletteSummary = "Ungu • Pink • Sian",
-        colors = listOf(Color(0xFFA855F7), Color(0xFFEC4899), Color(0xFF22D3EE))
+        paletteSummary = "Indigo Senja • Violet • Lavender",
+        colors = listOf(Color(0xFF4F46E5), Color(0xFF7C3AED), Color(0xFFC4B5FD))
     ),
     FriendStreakTier(
         level = 6,
-        title = "Mahkota Legenda",
+        title = "Abadi",
         targetDays = 200,
         label = "200d",
-        paletteSummary = "Emas Prismatik • Sian • Violet",
-        colors = listOf(Color(0xFFFEF08A), Color(0xFF67E8F9), Color(0xFFC084FC))
+        paletteSummary = "Perunggu • Emas Cair • Gading",
+        colors = listOf(Color(0xFFB45309), Color(0xFFEAB308), Color(0xFFFEF08A))
     )
 )
 
@@ -362,63 +364,118 @@ fun DailyStreakHomeBanner(
         ((safeDays - tier.minDays).toFloat() / span.toFloat()).coerceIn(0.08f, 1f)
     } else 1f
 
-    Row(
+    Surface(
+        color = cs.surfaceVariant.copy(alpha = 0.62f),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(0.9.dp, tier.colors.first().copy(alpha = 0.34f)),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onOpenGuide)
-            .padding(vertical = 4.dp)
-            .testTag("home_daily_streak_banner"),
-        verticalAlignment = Alignment.CenterVertically
+            .testTag("home_daily_streak_banner")
     ) {
-        KorakaTieredFlame(
-            colors = tier.colors,
-            level = tier.level,
-            size = 34.dp,
-            animated = true
-        )
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Text(
-            text = bracketLabel,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontFamily = JetBrainsMono,
-                fontWeight = FontWeight.ExtraBold
-            ),
-            color = tier.colors.last(),
-            maxLines = 1
-        )
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Box(
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .height(6.dp)
-                .clip(CircleShape)
-                .background(cs.outlineVariant.copy(alpha = 0.45f))
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            tier.colors.first().copy(alpha = 0.14f),
+                            Color.Transparent,
+                            tier.colors.last().copy(alpha = 0.06f)
+                        )
+                    )
+                )
+                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(tierProgress)
-                    .height(6.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .background(Brush.horizontalGradient(tier.colors))
-            )
-        }
+                    .background(tier.colors.first().copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                KorakaTieredFlame(
+                    colors = tier.colors,
+                    level = tier.level,
+                    size = 30.dp,
+                    animated = true
+                )
+            }
 
-        IconButton(
-            onClick = onOpenGuide,
-            modifier = Modifier.testTag("daily_streak_info_btn")
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Info,
-                contentDescription = LocalKorakaStrings.current.streakGuideTitle,
-                tint = cs.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
-            )
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = tier.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = cs.onSurface,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Surface(
+                            color = tier.colors.first().copy(alpha = 0.18f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = bracketLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = tier.colors.last(),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (nextTier != null) "→ ${nextTier.rangeLabel}" else "Maks",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                        color = cs.onSurfaceVariant
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp)
+                        .clip(CircleShape)
+                        .background(cs.outlineVariant.copy(alpha = 0.42f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(tierProgress)
+                            .height(7.dp)
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(tier.colors))
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onOpenGuide,
+                modifier = Modifier.testTag("daily_streak_info_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = LocalKorakaStrings.current.streakGuideTitle,
+                    tint = cs.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
@@ -518,12 +575,19 @@ fun DailyStreakGuideSheet(
                                 )
                             }
                             if (idx < dailyStreakTiers.lastIndex) {
-                                Text(
-                                    text = "—",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = cs.outlineVariant,
-                                    modifier = Modifier.padding(bottom = 16.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .padding(bottom = 14.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "—",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = cs.onSurfaceVariant.copy(alpha = 0.55f),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }

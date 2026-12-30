@@ -72,12 +72,12 @@ class KorakaAuthAndOnboardingTest {
             composeRule.waitForIdle()
         }
 
-        // Login step shows all 4 open unboxed editorial feature items and native Google Sign-In button
-        composeRule.onNodeWithTag("login_item_cloud_sync").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("login_item_friends").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("login_item_poster").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("login_item_ai_music").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("onboarding_google_btn").performScrollTo().assertIsDisplayed()
+        // Login step shows all 4 editorial feature items and native Google Sign-In button without scrolling
+        composeRule.onNodeWithTag("login_item_cloud_sync").assertIsDisplayed()
+        composeRule.onNodeWithTag("login_item_friends").assertIsDisplayed()
+        composeRule.onNodeWithTag("login_item_poster").assertIsDisplayed()
+        composeRule.onNodeWithTag("login_item_ai_music").assertIsDisplayed()
+        composeRule.onNodeWithTag("onboarding_google_btn").assertIsDisplayed()
     }
 
     @Test
@@ -102,7 +102,7 @@ class KorakaAuthAndOnboardingTest {
             }
         }
 
-        composeRule.onNodeWithTag("onboarding_google_btn").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("onboarding_google_btn").assertIsDisplayed().performClick()
         assertEquals(1, clicked)
     }
 
@@ -144,7 +144,7 @@ class KorakaAuthAndOnboardingTest {
             }
         }
 
-        composeRule.onNodeWithTag("login_error_message").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("login_error_message").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithTag("copy_sha1_btn").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithTag("open_manual_web_auth_btn").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithTag("onboarding_google_web_btn").fetchSemanticsNodes().isEmpty())
@@ -172,7 +172,7 @@ class KorakaAuthAndOnboardingTest {
             }
         }
 
-        composeRule.onNodeWithTag("onboarding_google_btn").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithTag("onboarding_google_btn").assertIsDisplayed().assertIsNotEnabled()
         assertEquals(0, clicks)
     }
 
@@ -226,7 +226,7 @@ class KorakaAuthAndOnboardingTest {
             }
         }
 
-        composeRule.onNodeWithTag("onboarding_google_btn").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("onboarding_google_btn").assertIsDisplayed()
         shadowOf(Looper.getMainLooper()).idle()
     }
 
@@ -338,7 +338,7 @@ class KorakaAuthAndOnboardingTest {
             }
         }
 
-        composeRule.onNodeWithTag("onboarding_skip_login_btn").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("onboarding_skip_login_btn").assertIsDisplayed().performClick()
         assertEquals(1, entered)
     }
 }

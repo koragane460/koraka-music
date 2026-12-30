@@ -256,7 +256,8 @@ fun KorakaFullBleedHeroHeader(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth(if (trailingContent != null) 0.76f else 1f)
-                .padding(start = 18.dp, end = 18.dp, bottom = 10.dp)
+                .statusBarsPadding()
+                .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 12.dp)
         ) {
             Text(
                 text = eyebrow.uppercase(),

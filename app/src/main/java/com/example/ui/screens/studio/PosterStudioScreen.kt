@@ -628,7 +628,7 @@ fun PosterStudioScreen(
                         )
                     }
 
-                    // Layer 3 ("Behind" Character Depth Cutout: real ML Kit SubjectSegmentation foreground + fallback)
+                    // Layer 3 ("Behind" Character Depth Cutout: real ML Kit SubjectSegmentation foreground only)
                     if (layerMode == PosterLayerMode.BEHIND && photoModel != null) {
                         val cutoutBmp = subjectBitmap
                         if (cutoutBmp != null) {
@@ -646,36 +646,26 @@ fun PosterStudioScreen(
                                         scaleY = if (motionMode != PosterMotionMode.STATIC) 1.06f else 1f
                                     }
                             )
-                        } else {
+                        } else if (!isExporting) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                    .drawWithContent {
-                                        drawContent()
-                                        drawRect(
-                                            brush = Brush.radialGradient(
-                                                0f to Color.Black,
-                                                (cutoutSize * 0.72f).coerceIn(0.15f, 0.8f) to Color.Black.copy(alpha = 0.94f),
-                                                cutoutSize.coerceIn(0.28f, 0.95f) to Color.Transparent
-                                            ),
-                                            blendMode = BlendMode.DstIn
-                                        )
-                                    }
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 14.dp, start = 14.dp, end = 14.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.Black.copy(alpha = 0.62f))
+                                    .border(0.7.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                AsyncImage(
-                                    model = photoModel,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    colorFilter = colorFilter,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            translationX = -animOffsetX * 0.22f
-                                            translationY = -animOffsetY * 0.22f
-                                            scaleX = if (motionMode != PosterMotionMode.STATIC) 1.06f else 1f
-                                            scaleY = if (motionMode != PosterMotionMode.STATIC) 1.06f else 1f
-                                        }
+                                Text(
+                                    text = if (isSegmentingSubject) {
+                                        "Memotong subjek dengan AI…"
+                                    } else {
+                                        "Subjek tidak terdeteksi — pilih foto 1 subjek jelas"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -813,17 +803,18 @@ fun PosterStudioScreen(
                 )
             }
 
-            // Control Tabs (Scrollable so 5 crisp tabs fit comfortably on narrow phones)
-            LazyRow(
+            // Control Tabs (Evenly spaced non-scrolling Row so all 5 crisp tabs are always fully visible)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(cs.surfaceVariant)
                     .border(0.75.dp, cs.outlineVariant, RoundedCornerShape(14.dp))
                     .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                items(StudioControlTab.entries) { tab ->
+                StudioControlTab.entries.forEach { tab ->
                     val selected = activeTab == tab
                     val tabText = when (tab) {
                         StudioControlTab.STYLE -> strings.studioTabStyle
@@ -836,20 +827,23 @@ fun PosterStudioScreen(
                         color = if (selected) cs.primary else Color.Transparent,
                         shape = RoundedCornerShape(11.dp),
                         modifier = Modifier
+                            .weight(1f)
                             .height(48.dp)
                             .clip(RoundedCornerShape(11.dp))
                             .clickable { activeTab = tab }
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp)
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         ) {
                             Text(
                                 text = tabText,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (selected) cs.onPrimary else cs.onSurfaceVariant,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -950,18 +944,13 @@ fun PosterStudioScreen(
                             if (layerMode == PosterLayerMode.BEHIND) {
                                 Text(
                                     text = when {
-                                        isSegmentingSubject -> "ML Kit…"
+                                        isSegmentingSubject -> "Memotong subjek dengan ML Kit…"
                                         subjectBitmap != null -> strings.studioSubjectCutoutReady
-                                        else -> strings.studioSubjectCutoutHint
+                                        else -> "Subjek belum terdeteksi. Gunakan foto dengan 1 orang/objek jelas agar kartu tampil rapi di belakang subjek."
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = KorakaEmerald
+                                    color = if (subjectBitmap != null) KorakaEmerald else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                if (subjectBitmap == null) {
-                                    StudioSliderRow("Area Karakter Depan", "${(cutoutSize * 100).toInt()}%", cutoutSize, 0.3f..0.9f, KorakaEmerald) {
-                                        cutoutSize = it
-                                    }
-                                }
                             }
                         }
                         StudioControlTab.MOTION -> {

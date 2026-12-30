@@ -4,8 +4,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -112,6 +116,9 @@ fun MusicLibraryScreen(
     onOpenStudio: () -> Unit,
     topCharts: List<MusicTrack> = emptyList(),
     dailyStreakDays: Int = 1,
+    skipArtistDeleteConfirm: Boolean = false,
+    onSetSkipArtistDeleteConfirm: (Boolean) -> Unit = {},
+    onClearAllArtists: () -> Unit = {},
     onShareTastePassport: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -121,6 +128,9 @@ fun MusicLibraryScreen(
     var activeTab by remember { mutableStateOf(LibraryTab.LIKED) }
     var sortAlpha by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var pendingDeleteArtist by remember { mutableStateOf<MusicArtist?>(null) }
+    var showClearAllArtistsDialog by remember { mutableStateOf(false) }
+    var dontAskAgainChecked by remember { mutableStateOf(false) }
 
     val audioPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -139,8 +149,8 @@ fun MusicLibraryScreen(
         modifier = modifier
             .fillMaxSize()
             .background(cs.background),
-        contentPadding = PaddingValues(bottom = 176.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(bottom = 196.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         // Full-bleed edge-to-edge Hero Header with sleek circular Create Playlist button
         item {
@@ -149,7 +159,7 @@ fun MusicLibraryScreen(
                 eyebrow = "KOLEKSI PRIBADI",
                 title = strings.libTitle,
                 subtitle = "${likedTracks.size} ${strings.songsUnit} · ${playlists.size} ${strings.libPlaylists.lowercase()} · ${followedArtists.size} ${strings.libArtists.lowercase()}",
-                height = 146.dp,
+                height = 178.dp,
                 trailingContent = {
                     IconButton(
                         onClick = { showCreatePlaylistDialog = true },
@@ -224,12 +234,13 @@ fun MusicLibraryScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
                             onClick = { displayedLiked.firstOrNull()?.let { onPlayTrack(it, displayedLiked) } },
                             enabled = displayedLiked.isNotEmpty(),
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = cs.primary,
                                 contentColor = cs.onPrimary
@@ -238,22 +249,35 @@ fun MusicLibraryScreen(
                                 .weight(1f)
                                 .height(48.dp)
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.actionPlayAll, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.actionPlayAll, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
                         }
                         OutlinedButton(
                             onClick = onShuffleFavorites,
                             enabled = displayedLiked.isNotEmpty(),
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
                             border = BorderStroke(0.85.dp, cs.outlineVariant),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
                         ) {
-                            Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = cs.primary, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.actionShuffle, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.actionShuffle, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
                         }
                     }
                 }
@@ -458,10 +482,34 @@ fun MusicLibraryScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.End
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TextButton(onClick = onClearHistory) {
-                                Text(strings.actionClear, color = cs.primary)
+                            LibraryToolPill(Icons.Rounded.PlayArrow, "Putar") {
+                                historyTracks.firstOrNull()?.let { onPlayTrack(it, historyTracks) }
+                            }
+                            LibraryToolPill(Icons.Rounded.Shuffle, "Acak") {
+                                val shuffled = historyTracks.shuffled()
+                                shuffled.firstOrNull()?.let { onPlayTrack(it, shuffled) }
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            Surface(
+                                color = cs.errorContainer.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(0.75.dp, cs.error.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(onClick = onClearHistory)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = cs.error, modifier = Modifier.size(18.dp))
+                                    Text(strings.actionClear, style = MaterialTheme.typography.labelLarge, color = cs.error, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
@@ -499,62 +547,79 @@ fun MusicLibraryScreen(
                         }
                     }
                 } else {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Tahan artis untuk menghapus",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                            Surface(
+                                color = cs.errorContainer.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(0.75.dp, cs.error.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { showClearAllArtistsDialog = true }
+                                    .testTag("lib_artists_clear_all_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = cs.error, modifier = Modifier.size(18.dp))
+                                    Text("Hapus Semua", style = MaterialTheme.typography.labelLarge, color = cs.error, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
                     val artistRows = followedArtists.chunked(2)
                     itemsIndexed(artistRows, key = { i, pair -> "lib_art_row_${i}_${pair.first().id}" }) { _, pair ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
                             pair.forEach { artist ->
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .clickable { onArtistClick(artist) }
-                                        .padding(vertical = 8.dp, horizontal = 6.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .combinedClickable(
+                                            onClick = { onArtistClick(artist) },
+                                            onLongClick = {
+                                                if (skipArtistDeleteConfirm) {
+                                                    onUnfollowArtist(artist)
+                                                } else {
+                                                    dontAskAgainChecked = false
+                                                    pendingDeleteArtist = artist
+                                                }
+                                            }
+                                        )
+                                        .padding(vertical = 12.dp, horizontal = 8.dp)
                                         .testTag("lib_artist_card_${artist.id}"),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.TopEnd,
-                                        modifier = Modifier.size(124.dp)
-                                    ) {
-                                        AsyncImage(
-                                            model = artist.pictureUrl,
-                                            contentDescription = artist.name,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(CircleShape)
-                                                .background(cs.surfaceVariant)
-                                                .border(1.dp, cs.outlineVariant, CircleShape)
-                                        )
-                                        IconButton(
-                                            onClick = { onUnfollowArtist(artist) },
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .testTag("lib_artist_unfollow_${artist.id}")
-                                        ) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .size(26.dp)
-                                                    .clip(CircleShape)
-                                                    .background(cs.surface.copy(alpha = 0.86f))
-                                                    .border(0.75.dp, cs.outlineVariant, CircleShape)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Close,
-                                                    contentDescription = strings.actionUnfollow,
-                                                    tint = cs.onSurface,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    AsyncImage(
+                                        model = artist.pictureUrl,
+                                        contentDescription = artist.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(132.dp)
+                                            .clip(CircleShape)
+                                            .background(cs.surfaceVariant)
+                                            .border(1.2.dp, cs.outlineVariant, CircleShape)
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
                                     Text(
                                         text = artist.name,
                                         style = MaterialTheme.typography.titleSmall,
@@ -607,6 +672,85 @@ fun MusicLibraryScreen(
                 showCreatePlaylistDialog = false
             },
             onDismiss = { showCreatePlaylistDialog = false }
+        )
+    }
+
+    pendingDeleteArtist?.let { artist ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteArtist = null },
+            containerColor = cs.surface,
+            title = { Text("Hapus ${artist.name}?", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Artis ini akan berhenti diikuti dari koleksimu.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { dontAskAgainChecked = !dontAskAgainChecked }
+                            .padding(vertical = 4.dp)
+                    ) {
+                        Checkbox(
+                            checked = dontAskAgainChecked,
+                            onCheckedChange = { dontAskAgainChecked = it }
+                        )
+                        Text(
+                            text = "Jangan ingatkan saya lagi",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurface
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (dontAskAgainChecked) onSetSkipArtistDeleteConfirm(true)
+                        onUnfollowArtist(artist)
+                        pendingDeleteArtist = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError)
+                ) {
+                    Text("Hapus")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteArtist = null }) {
+                    Text(strings.actionCancel)
+                }
+            }
+        )
+    }
+
+    if (showClearAllArtistsDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearAllArtistsDialog = false },
+            containerColor = cs.surface,
+            title = { Text("Hapus Semua Artis?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Semua (${followedArtists.size}) artis yang kamu ikuti akan dihapus dari koleksi.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onClearAllArtists()
+                        showClearAllArtistsDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError)
+                ) {
+                    Text("Hapus Semua")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAllArtistsDialog = false }) {
+                    Text(strings.actionCancel)
+                }
+            }
         )
     }
 }

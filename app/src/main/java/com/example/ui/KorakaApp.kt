@@ -142,7 +142,7 @@ import com.example.ui.screens.onboarding.WelcomeOnboardingScreen
 import com.example.ui.screens.social.AddFriendScreen
 import com.example.ui.screens.social.ChatConversationScreen
 import com.example.ui.screens.social.FriendsHubScreen
-import com.example.ui.screens.social.KorakaStoryComposerSheet
+import com.example.ui.screens.social.KorakaStoryComposerScreen
 import com.example.ui.screens.social.KorakaStoryViewerOverlay
 import com.example.ui.screens.studio.PosterStudioScreen
 import com.example.ui.theme.KorakaSurfaceStyle
@@ -220,6 +220,7 @@ fun KorakaApp(
     val incomingFriendRequests by viewModel.incomingFriendRequests.collectAsStateWithLifecycle()
     val suggestedUsers by viewModel.suggestedUsers.collectAsStateWithLifecycle()
     val stories by viewModel.stories.collectAsStateWithLifecycle()
+    val pendingStoryUploads by viewModel.pendingStoryUploads.collectAsStateWithLifecycle()
     val userSearchResults by viewModel.userSearchResults.collectAsStateWithLifecycle()
     val activeChatFriend by viewModel.activeChatFriend.collectAsStateWithLifecycle()
     val activeChatRoom by viewModel.activeChatRoom.collectAsStateWithLifecycle()
@@ -477,7 +478,8 @@ fun KorakaApp(
                     onDynamicIslandSizeChange = viewModel::setDynamicIslandSize,
                     onDynamicIslandSpinSpeedChange = viewModel::setDynamicIslandSpinSpeed,
                     onDynamicIslandShowTimeChange = viewModel::setDynamicIslandShowTime,
-                    onDynamicIslandOpacityChange = viewModel::setDynamicIslandOpacity
+                    onDynamicIslandOpacityChange = viewModel::setDynamicIslandOpacity,
+                    onPreferredAudioProviderChange = viewModel::setPreferredAudioProvider
                 )
             }
 
@@ -611,6 +613,7 @@ fun KorakaApp(
                             onAcceptRequest = viewModel::acceptFriendRequest,
                             onDeclineRequest = viewModel::declineFriendRequest,
                             stories = stories,
+                            pendingStoryUploads = pendingStoryUploads,
                             onAddStory = { showStoryComposer = true },
                             onOpenAuthorStories = { authorUid -> activeStoryAuthorUid = authorUid },
                             friendStreaks = friendStreaks,
@@ -665,6 +668,12 @@ fun KorakaApp(
                                 onUnfollowArtist = { artist ->
                                     viewModel.toggleFollowArtist(artist)
                                     showToast("${strings.actionUnfollow}: ${artist.name}")
+                                },
+                                skipArtistDeleteConfirm = audioSettings.skipArtistDeleteConfirm,
+                                onSetSkipArtistDeleteConfirm = viewModel::setSkipArtistDeleteConfirm,
+                                onClearAllArtists = {
+                                    viewModel.clearAllFollowedArtists()
+                                    showToast(strings.actionClear)
                                 },
                                 onOpenStudio = { openStudio(playerState.currentTrack, null) },
                                 topCharts = combinedCharts,
@@ -754,7 +763,8 @@ fun KorakaApp(
                                     showNowPlaying = true
                                 },
                                 onPlayPauseClick = viewModel::togglePlayPause,
-                                onNextClick = viewModel::skipNext
+                                onNextClick = viewModel::skipNext,
+                                onDismiss = viewModel::stopAndDismissPlayback
                             )
                         }
                     }
@@ -865,7 +875,8 @@ fun KorakaApp(
                                             showNowPlaying = true
                                         },
                                         onPlayPauseClick = viewModel::togglePlayPause,
-                                        onNextClick = viewModel::skipNext
+                                        onNextClick = viewModel::skipNext,
+                                        onDismiss = viewModel::stopAndDismissPlayback
                                     )
                                 }
 
@@ -977,6 +988,8 @@ fun KorakaApp(
                     posterGlassEffect = audioSettings.posterGlassEffect,
                     inAppYoutubePlayer = audioSettings.inAppYoutubePlayer,
                     activeAudioProvider = activeAudioProvider,
+                    preferredAudioProvider = audioSettings.preferredAudioProvider,
+                    onSelectPreferredProvider = viewModel::setPreferredAudioProvider,
                     onYouTubePlaybackActive = viewModel::setYouTubePlaybackActive,
                     onYouTubeProgress = viewModel::onYouTubeProgress,
                     onYouTubeEnded = viewModel::onYouTubeEnded,
@@ -1122,31 +1135,63 @@ fun KorakaApp(
                     onLyricSweepChange = viewModel::setLyricSweepEffect,
                     onDynamicIslandChange = viewModel::setDynamicIslandEnabled,
                     onGoogleSignIn = { viewModel.signInWithGoogle(context) },
+                    onEmailSignIn = { email, pass ->
+                        viewModel.signInWithEmail(email, pass, isIndo = strings.actionClose.equals("Tutup", ignoreCase = true))
+                    },
+                    onEmailRegister = { email, pass, confirm ->
+                        viewModel.registerWithEmail(email, pass, confirm, isIndo = strings.actionClose.equals("Tutup", ignoreCase = true))
+                    },
+                    onSendPhoneOtp = { phone, onSent ->
+                        val activity = context as? android.app.Activity
+                        if (activity != null) {
+                            viewModel.sendPhoneOtp(
+                                activity = activity,
+                                e164Phone = phone,
+                                isIndo = strings.actionClose.equals("Tutup", ignoreCase = true),
+                                onCodeSent = onSent
+                            )
+                        }
+                    },
+                    onVerifyPhoneOtp = { verificationId, code ->
+                        viewModel.verifyPhoneOtp(
+                            verificationId = verificationId,
+                            smsCode = code,
+                            isIndo = strings.actionClose.equals("Tutup", ignoreCase = true)
+                        )
+                    },
                     onComplete = { viewModel.setOnboardingCompleted(true) }
                 )
             }
 
-            // 24h Story Composer Sheet
+            // 24h Multi-Media Story Composer & TikTok-Style Editor
             if (showStoryComposer) {
-                KorakaStoryComposerSheet(
+                KorakaStoryComposerScreen(
                     currentTrack = playerState.currentTrack,
-                    onPublish = { text, bgStart, bgEnd, mediaUri, isVideo, attachTrack ->
-                        viewModel.publishStory(text, bgStart, bgEnd, mediaUri, isVideo, attachTrack)
+                    onPublishDrafts = { drafts ->
+                        viewModel.publishStoryDrafts(drafts)
                         showStoryComposer = false
                     },
                     onDismiss = { showStoryComposer = false }
                 )
             }
 
-            // Full-Screen 24h Story Viewer Overlay (1/N smooth segmented progress)
+            // Full-Screen 24h Story Viewer Overlay (N (+M) pending upload progress)
             activeStoryAuthorUid?.let { authorUid ->
-                val authorStories = remember(stories, authorUid) {
-                    stories.filter { it.authorUid == authorUid && it.isActive() }
-                        .sortedBy { it.createdAtMs }
+                val resolvedUid = accountState.user?.uid.orEmpty().ifBlank { "local_user" }
+                val isSelf = authorUid == resolvedUid || authorUid == "local_user"
+                val authorStories = remember(stories, authorUid, isSelf, resolvedUid) {
+                    stories.filter { s ->
+                        s.isActive() && if (isSelf) {
+                            s.authorUid == resolvedUid || s.authorUid == "local_user"
+                        } else {
+                            s.authorUid == authorUid
+                        }
+                    }.sortedBy { it.createdAtMs }
                 }
                 KorakaStoryViewerOverlay(
                     stories = authorStories,
-                    currentUid = accountState.user?.uid.orEmpty().ifBlank { "local_user" },
+                    currentUid = resolvedUid,
+                    pendingUploads = if (isSelf) pendingStoryUploads else emptyList(),
                     onClose = { activeStoryAuthorUid = null },
                     onDeleteStory = { id -> viewModel.deleteStory(id) },
                     onRecordStoryView = { id -> viewModel.recordStoryView(id) },
@@ -1298,18 +1343,8 @@ private fun DraggablePillNavBar(
         val tabWidthPx = (totalWidthPx / tabs.size).coerceAtLeast(1f)
         val currentTabWidthPx by rememberUpdatedState(tabWidthPx)
 
-        // Draggable active pill thumb sliding smoothly beneath the tab icons
+        // Draggable active pill thumb sliding smoothly beneath the tab icons (soft blended translucent theme pill)
         if (!isDetailOpen) {
-            val rainbowColors = remember {
-                listOf(
-                    Color(0xFFFF6B9D),
-                    Color(0xFFFFC15E),
-                    Color(0xFF63E6BE),
-                    Color(0xFF69B7FF),
-                    Color(0xFFA78BFA),
-                    Color(0xFFFF6B9D)
-                )
-            }
             val thumbModifier = Modifier
                 .offset {
                     IntOffset(x = (visualIndex * tabWidthPx).roundToInt(), y = 0)
@@ -1319,37 +1354,32 @@ private fun DraggablePillNavBar(
                 .scale(thumbScale)
                 .clip(RoundedCornerShape(27.dp))
             if (isLiquidGlass) {
-                val shiftOffset = rainbowShift * 260f
-                val prismaticBorder = Brush.linearGradient(
-                    colors = rainbowColors,
-                    start = androidx.compose.ui.geometry.Offset(shiftOffset, 0f),
-                    end = androidx.compose.ui.geometry.Offset(shiftOffset + 220f, 120f)
-                )
-                val prismaticGlow = Brush.linearGradient(
+                val shiftOffset = rainbowShift * 90f
+                val liquidGlow = Brush.linearGradient(
                     colors = listOf(
                         cs.primary.copy(alpha = if (isDark) 0.24f else 0.16f),
-                        Color(0xFF69B7FF).copy(alpha = if (isDark) 0.18f else 0.14f),
-                        Color(0xFFFF6B9D).copy(alpha = if (isDark) 0.16f else 0.12f)
+                        cs.secondary.copy(alpha = if (isDark) 0.16f else 0.10f),
+                        cs.primary.copy(alpha = if (isDark) 0.20f else 0.12f)
                     ),
                     start = androidx.compose.ui.geometry.Offset(shiftOffset, 0f),
-                    end = androidx.compose.ui.geometry.Offset(shiftOffset + 180f, 90f)
+                    end = androidx.compose.ui.geometry.Offset(shiftOffset + 140f, 80f)
                 )
                 Box(
                     modifier = thumbModifier
-                        .background(prismaticGlow)
+                        .background(liquidGlow)
                         .border(
-                            width = if (isDragging) 1.6.dp else 1.25.dp,
-                            brush = prismaticBorder,
+                            width = if (isDragging) 1.1.dp else 0.85.dp,
+                            color = cs.primary.copy(alpha = if (isDragging) 0.48f else 0.24f),
                             shape = RoundedCornerShape(27.dp)
                         )
                 )
             } else {
                 Box(
                     modifier = thumbModifier
-                        .background(cs.primaryContainer)
+                        .background(cs.primaryContainer.copy(alpha = 0.92f))
                         .border(
                             0.75.dp,
-                            cs.primary.copy(alpha = if (isDragging) 0.58f else 0.28f),
+                            cs.primary.copy(alpha = if (isDragging) 0.44f else 0.22f),
                             RoundedCornerShape(27.dp)
                         )
                 )

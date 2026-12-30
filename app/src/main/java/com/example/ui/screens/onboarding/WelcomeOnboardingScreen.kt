@@ -47,14 +47,19 @@ import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,8 +72,13 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,6 +110,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.ui.auth.KorakaAuthValidation
 import com.example.ui.components.KorakaLegalDialog
 import com.example.ui.components.KorakaLegalDoc
 import com.example.ui.components.korakaFloatingHover
@@ -134,6 +145,10 @@ fun WelcomeOnboardingScreen(
     onLyricSweepChange: (Boolean) -> Unit = {},
     onDynamicIslandChange: (Boolean) -> Unit = {},
     onGoogleSignIn: () -> Unit,
+    onEmailSignIn: (email: String, password: String) -> Unit = { _, _ -> },
+    onEmailRegister: (email: String, password: String, confirmPassword: String) -> Unit = { _, _, _ -> },
+    onSendPhoneOtp: (e164Phone: String, onCodeSent: (verificationId: String) -> Unit) -> Unit = { _, _ -> },
+    onVerifyPhoneOtp: (verificationId: String, smsCode: String) -> Unit = { _, _ -> },
     initialStep: Int = 0,
     onComplete: () -> Unit
 ) {
@@ -286,6 +301,10 @@ fun WelcomeOnboardingScreen(
                         accountState = accountState,
                         ctaEnterLabel = strings.onboardingSkipHome,
                         onGoogleSignIn = onGoogleSignIn,
+                        onEmailSignIn = onEmailSignIn,
+                        onEmailRegister = onEmailRegister,
+                        onSendPhoneOtp = onSendPhoneOtp,
+                        onVerifyPhoneOtp = onVerifyPhoneOtp,
                         onEnterApp = onComplete
                     )
                 }
@@ -620,17 +639,23 @@ private fun FullscreenLanguageStep(
     }
 }
 
+private enum class KorakaLoginTab { GOOGLE, EMAIL, PHONE }
+
 /**
- * Final Step — Clean Unboxed Editorial Native Google Sign-In Screen.
- * Zero boxed rainbow tiles, zero fake counters: just the floating Koraka emblem,
- * delicate open ambient waveform bars, an open 2x2 typographic feature index,
- * and a tactile native Google Sign-In button with hover lift.
+ * Final Step — Compact Non-Scrollable Multi-Mode Auth Screen (Google | Email | HP).
+ * Zero verticalScroll, zero anonymous sign-in: supports native Google Sign-In,
+ * domain-allowlisted Email Login/Register with password confirmation & eye toggles,
+ * and +62-normalized Phone OTP with resend cooldown.
  */
 @Composable
 private fun FullscreenGoogleSignInStep(
     accountState: AccountUiState,
     ctaEnterLabel: String,
     onGoogleSignIn: () -> Unit,
+    onEmailSignIn: (email: String, password: String) -> Unit,
+    onEmailRegister: (email: String, password: String, confirmPassword: String) -> Unit,
+    onSendPhoneOtp: (e164Phone: String, onCodeSent: (verificationId: String) -> Unit) -> Unit,
+    onVerifyPhoneOtp: (verificationId: String, smsCode: String) -> Unit,
     onEnterApp: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -639,6 +664,38 @@ private fun FullscreenGoogleSignInStep(
     val isIndo = strings.actionClose.equals("Tutup", ignoreCase = true)
     val user = accountState.user
     var activeLegalDoc by remember { mutableStateOf<KorakaLegalDoc?>(null) }
+
+    var selectedTab by remember { mutableStateOf(KorakaLoginTab.GOOGLE) }
+
+    // Email auth states
+    var isRegisterMode by remember { mutableStateOf(false) }
+    var emailInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
+    var confirmPasswordInput by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var showConfirmPassword by remember { mutableStateOf(false) }
+    var localEmailError by remember { mutableStateOf<String?>(null) }
+    var emailCooldownSec by remember { mutableIntStateOf(0) }
+
+    // Phone OTP states
+    var phoneInput by remember { mutableStateOf("") }
+    var otpInput by remember { mutableStateOf("") }
+    var verificationId by remember { mutableStateOf<String?>(null) }
+    var localPhoneError by remember { mutableStateOf<String?>(null) }
+    var otpCooldownSec by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(emailCooldownSec) {
+        if (emailCooldownSec > 0) {
+            delay(1000L)
+            emailCooldownSec -= 1
+        }
+    }
+    LaunchedEffect(otpCooldownSec) {
+        if (otpCooldownSec > 0) {
+            delay(1000L)
+            otpCooldownSec -= 1
+        }
+    }
 
     val waveTransition = rememberInfiniteTransition(label = "login_open_wave")
     val wavePhase by waveTransition.animateFloat(
@@ -651,143 +708,116 @@ private fun FullscreenGoogleSignInStep(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(top = 12.dp, bottom = 14.dp),
+            .padding(top = 4.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Spacer(modifier = Modifier.height(4.dp))
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 500.dp),
+                .widthIn(max = 480.dp)
+                .padding(horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Unboxed floating Koraka official logo
+            // Compact Header: floating official logo + title
             Image(
                 painter = painterResource(id = R.drawable.koraka_app_icon),
                 contentDescription = "Koraka Logo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(76.dp)
-                    .korakaFloatingHover(amplitude = 3.dp, durationMs = 3100)
-                    .clip(RoundedCornerShape(20.dp))
+                    .size(56.dp)
+                    .korakaFloatingHover(amplitude = 2.dp, durationMs = 3100)
+                    .clip(RoundedCornerShape(16.dp))
             )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = strings.onboardingGoogleTitle,
-                style = MaterialTheme.typography.headlineLarge.copy(
+                style = MaterialTheme.typography.headlineSmall.copy(
                     fontFamily = SoraFontFamily,
                     fontWeight = FontWeight.Bold
                 ),
                 color = cs.onBackground,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                maxLines = 1
             )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = if (isIndo) {
-                    "Semua lagu favorit, lirik, dan teman tersimpan otomatis."
+                    "Favorit, lirik & teman tersinkron otomatis."
                 } else {
-                    "Your favorites, lyrics, and friends stay synced automatically."
+                    "Favorites, lyrics & friends stay synced."
                 },
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = DmSansFontFamily,
-                    lineHeight = 20.sp
-                ),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
                 color = cs.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp)
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Open unboxed ambient soundwave ribbon sitting straight on the canvas
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(24.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val barCount = 19
-                repeat(barCount) { idx ->
-                    val centerDist = kotlin.math.abs(idx - (barCount - 1) / 2f) / ((barCount - 1) / 2f)
-                    val envelope = (1f - centerDist * 0.72f).coerceIn(0.22f, 1f)
-                    val wave = 0.5f + 0.5f * kotlin.math.sin(wavePhase + idx * 0.55f)
-                    val barHeight = (5f + 17f * envelope * wave).dp
-                    Box(
-                        modifier = Modifier
-                            .width(2.5.dp)
-                            .height(barHeight)
-                            .clip(CircleShape)
-                            .background(
-                                cs.primary.copy(alpha = (0.24f + 0.58f * envelope * wave).coerceIn(0.18f, 0.85f))
-                            )
+            // Compact 3-tab Auth Mode Switcher (Google | Email | HP)
+            if (user == null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(cs.surfaceVariant.copy(alpha = 0.65f))
+                        .border(0.75.dp, cs.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    val tabs = listOf(
+                        Triple(KorakaLoginTab.GOOGLE, "Google", Icons.Rounded.AccountCircle),
+                        Triple(KorakaLoginTab.EMAIL, "Email", Icons.Rounded.Email),
+                        Triple(KorakaLoginTab.PHONE, if (isIndo) "HP" else "Phone", Icons.Rounded.PhoneAndroid)
                     )
+                    tabs.forEach { (tab, label, icon) ->
+                        val active = selectedTab == tab
+                        Surface(
+                            color = if (active) cs.primary else Color.Transparent,
+                            shape = RoundedCornerShape(11.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .clickable {
+                                    selectedTab = tab
+                                    localEmailError = null
+                                    localPhoneError = null
+                                }
+                                .testTag("login_tab_${tab.name.lowercase()}")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    tint = if (active) cs.onPrimary else cs.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (active) cs.onPrimary else cs.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
+                Spacer(modifier = Modifier.height(14.dp))
             }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Open, unboxed 2x2 editorial feature index (zero boxes, zero fake numbers, clean hairline grid)
-            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.28f))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                OpenFeatureItem(
-                    icon = Icons.Rounded.CloudDone,
-                    title = "Cloud Sync",
-                    caption = if (isIndo) "Otomatis & aman" else "Auto & secure",
-                    testTag = "login_item_cloud_sync",
-                    modifier = Modifier.weight(1f)
-                )
-                OpenFeatureItem(
-                    icon = Icons.Rounded.Forum,
-                    title = if (isIndo) "Teman & Streak" else "Friends & Streak",
-                    caption = if (isIndo) "Chat & berbagi lagu" else "Chat & share songs",
-                    testTag = "login_item_friends",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.22f))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                OpenFeatureItem(
-                    icon = Icons.Rounded.Palette,
-                    title = "Studio Poster",
-                    caption = if (isIndo) "Kartu lirik estetik" else "Editorial lyric cards",
-                    testTag = "login_item_poster",
-                    modifier = Modifier.weight(1f)
-                )
-                OpenFeatureItem(
-                    icon = Icons.Rounded.AutoAwesome,
-                    title = if (isIndo) "AI Musik" else "AI Music",
-                    caption = if (isIndo) "Kurasi sesuai mood" else "Mood-based picks",
-                    testTag = "login_item_ai_music",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.28f))
-
-            Spacer(modifier = Modifier.height(22.dp))
 
             if (user != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                        .padding(horizontal = 4.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (user.photoUrl != null) {
@@ -795,9 +825,7 @@ private fun FullscreenGoogleSignInStep(
                             model = user.photoUrl,
                             contentDescription = user.displayName,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
+                            modifier = Modifier.size(46.dp).clip(CircleShape)
                         )
                     } else {
                         Box(
@@ -807,146 +835,447 @@ private fun FullscreenGoogleSignInStep(
                                 .background(cs.primary.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AccountCircle,
-                                contentDescription = null,
-                                tint = cs.primary
-                            )
+                            Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = cs.primary)
                         }
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = user.displayName ?: strings.settingsAccount,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = SoraFontFamily,
-                                fontWeight = FontWeight.SemiBold
-                            ),
+                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = SoraFontFamily, fontWeight = FontWeight.SemiBold),
                             color = cs.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = user.email.orEmpty(),
+                            text = user.email ?: user.phoneNumber.orEmpty(),
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = cs.primary
-                    )
+                    Icon(Icons.Rounded.Check, contentDescription = null, tint = cs.primary)
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
+                Spacer(modifier = Modifier.height(12.dp))
                 Button(
                     onClick = onEnterApp,
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = cs.primary,
-                        contentColor = cs.onPrimary
-                    ),
+                    colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
-                        .korakaHoverScale(hoverScale = 1.02f, liftOffset = 2.dp)
+                        .height(52.dp)
                         .testTag("onboarding_google_btn")
                 ) {
-                    Text(
-                        text = ctaEnterLabel,
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontFamily = SoraFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp
-                        )
-                    )
+                    Text(ctaEnterLabel, fontWeight = FontWeight.SemiBold)
                 }
             } else {
-                Surface(
-                    onClick = onGoogleSignIn,
-                    enabled = !accountState.isAuthLoading,
-                    color = Color.White,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.22f) else Color(0xFFDADCE0)),
-                    shadowElevation = if (isDark) 2.dp else 4.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .korakaHoverScale(hoverScale = 1.02f, liftOffset = 2.dp)
-                        .testTag("onboarding_google_btn")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (accountState.isAuthLoading) {
-                            CircularProgressIndicator(
-                                color = Color(0xFF1F1F1F),
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(20.dp)
+                when (selectedTab) {
+                    KorakaLoginTab.GOOGLE -> {
+                        // Ambient soundwave + clean open 2x2 feature index
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val barCount = 17
+                            repeat(barCount) { idx ->
+                                val centerDist = kotlin.math.abs(idx - (barCount - 1) / 2f) / ((barCount - 1) / 2f)
+                                val envelope = (1f - centerDist * 0.72f).coerceIn(0.24f, 1f)
+                                val wave = 0.5f + 0.5f * kotlin.math.sin(wavePhase + idx * 0.55f)
+                                val barHeight = (4f + 14f * envelope * wave).dp
+                                Box(
+                                    modifier = Modifier
+                                        .width(2.5.dp)
+                                        .height(barHeight)
+                                        .clip(CircleShape)
+                                        .background(cs.primary.copy(alpha = (0.24f + 0.56f * envelope * wave).coerceIn(0.18f, 0.85f)))
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.25f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            OpenFeatureItem(
+                                icon = Icons.Rounded.CloudDone,
+                                title = "Cloud Sync",
+                                caption = if (isIndo) "Otomatis & aman" else "Auto & secure",
+                                testTag = "login_item_cloud_sync",
+                                modifier = Modifier.weight(1f)
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
+                            OpenFeatureItem(
+                                icon = Icons.Rounded.Forum,
+                                title = if (isIndo) "Teman & Streak" else "Friends & Streak",
+                                caption = if (isIndo) "Chat & berbagi lagu" else "Chat & share songs",
+                                testTag = "login_item_friends",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.2f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            OpenFeatureItem(
+                                icon = Icons.Rounded.Palette,
+                                title = "Studio Poster",
+                                caption = if (isIndo) "Kartu lirik estetik" else "Editorial lyric cards",
+                                testTag = "login_item_poster",
+                                modifier = Modifier.weight(1f)
+                            )
+                            OpenFeatureItem(
+                                icon = Icons.Rounded.AutoAwesome,
+                                title = if (isIndo) "AI Musik" else "AI Music",
+                                caption = if (isIndo) "Kurasi sesuai mood" else "Mood-based picks",
+                                testTag = "login_item_ai_music",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.25f))
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        Surface(
+                            onClick = onGoogleSignIn,
+                            enabled = !accountState.isAuthLoading,
+                            color = Color.White,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.22f) else Color(0xFFDADCE0)),
+                            shadowElevation = if (isDark) 2.dp else 4.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .korakaHoverScale(hoverScale = 1.02f, liftOffset = 2.dp)
+                                .testTag("onboarding_google_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (accountState.isAuthLoading) {
+                                    CircularProgressIndicator(color = Color(0xFF1F1F1F), strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(strings.onboardingConnecting, color = Color(0xFF1F1F1F), fontWeight = FontWeight.SemiBold)
+                                } else {
+                                    GoogleGLogo(size = 20.dp)
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(strings.onboardingGoogleBtn, color = Color(0xFF1F1F1F), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+
+                    KorakaLoginTab.EMAIL -> {
+                        val fieldColors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = cs.primary,
+                            unfocusedBorderColor = cs.outlineVariant,
+                            focusedTextColor = cs.onBackground,
+                            unfocusedTextColor = cs.onBackground
+                        )
+                        // Login / Register pill toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                color = if (!isRegisterMode) cs.primary.copy(alpha = 0.16f) else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(0.8.dp, if (!isRegisterMode) cs.primary else cs.outlineVariant),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        isRegisterMode = false
+                                        localEmailError = null
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (isIndo) "Masuk" else "Sign In",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (!isRegisterMode) cs.primary else cs.onSurfaceVariant,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = if (isRegisterMode) cs.primary.copy(alpha = 0.16f) else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(0.8.dp, if (isRegisterMode) cs.primary else cs.outlineVariant),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        isRegisterMode = true
+                                        localEmailError = null
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (isIndo) "Daftar" else "Register",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (isRegisterMode) cs.primary else cs.onSurfaceVariant,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        OutlinedTextField(
+                            value = emailInput,
+                            onValueChange = {
+                                emailInput = it
+                                localEmailError = if (it.isNotBlank()) KorakaAuthValidation.validateEmailError(it, isIndo) else null
+                            },
+                            label = { Text(if (isIndo) "Email resmi (@gmail.com, dll.)" else "Email (@gmail.com, etc.)") },
+                            singleLine = true,
+                            isError = localEmailError != null && emailInput.isNotBlank(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            trailingIcon = {
+                                if (emailInput.isNotEmpty()) {
+                                    IconButton(onClick = {
+                                        emailInput = ""
+                                        localEmailError = null
+                                    }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Hapus email", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            },
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("login_email_input")
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        OutlinedTextField(
+                            value = passwordInput,
+                            onValueChange = { passwordInput = it },
+                            label = { Text(if (isIndo) "Kata sandi (min. 6 karakter)" else "Password (min 6 chars)") },
+                            singleLine = true,
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            trailingIcon = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (passwordInput.isNotEmpty()) {
+                                        IconButton(onClick = { passwordInput = "" }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Hapus sandi", modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (showPassword) "Sembunyikan sandi" else "Lihat sandi",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            },
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("login_password_input")
+                        )
+
+                        if (isRegisterMode) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = confirmPasswordInput,
+                                onValueChange = { confirmPasswordInput = it },
+                                label = { Text(if (isIndo) "Ulangi kata sandi" else "Confirm password") },
+                                singleLine = true,
+                                visualTransformation = if (showConfirmPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                trailingIcon = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (confirmPasswordInput.isNotEmpty()) {
+                                            IconButton(onClick = { confirmPasswordInput = "" }) {
+                                                Icon(Icons.Rounded.Close, contentDescription = "Hapus konfirmasi", modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                        IconButton(onClick = { showConfirmPassword = !showConfirmPassword }) {
+                                            Icon(
+                                                imageVector = if (showConfirmPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = if (showConfirmPassword) "Sembunyikan" else "Lihat",
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                colors = fieldColors,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().testTag("login_confirm_password_input")
+                            )
+                        }
+
+                        localEmailError?.let { err ->
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(err, style = MaterialTheme.typography.labelSmall, color = cs.error, textAlign = TextAlign.Center)
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                val err = KorakaAuthValidation.validateEmailError(emailInput, isIndo)
+                                    ?: if (isRegisterMode) {
+                                        KorakaAuthValidation.validatePasswordForRegister(passwordInput, confirmPasswordInput, isIndo)
+                                    } else {
+                                        KorakaAuthValidation.validatePasswordForLogin(passwordInput, isIndo)
+                                    }
+                                if (err != null) {
+                                    localEmailError = err
+                                } else {
+                                    localEmailError = null
+                                    emailCooldownSec = 3
+                                    if (isRegisterMode) {
+                                        onEmailRegister(emailInput.trim(), passwordInput, confirmPasswordInput)
+                                    } else {
+                                        onEmailSignIn(emailInput.trim(), passwordInput)
+                                    }
+                                }
+                            },
+                            enabled = !accountState.isAuthLoading && emailCooldownSec == 0,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("login_email_submit_btn")
+                        ) {
+                            when {
+                                accountState.isAuthLoading -> CircularProgressIndicator(color = cs.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                                emailCooldownSec > 0 -> Text(if (isIndo) "Tunggu ${emailCooldownSec}d…" else "Wait ${emailCooldownSec}s…")
+                                isRegisterMode -> Text(if (isIndo) "Daftar & Kirim Verifikasi" else "Register & Verify", fontWeight = FontWeight.Bold)
+                                else -> Text(if (isIndo) "Masuk dengan Email" else "Sign In with Email", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    KorakaLoginTab.PHONE -> {
+                        val fieldColors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = cs.primary,
+                            unfocusedBorderColor = cs.outlineVariant,
+                            focusedTextColor = cs.onBackground,
+                            unfocusedTextColor = cs.onBackground
+                        )
+                        OutlinedTextField(
+                            value = phoneInput,
+                            onValueChange = {
+                                phoneInput = it
+                                localPhoneError = null
+                            },
+                            label = { Text(if (isIndo) "Nomor HP (+62 / 0812…)" else "Phone number (+62…)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            trailingIcon = {
+                                if (phoneInput.isNotEmpty()) {
+                                    IconButton(onClick = {
+                                        phoneInput = ""
+                                        localPhoneError = null
+                                    }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Hapus nomor", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            },
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("login_phone_input")
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                val normalized = KorakaAuthValidation.normalizePhoneNumber(phoneInput)
+                                if (normalized == null) {
+                                    localPhoneError = if (isIndo) "Format nomor HP tidak valid." else "Invalid phone number format."
+                                } else {
+                                    localPhoneError = null
+                                    otpCooldownSec = 30
+                                    onSendPhoneOtp(normalized) { vId -> verificationId = vId }
+                                }
+                            },
+                            enabled = !accountState.isAuthLoading && otpCooldownSec == 0,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = cs.primaryContainer, contentColor = cs.onPrimaryContainer),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("login_send_otp_btn")
+                        ) {
                             Text(
-                                text = strings.onboardingConnecting,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = DmSansFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp
-                                ),
-                                color = Color(0xFF1F1F1F)
+                                text = when {
+                                    otpCooldownSec > 0 -> if (isIndo) "Kirim Ulang (${otpCooldownSec}d)" else "Resend (${otpCooldownSec}s)"
+                                    verificationId != null -> if (isIndo) "Kirim Ulang Kode OTP" else "Resend OTP Code"
+                                    else -> if (isIndo) "Kirim Kode OTP" else "Send OTP Code"
+                                },
+                                fontWeight = FontWeight.SemiBold
                             )
-                        } else {
-                            GoogleGLogo(size = 20.dp)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = strings.onboardingGoogleBtn,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = DmSansFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp
-                                ),
-                                color = Color(0xFF1F1F1F),
-                                maxLines = 1
-                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = otpInput,
+                            onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) otpInput = it },
+                            label = { Text(if (isIndo) "Kode OTP 6 digit" else "6-digit OTP code") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("login_otp_input")
+                        )
+                        localPhoneError?.let { err ->
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(err, style = MaterialTheme.typography.labelSmall, color = cs.error, textAlign = TextAlign.Center)
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                val vid = verificationId
+                                when {
+                                    vid.isNullOrBlank() -> localPhoneError = if (isIndo) "Kirim kode OTP terlebih dahulu." else "Request an OTP code first."
+                                    !KorakaAuthValidation.isValidOtpCode(otpInput) -> localPhoneError = if (isIndo) "Masukkan 6 digit angka OTP." else "Enter the 6-digit OTP code."
+                                    else -> {
+                                        localPhoneError = null
+                                        onVerifyPhoneOtp(vid, otpInput)
+                                    }
+                                }
+                            },
+                            enabled = !accountState.isAuthLoading,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("login_verify_otp_btn")
+                        ) {
+                            if (accountState.isAuthLoading) {
+                                CircularProgressIndicator(color = cs.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                            } else {
+                                Text(if (isIndo) "Verifikasi & Masuk" else "Verify & Sign In", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
 
+                Spacer(modifier = Modifier.height(4.dp))
                 TextButton(
                     onClick = onEnterApp,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("onboarding_skip_login_btn")
+                    modifier = Modifier.height(48.dp).testTag("onboarding_skip_login_btn")
                 ) {
                     Text(
                         text = if (isIndo) "Nanti dulu, dengarkan musik" else "Skip for now, listen to music",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = DmSansFontFamily,
-                            fontWeight = FontWeight.Medium
-                        ),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = DmSansFontFamily, fontWeight = FontWeight.Medium),
                         color = cs.onSurfaceVariant
                     )
                 }
             }
 
-            if (accountState.isError && !accountState.syncMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
+            if (!accountState.syncMessage.isNullOrBlank() && (accountState.isError || selectedTab != KorakaLoginTab.GOOGLE)) {
                 SelectionContainer {
                     Text(
                         text = accountState.syncMessage,
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
-                        color = cs.error,
+                        color = if (accountState.isError) cs.error else cs.primary,
                         textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .padding(horizontal = 8.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                             .testTag("login_error_message")
                     )
                 }
@@ -955,7 +1284,7 @@ private fun FullscreenGoogleSignInStep(
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(top = 18.dp)
+            modifier = Modifier.padding(top = 4.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -965,16 +1294,15 @@ private fun FullscreenGoogleSignInStep(
                     imageVector = Icons.Rounded.Lock,
                     contentDescription = null,
                     tint = cs.onSurfaceVariant.copy(alpha = 0.72f),
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(12.dp)
                 )
                 Text(
-                    text = if (isIndo) "Tersimpan aman di akun Google" else "Synced securely with Google",
+                    text = if (isIndo) "Dilindungi Firebase Authentication" else "Secured by Firebase Authentication",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = DmSansFontFamily),
                     color = cs.onSurfaceVariant.copy(alpha = 0.85f),
                     maxLines = 1
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
@@ -986,14 +1314,10 @@ private fun FullscreenGoogleSignInStep(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable { activeLegalDoc = KorakaLegalDoc.PRIVACY_POLICY }
-                        .padding(horizontal = 6.dp, vertical = 14.dp)
+                        .padding(horizontal = 6.dp, vertical = 10.dp)
                         .testTag("onboarding_privacy_link")
                 )
-                Text(
-                    text = "·",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = cs.outline
-                )
+                Text("·", style = MaterialTheme.typography.labelSmall, color = cs.outline)
                 Text(
                     text = strings.onboardingTermsLink,
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = DmSansFontFamily),
@@ -1001,7 +1325,7 @@ private fun FullscreenGoogleSignInStep(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable { activeLegalDoc = KorakaLegalDoc.TERMS_OF_SERVICE }
-                        .padding(horizontal = 6.dp, vertical = 14.dp)
+                        .padding(horizontal = 6.dp, vertical = 10.dp)
                         .testTag("onboarding_terms_link")
                 )
             }

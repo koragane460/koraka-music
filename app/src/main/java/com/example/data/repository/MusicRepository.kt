@@ -9,6 +9,7 @@ import com.example.data.local.ListeningHistoryEntity
 import com.example.data.local.MusicDao
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistTrackEntity
+import com.example.data.model.KorakaAudioProviders
 import com.example.data.model.LyricLine
 import com.example.data.model.LyricSearchHit
 import com.example.data.model.MusicAlbum
@@ -236,14 +237,15 @@ class MusicRepository(
         val deezerTracks = runCatching {
             deezerApi.searchTracks(query = query, limit = 18).data.map { it.toDomain() }
         }.getOrDefault(emptyList())
-        val audiusTracks = if (ytTracks.size + deezerTracks.size < 12) {
+        val audiusTracks = if (ytTracks.size + deezerTracks.size < 8) {
             runCatching {
-                audiusApi.searchTracks(query = query, limit = 16).data
+                audiusApi.searchTracks(query = query, limit = 12).data
                     .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 45 }
+                    .filterNot { KorakaAudioProviders.isUnwantedSearchDerivative(it.title.orEmpty(), it.user?.name.orEmpty(), query) }
                     .map { it.toDomain() }
             }.getOrDefault(emptyList())
         } else emptyList()
-        val merged = (ytTracks + audiusTracks + deezerTracks)
+        val merged = (ytTracks + deezerTracks + audiusTracks)
             .distinctBy { "${cleanSongTitle(it.title).lowercase()}_${cleanArtistName(it.artist).lowercase()}" }
             .take(24)
         enrichTracksWithOfficialMetadata(merged, maxLookups = 12)
@@ -309,33 +311,44 @@ class MusicRepository(
         val deezerMatches = runCatching {
             deezerApi.searchTracks(query = cleanQuery, limit = 22).data.map { it.toDomain() }
         }.getOrDefault(emptyList())
-        val audiusMatches = if (ytMatches.size < 10) {
+        val audiusMatches = if (ytMatches.size + deezerMatches.size < 8) {
             runCatching {
-                audiusApi.searchTracks(query = cleanQuery, limit = 14).data
-                    .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 40 }
+                audiusApi.searchTracks(query = cleanQuery, limit = 10).data
+                    .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 45 }
+                    .filterNot {
+                        KorakaAudioProviders.isUnwantedSearchDerivative(
+                            it.title.orEmpty(),
+                            (it.user?.name ?: it.user?.handle).orEmpty(),
+                            cleanQuery
+                        )
+                    }
                     .map { it.toDomain() }
             }.getOrDefault(emptyList())
         } else emptyList()
 
         val qLower = cleanQuery.lowercase()
-        val ranked = (ytMatches + audiusMatches + deezerMatches)
+        val ranked = (ytMatches + deezerMatches + audiusMatches)
+            .filterNot {
+                KorakaAudioProviders.isUnwantedSearchDerivative(it.title, it.artist, cleanQuery) &&
+                    it.sourceLabel.equals("Audius", ignoreCase = true)
+            }
             .distinctBy { "${cleanSongTitle(it.title).lowercase()}_${cleanArtistName(it.artist).lowercase()}" }
             .sortedByDescending { track ->
                 val t = track.title.lowercase()
                 val a = track.artist.lowercase()
                 var score = 0
-                if (track.youtubeVideoId != null) score += 45
-                if (track.isFullTrack) score += 20
+                if (track.youtubeVideoId != null) score += 52
+                if (track.sourceLabel.equals("Deezer", ignoreCase = true)) score += 34
+                if (track.sourceLabel.equals("Audius", ignoreCase = true)) score -= 18
+                if (track.isFullTrack && track.youtubeVideoId != null) score += 18
                 if (t == qLower) score += 95
                 else if (t.startsWith(qLower)) score += 62
                 else if (t.contains(qLower)) score += 35
                 if (a.contains(qLower)) score += 26
                 if (a.contains("topic")) score += 22
                 if (t.contains("official") || t.contains("audio")) score += 16
-                if (t.contains("cover") || t.contains("karaoke") || t.contains("slowed") || t.contains("sped up") || t.contains("remix")) {
-                    if (!qLower.contains("remix") && !qLower.contains("cover") && !qLower.contains("slowed")) {
-                        score -= 48
-                    }
+                if (KorakaAudioProviders.isUnwantedSearchDerivative(t, a, qLower)) {
+                    score -= 90
                 }
                 score
             }
@@ -770,8 +783,11 @@ class MusicRepository(
         return slash.takeIf { it.length in 8..16 }
     }
 
-    suspend fun resolveFullAudioMirrorUrl(track: MusicTrack): String? = withContext(Dispatchers.IO) {
-        val cacheKey = "${track.id}|${track.title.lowercase().trim()}|${track.artist.lowercase().trim()}"
+    suspend fun resolveFullAudioMirrorUrl(
+        track: MusicTrack,
+        preferSource: String = "auto"
+    ): String? = withContext(Dispatchers.IO) {
+        val cacheKey = "${preferSource}|${track.id}|${track.title.lowercase().trim()}|${track.artist.lowercase().trim()}"
         fullAudioMirrorCache[cacheKey]?.let { return@withContext it }
 
         val candidates = resolveYouTubeVideoCandidates(track).take(3)
@@ -784,8 +800,9 @@ class MusicRepository(
             "https://invidious.nerdvpn.de",
             "https://invidious.jing.rocks"
         )
+        val tryInvidiousFirst = preferSource.equals("invidious", ignoreCase = true)
 
-        for (vid in candidates) {
+        suspend fun tryPiped(vid: String): String? {
             for (host in pipedHosts) {
                 val found = runCatching {
                     val req = Request.Builder()
@@ -816,10 +833,13 @@ class MusicRepository(
                 }.getOrNull()
                 if (!found.isNullOrBlank()) {
                     fullAudioMirrorCache[cacheKey] = found
-                    return@withContext found
+                    return@tryPiped found
                 }
             }
+            return null
+        }
 
+        suspend fun tryInvidious(vid: String): String? {
             for (host in invidiousHosts) {
                 val found = runCatching {
                     val req = Request.Builder()
@@ -850,9 +870,21 @@ class MusicRepository(
                     }
                 }.getOrNull()
                 if (!found.isNullOrBlank()) {
-                    fullAudioMirrorCache[cacheKey] = found
-                    return@withContext found
+                    return found
                 }
+            }
+            return null
+        }
+
+        for (vid in candidates) {
+            val found = if (tryInvidiousFirst) {
+                tryInvidious(vid) ?: tryPiped(vid)
+            } else {
+                tryPiped(vid) ?: tryInvidious(vid)
+            }
+            if (!found.isNullOrBlank()) {
+                fullAudioMirrorCache[cacheKey] = found
+                return@withContext found
             }
         }
         null
@@ -944,24 +976,22 @@ class MusicRepository(
     suspend fun resolvePlayableTrack(track: MusicTrack): MusicTrack {
         if (track.isFullTrack && !track.previewUrl.isNullOrBlank()) return track
 
-        // Try upgrading non-full catalog tracks (e.g. Deezer 30s preview) to a legal full-length Audius stream when exact match exists
-        if (!track.isFullTrack && track.sourceLabel != "File HP") {
+        // Try upgrading non-full catalog tracks ONLY when Audius has a verified non-remix exact title + artist match
+        if (!track.isFullTrack && track.sourceLabel != "File HP" && track.sourceLabel != "Deezer") {
             val cleanTitle = cleanSongTitle(track.title)
             val cleanArtist = cleanArtistName(track.artist)
-            val rawLower = track.title.lowercase()
             val audiusUpgrade = runCatching {
-                audiusApi.searchTracks(query = "$cleanTitle $cleanArtist", limit = 8).data
+                audiusApi.searchTracks(query = "$cleanTitle $cleanArtist", limit = 6).data
                     .filter { it.isStreamable && !it.id.isNullOrBlank() && it.duration > 45 }
                     .firstOrNull { candidate ->
-                        val ct = candidate.title.orEmpty().lowercase()
-                        val ca = (candidate.user?.name ?: candidate.user?.handle).orEmpty().lowercase()
-                        val qt = cleanTitle.lowercase()
-                        val qa = cleanArtist.lowercase()
-                        val titleMatch = qt.length >= 2 && (ct == qt || ct.contains(qt))
-                        val artistMatch = qa.length >= 2 && (ca == qa || ca.contains(qa) || ct.contains(qa))
-                        val unwantedRemix = listOf("slowed", "sped up", "nightcore", "karaoke", "cover", "8d", "bass boosted")
-                            .any { tag -> ct.contains(tag) && !rawLower.contains(tag) }
-                        titleMatch && artistMatch && !unwantedRemix
+                        val ct = candidate.title.orEmpty()
+                        val ca = (candidate.user?.name ?: candidate.user?.handle).orEmpty()
+                        !KorakaAudioProviders.isLikelyRemixOrMismatch(
+                            candidateTitle = ct,
+                            candidateArtist = ca,
+                            requestedTitle = cleanTitle,
+                            requestedArtist = cleanArtist
+                        )
                     }
             }.getOrNull()
 

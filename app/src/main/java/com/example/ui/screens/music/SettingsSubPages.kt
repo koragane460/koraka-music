@@ -37,7 +37,9 @@ import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Lyrics
@@ -94,6 +96,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.data.local.AudioSettings
+import com.example.data.model.KorakaAudioProviders
 import com.example.ui.components.IosIconBadge
 import com.example.ui.components.KorakaLegalDialog
 import com.example.ui.components.KorakaLegalDoc
@@ -183,7 +186,8 @@ data class SettingsActions(
     val onDynamicIslandSizeChange: (String) -> Unit = {},
     val onDynamicIslandSpinSpeedChange: (String) -> Unit = {},
     val onDynamicIslandShowTimeChange: (Boolean) -> Unit = {},
-    val onDynamicIslandOpacityChange: (Float) -> Unit = {}
+    val onDynamicIslandOpacityChange: (Float) -> Unit = {},
+    val onPreferredAudioProviderChange: (String) -> Unit = {}
 )
 
 @Composable
@@ -520,6 +524,79 @@ internal fun AudioSubPage(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         repeatOptions.forEach { mode ->
                             OptionChip(mode, audioSettings.repeatDefaultMode == mode, KorakaCyan, { actions.onRepeatDefaultModeChange(mode) }, Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsGroupCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionIconLabel(Icons.Rounded.GraphicEq, KorakaEmerald, "Provider Audio Utama")
+                    Text(
+                        text = "Pilih sumber musik pilihanmu. Filter anti-remix & anti-phonk aktif otomatis.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = KorakaTextMuted
+                    )
+                    KorakaAudioProviders.all.forEachIndexed { idx, provider ->
+                        val isSelected = audioSettings.preferredAudioProvider.equals(provider.id, ignoreCase = true)
+                        val accent = if (provider.isRecommended) KorakaEmerald else KorakaCyan
+                        if (idx > 0) {
+                            HorizontalDivider(color = KorakaOutlineSubtle)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSelected) accent.copy(alpha = 0.10f) else Color.Transparent)
+                                .clickable { actions.onPreferredAudioProviderChange(provider.id) }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = provider.title,
+                                tint = if (isSelected) accent else KorakaTextMuted,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = provider.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = KorakaTextPrimary,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Surface(
+                                        color = accent.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = provider.badge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = accent,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = provider.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = KorakaTextMuted,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

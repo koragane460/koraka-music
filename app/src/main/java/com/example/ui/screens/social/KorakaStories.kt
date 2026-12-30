@@ -8,10 +8,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -168,6 +171,7 @@ fun KorakaStoriesStrip(
     stories: List<KorakaStoryItem>,
     onAddStory: () -> Unit,
     onOpenAuthorStories: (authorUid: String) -> Unit,
+    pendingUploads: List<PendingStoryUpload> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -176,15 +180,27 @@ fun KorakaStoriesStrip(
         val now = System.currentTimeMillis()
         stories.filter { it.isActive(now) }
     }
-    val groupedByAuthor = remember(active) {
-        active.groupBy { it.authorUid }
+    // Strictly match current user against BOTH real UID and "local_user" so duplicate rings NEVER appear
+    val selfIds = remember(currentUid) {
+        setOf(currentUid.trim(), "local_user", "").filter { it.isNotBlank() }.toSet() + setOf("local_user")
     }
-    val myStories = groupedByAuthor[currentUid].orEmpty()
-    val peerAuthors = remember(groupedByAuthor, currentUid) {
-        groupedByAuthor.entries
-            .filter { it.key != currentUid }
+    val myStories = remember(active, selfIds, currentUid) {
+        active.filter { it.authorUid in selfIds || (currentUid.isBlank() && it.authorName.equals("Kamu", ignoreCase = true)) }
+            .sortedBy { it.createdAtMs }
+    }
+    val myStoryIds = remember(myStories) { myStories.map { it.id }.toSet() }
+    val peerAuthors = remember(active, myStoryIds) {
+        active
+            .filterNot { it.id in myStoryIds }
+            .groupBy { it.authorUid }
+            .entries
             .sortedByDescending { entry -> entry.value.maxOfOrNull { it.createdAtMs } ?: 0L }
     }
+    val activeUpload = pendingUploads.firstOrNull()
+    val avgProgress = if (pendingUploads.isNotEmpty()) {
+        (pendingUploads.sumOf { it.progressPercent } / pendingUploads.size).coerceIn(0, 100)
+    } else 0
+    val selfTargetUid = myStories.firstOrNull()?.authorUid ?: currentUid.ifBlank { "local_user" }
 
     LazyRow(
         modifier = modifier.fillMaxWidth(),
@@ -195,26 +211,49 @@ fun KorakaStoriesStrip(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(72.dp)
+                    .width(76.dp)
                     .clickable {
-                        if (myStories.isNotEmpty()) onOpenAuthorStories(currentUid) else onAddStory()
+                        if (myStories.isNotEmpty() || pendingUploads.isNotEmpty()) {
+                            onOpenAuthorStories(selfTargetUid)
+                        } else {
+                            onAddStory()
+                        }
                     }
                     .testTag("story_add_self_btn")
             ) {
                 Box(modifier = Modifier.size(66.dp), contentAlignment = Alignment.Center) {
+                    if (activeUpload != null) {
+                        val sweep = (avgProgress / 100f).coerceIn(0.02f, 1f) * 360f
+                        Canvas(modifier = Modifier.size(66.dp)) {
+                            drawArc(
+                                color = cs.outlineVariant.copy(alpha = 0.45f),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                color = cs.primary,
+                                startAngle = -90f,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .size(66.dp)
                             .clip(CircleShape)
                             .then(
-                                if (myStories.isNotEmpty()) {
-                                    Modifier.border(
+                                when {
+                                    activeUpload != null -> Modifier
+                                    myStories.isNotEmpty() -> Modifier.border(
                                         2.5.dp,
-                                        Brush.linearGradient(listOf(Color(0xFF34D399), Color(0xFF38BDF8), Color(0xFFA78BFA))),
+                                        Brush.linearGradient(listOf(cs.primary, Color(0xFF38BDF8), Color(0xFF34D399))),
                                         CircleShape
                                     )
-                                } else {
-                                    Modifier.border(1.2.dp, cs.outlineVariant, CircleShape)
+                                    else -> Modifier.border(1.2.dp, cs.outlineVariant, CircleShape)
                                 }
                             )
                             .padding(4.dp)
@@ -222,9 +261,14 @@ fun KorakaStoriesStrip(
                             .background(cs.surfaceVariant),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (ownPhotoUrl.isNotBlank()) {
+                        val thumbModel: Any? = when {
+                            !activeUpload?.previewUri.isNullOrBlank() -> activeUpload?.previewUri
+                            ownPhotoUrl.isNotBlank() -> ownPhotoUrl
+                            else -> null
+                        }
+                        if (thumbModel != null) {
                             AsyncImage(
-                                model = ownPhotoUrl,
+                                model = thumbModel,
                                 contentDescription = ownName,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -236,6 +280,21 @@ fun KorakaStoriesStrip(
                                 color = cs.primary,
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                        if (activeUpload != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xFF4B5563).copy(alpha = 0.55f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "$avgProgress%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
                         }
                     }
                     Box(
@@ -257,8 +316,14 @@ fun KorakaStoriesStrip(
                     }
                 }
                 Spacer(modifier = Modifier.height(5.dp))
+                val labelText = when {
+                    pendingUploads.isNotEmpty() && myStories.isNotEmpty() -> "${myStories.size} (+${pendingUploads.size})"
+                    pendingUploads.isNotEmpty() -> "Posting $avgProgress%"
+                    myStories.isNotEmpty() -> "${strings.storyYourStoryLabel} (${myStories.size})"
+                    else -> strings.storyYourStoryLabel
+                }
                 Text(
-                    text = if (myStories.isNotEmpty()) "${strings.storyYourStoryLabel} (${myStories.size})" else strings.storyYourStoryLabel,
+                    text = labelText,
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurface,
                     maxLines = 1,
@@ -320,7 +385,7 @@ fun KorakaStoriesStrip(
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun KorakaStoryVideoPlayer(
+internal fun KorakaStoryVideoPlayer(
     mediaUri: String,
     isPaused: Boolean,
     muted: Boolean = false,
@@ -397,9 +462,11 @@ fun KorakaStoryViewerOverlay(
     onDeleteStory: (String) -> Unit,
     onRecordStoryView: (String) -> Unit = {},
     onToggleStoryLike: (String) -> Unit = {},
-    onReplyStory: (KorakaStoryItem, String) -> Unit = { _, _ -> }
+    onReplyStory: (KorakaStoryItem, String) -> Unit = { _, _ -> },
+    pendingUploads: List<PendingStoryUpload> = emptyList()
 ) {
-    if (stories.isEmpty()) {
+    val totalSlides = stories.size + pendingUploads.size
+    if (totalSlides == 0) {
         LaunchedEffect(Unit) { onClose() }
         return
     }
@@ -408,11 +475,24 @@ fun KorakaStoryViewerOverlay(
     val cs = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
 
-    var activeIndex by remember(stories.first().authorUid) { mutableIntStateOf(0) }
-    val safeIndex = activeIndex.coerceIn(0, stories.lastIndex)
-    val story = stories[safeIndex]
+    val viewerKey = stories.firstOrNull()?.authorUid ?: pendingUploads.firstOrNull()?.authorUid ?: "self"
+    var activeIndex by remember(viewerKey) { mutableIntStateOf(0) }
+    val safeIndex = activeIndex.coerceIn(0, (totalSlides - 1).coerceAtLeast(0))
+    val isPendingSlide = safeIndex >= stories.size
+    val pendingSlide = if (isPendingSlide) pendingUploads.getOrNull(safeIndex - stories.size) else null
+    val story = if (!isPendingSlide) stories[safeIndex] else (stories.lastOrNull() ?: KorakaStoryItem(
+        id = pendingSlide?.id ?: "pending",
+        authorUid = currentUid.ifBlank { "local_user" },
+        authorName = "Kamu",
+        authorPhotoUrl = "",
+        text = pendingSlide?.caption.orEmpty(),
+        bgHexStart = pendingSlide?.bgStart ?: "#0F2027",
+        bgHexEnd = pendingSlide?.bgEnd ?: "#2C5364",
+        mediaUri = pendingSlide?.previewUri,
+        isVideo = pendingSlide?.isVideo == true
+    ))
 
-    var progress by remember(safeIndex, story.id) { mutableFloatStateOf(0f) }
+    var progress by remember(safeIndex, story.id, pendingSlide?.id) { mutableFloatStateOf(0f) }
     var isHolding by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showViewersSheet by remember { mutableStateOf(false) }
@@ -420,12 +500,12 @@ fun KorakaStoryViewerOverlay(
     var replyText by remember(story.id) { mutableStateOf("") }
     var durationMs by remember(story.id) { mutableIntStateOf(STORY_VIEW_DURATION_MS.toInt()) }
 
-    val effectivePaused = isHolding || showDeleteDialog || showViewersSheet || isReplyFocused || replyText.isNotEmpty()
-    val isOwner = story.authorUid == currentUid || (currentUid == "local_user" && story.authorUid == "local_user")
+    val effectivePaused = isHolding || showDeleteDialog || showViewersSheet || isReplyFocused || replyText.isNotEmpty() || isPendingSlide
+    val isOwner = isPendingSlide || story.authorUid == currentUid || story.authorUid == "local_user"
     val isLiked = currentUid in story.likedByUids
 
-    LaunchedEffect(story.id) {
-        onRecordStoryView(story.id)
+    LaunchedEffect(story.id, isPendingSlide) {
+        if (!isPendingSlide) onRecordStoryView(story.id)
     }
 
     LaunchedEffect(safeIndex, story.id, effectivePaused, durationMs) {
@@ -478,7 +558,7 @@ fun KorakaStoryViewerOverlay(
                                 progress = 0f
                             }
                         } else {
-                            if (safeIndex < stories.lastIndex) {
+                            if (safeIndex < totalSlides - 1) {
                                 activeIndex = safeIndex + 1
                                 progress = 0f
                             } else {
@@ -523,6 +603,30 @@ fun KorakaStoryViewerOverlay(
             )
         }
 
+        if (isPendingSlide && pendingSlide != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF4B5563).copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${pendingSlide.progressPercent}%",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Mengunggah Story...",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White.copy(alpha = 0.92f),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
         // Top Segmented Progress Bars + Author Header
         Column(
             modifier = Modifier
@@ -534,10 +638,10 @@ fun KorakaStoryViewerOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                stories.forEachIndexed { idx, _ ->
+                repeat(totalSlides) { idx ->
                     val segProgress = when {
                         idx < safeIndex -> 1f
-                        idx == safeIndex -> progress
+                        idx == safeIndex -> if (isPendingSlide && pendingSlide != null) (pendingSlide.progressPercent / 100f).coerceIn(0f, 1f) else progress
                         else -> 0f
                     }
                     Box(
@@ -552,7 +656,7 @@ fun KorakaStoryViewerOverlay(
                                 .fillMaxWidth(segProgress)
                                 .height(3.dp)
                                 .clip(RoundedCornerShape(50))
-                                .background(Color.White)
+                                .background(if (idx >= stories.size) cs.primary else Color.White)
                         )
                     }
                 }

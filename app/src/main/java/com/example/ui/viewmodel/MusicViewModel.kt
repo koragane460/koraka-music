@@ -47,9 +47,18 @@ import com.example.data.repository.FriendRequestItem
 import com.example.data.repository.KorakaUserProfile
 import com.example.data.repository.MusicRepository
 import com.example.data.repository.SocialChatRepository
+import android.app.Activity
+import com.example.data.model.KorakaAudioProviders
+import com.example.ui.auth.registerWithEmailPassword
+import com.example.ui.auth.requestPhoneOtpCode
+import com.example.ui.auth.signInWithEmailPassword
+import com.example.ui.auth.signInWithPhoneCredential
+import com.example.ui.auth.verifyPhoneOtpCredential
 import com.example.ui.screens.social.KorakaStoryItem
 import com.example.ui.screens.social.KorakaStoryViewer
+import com.example.ui.screens.social.PendingStoryUpload
 import com.example.ui.screens.social.STORY_TTL_MS
+import com.example.ui.screens.social.StorySlideDraft
 import org.json.JSONArray
 import org.json.JSONObject
 import com.example.ui.auth.attemptAutoSignIn
@@ -63,6 +72,7 @@ import com.example.ui.theme.korakaStringsFor
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.auth
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -315,6 +325,9 @@ class MusicViewModel(
 
     private val _stories = MutableStateFlow<List<KorakaStoryItem>>(emptyList())
     val stories: StateFlow<List<KorakaStoryItem>> = _stories.asStateFlow()
+
+    private val _pendingStoryUploads = MutableStateFlow<List<PendingStoryUpload>>(emptyList())
+    val pendingStoryUploads: StateFlow<List<PendingStoryUpload>> = _pendingStoryUploads.asStateFlow()
 
     private val _userSearchResults = MutableStateFlow<UiState<List<KorakaUserProfile>>>(UiState.Success(emptyList()))
     val userSearchResults: StateFlow<UiState<List<KorakaUserProfile>>> = _userSearchResults.asStateFlow()
@@ -1114,6 +1127,169 @@ class MusicViewModel(
         }
     }
 
+    private var phoneResendToken: PhoneAuthProvider.ForceResendingToken? = null
+
+    fun signInWithEmail(email: String, password: String, isIndo: Boolean) {
+        if (_accountState.value.isAuthLoading) return
+        silentSignInJob?.cancel()
+        silentSignInJob = null
+        viewModelScope.launch {
+            _accountState.update { it.copy(isAuthLoading = true, syncMessage = null, isError = false) }
+            signInWithEmailPassword(email, password, isIndo).fold(
+                onSuccess = { user ->
+                    _accountState.update {
+                        it.copy(
+                            user = user,
+                            isAuthLoading = false,
+                            syncMessage = user.displayName ?: user.email,
+                            isError = false
+                        )
+                    }
+                    startSocialObservers(user.uid)
+                    syncWithCloud()
+                },
+                onFailure = { err ->
+                    _accountState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            syncMessage = err.message ?: if (isIndo) "Gagal masuk." else "Sign-in failed.",
+                            isError = true
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun registerWithEmail(email: String, password: String, confirmPassword: String, isIndo: Boolean) {
+        if (_accountState.value.isAuthLoading) return
+        silentSignInJob?.cancel()
+        silentSignInJob = null
+        viewModelScope.launch {
+            _accountState.update { it.copy(isAuthLoading = true, syncMessage = null, isError = false) }
+            registerWithEmailPassword(email, password, confirmPassword, isIndo).fold(
+                onSuccess = { user ->
+                    _accountState.update {
+                        it.copy(
+                            user = user,
+                            isAuthLoading = false,
+                            syncMessage = if (isIndo) {
+                                "Akun dibuat! Tautan verifikasi dikirim ke ${user.email.orEmpty()}."
+                            } else {
+                                "Account created! Verification link sent to ${user.email.orEmpty()}."
+                            },
+                            isError = false
+                        )
+                    }
+                    startSocialObservers(user.uid)
+                    syncWithCloud()
+                },
+                onFailure = { err ->
+                    _accountState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            syncMessage = err.message ?: if (isIndo) "Gagal mendaftar." else "Registration failed.",
+                            isError = true
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun sendPhoneOtp(
+        activity: Activity,
+        e164Phone: String,
+        isIndo: Boolean,
+        onCodeSent: (verificationId: String) -> Unit
+    ) {
+        if (_accountState.value.isAuthLoading) return
+        silentSignInJob?.cancel()
+        silentSignInJob = null
+        _accountState.update { it.copy(isAuthLoading = true, syncMessage = null, isError = false) }
+        requestPhoneOtpCode(
+            activity = activity,
+            e164Phone = e164Phone,
+            resendToken = phoneResendToken,
+            isIndo = isIndo,
+            onCodeSent = { verificationId, token ->
+                phoneResendToken = token
+                _accountState.update {
+                    it.copy(
+                        isAuthLoading = false,
+                        syncMessage = if (isIndo) "Kode OTP dikirim ke $e164Phone." else "OTP code sent to $e164Phone.",
+                        isError = false
+                    )
+                }
+                onCodeSent(verificationId)
+            },
+            onAutoVerified = { credential ->
+                viewModelScope.launch {
+                    signInWithPhoneCredential(credential, isIndo).fold(
+                        onSuccess = { user ->
+                            _accountState.update {
+                                it.copy(
+                                    user = user,
+                                    isAuthLoading = false,
+                                    syncMessage = user.phoneNumber ?: e164Phone,
+                                    isError = false
+                                )
+                            }
+                            startSocialObservers(user.uid)
+                            syncWithCloud()
+                        },
+                        onFailure = { err ->
+                            _accountState.update {
+                                it.copy(
+                                    isAuthLoading = false,
+                                    syncMessage = err.message ?: if (isIndo) "Verifikasi gagal." else "Verification failed.",
+                                    isError = true
+                                )
+                            }
+                        }
+                    )
+                }
+            },
+            onFailed = { message ->
+                _accountState.update {
+                    it.copy(isAuthLoading = false, syncMessage = message, isError = true)
+                }
+            }
+        )
+    }
+
+    fun verifyPhoneOtp(verificationId: String, smsCode: String, isIndo: Boolean) {
+        if (_accountState.value.isAuthLoading) return
+        silentSignInJob?.cancel()
+        silentSignInJob = null
+        viewModelScope.launch {
+            _accountState.update { it.copy(isAuthLoading = true, syncMessage = null, isError = false) }
+            verifyPhoneOtpCredential(verificationId, smsCode, isIndo).fold(
+                onSuccess = { user ->
+                    _accountState.update {
+                        it.copy(
+                            user = user,
+                            isAuthLoading = false,
+                            syncMessage = user.phoneNumber ?: user.email,
+                            isError = false
+                        )
+                    }
+                    startSocialObservers(user.uid)
+                    syncWithCloud()
+                },
+                onFailure = { err ->
+                    _accountState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            syncMessage = err.message ?: if (isIndo) "Kode OTP salah." else "Invalid OTP code.",
+                            isError = true
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     fun signOut(context: Context) {
         viewModelScope.launch {
             profileJob?.cancel()
@@ -1573,6 +1749,53 @@ class MusicViewModel(
         _stories.value = updated
         persistStories(updated)
         _socialNotice.value = korakaStringsFor(audioSettings.value.appLanguageCode).storyPublishedNotice
+    }
+
+    /**
+     * Publishes 1..N edited Story drafts sequentially in the background while exposing
+     * live progress (scrim + % + ring sweep arc) in the Stories strip & viewer.
+     */
+    fun publishStoryDrafts(drafts: List<StorySlideDraft>) {
+        if (drafts.isEmpty()) return
+        val uid = _accountState.value.user?.uid.orEmpty().ifBlank { "local_user" }
+        val initialPending = drafts.mapIndexed { idx, draft ->
+            val combinedText = draft.textOverlays.joinToString("\n") { it.text }.ifBlank { draft.caption }
+            PendingStoryUpload(
+                id = "pending_${System.currentTimeMillis()}_${idx}_${draft.id}",
+                authorUid = uid,
+                previewUri = draft.mediaUri,
+                isVideo = draft.isVideo,
+                bgStart = draft.bgStart,
+                bgEnd = draft.bgEnd,
+                progressPercent = if (idx == 0) 12 else 0,
+                caption = combinedText
+            )
+        }
+        _pendingStoryUploads.update { it + initialPending }
+        viewModelScope.launch {
+            val steps = listOf(18, 42, 68, 88, 100)
+            drafts.forEachIndexed { idx, draft ->
+                val pendingItem = initialPending[idx]
+                for (pct in steps) {
+                    _pendingStoryUploads.update { list ->
+                        list.map { item ->
+                            if (item.id == pendingItem.id) item.copy(progressPercent = pct) else item
+                        }
+                    }
+                    delay(210L)
+                }
+                val combinedText = draft.textOverlays.joinToString("\n") { it.text }.ifBlank { draft.caption }
+                publishStory(
+                    text = combinedText,
+                    bgStart = draft.bgStart,
+                    bgEnd = draft.bgEnd,
+                    mediaUri = draft.mediaUri,
+                    isVideo = draft.isVideo,
+                    attachTrack = draft.attachTrack
+                )
+                _pendingStoryUploads.update { list -> list.filterNot { it.id == pendingItem.id } }
+            }
+        }
     }
 
     fun recordStoryView(storyId: String) {
@@ -2159,6 +2382,18 @@ class MusicViewModel(
         viewModelScope.launch { audioSettingsRepository.toggleFollowArtist(artist) }
     }
 
+    fun clearAllFollowedArtists() {
+        viewModelScope.launch { audioSettingsRepository.clearAllFollowedArtists() }
+    }
+
+    fun setSkipArtistDeleteConfirm(skip: Boolean) {
+        viewModelScope.launch { audioSettingsRepository.setSkipArtistDeleteConfirm(skip) }
+    }
+
+    fun setPreferredAudioProvider(providerId: String) {
+        viewModelScope.launch { audioSettingsRepository.setPreferredAudioProvider(providerId) }
+    }
+
     fun setOnboardingCompleted(done: Boolean) {
         viewModelScope.launch { audioSettingsRepository.setOnboardingCompleted(done) }
     }
@@ -2564,12 +2799,21 @@ class MusicViewModel(
         autoRetryJob?.cancel()
         autoRetryCount = 0
         lastRetriedTrackId = track.id
+        // Immediately stop prior audio (YouTube + ExoPlayer) so switching from Search is instant with zero overlap
+        isYouTubeActive = false
+        KorakaYouTubeBridge.stop()
+        loadedExoTrackId = null
+        runCatching {
+            exoPlayer.playWhenReady = false
+            exoPlayer.stop()
+        }
         _playerState.update {
             it.copy(
                 currentTrack = track,
                 queue = safeQueue,
                 currentIndex = idx,
                 isBuffering = true,
+                isPlaying = false,
                 positionMs = 0L,
                 durationMs = if (track.isFullTrack) track.durationMs else 0L,
                 fullDurationMs = estimatedFull,
@@ -2586,14 +2830,22 @@ class MusicViewModel(
         viewModelScope.launch {
             audioSettingsRepository.recordDailyListeningStreak()
         }
+        val preferred = audioSettings.value.preferredAudioProvider.lowercase()
+        val isLocalTrack = track.sourceLabel == "File HP"
         val isDirectYtTrack = !track.youtubeVideoId.isNullOrBlank() && track.previewUrl.isNullOrBlank()
-        val wantYtFull = (isDirectYtTrack || !track.isFullTrack) &&
+        val canUseYt = !isLocalTrack &&
             audioSettings.value.inAppYoutubePlayer &&
             !com.example.ui.components.KorakaWebViewHealth.rendererCrashed
+        val wantYtFull = canUseYt && when (preferred) {
+            KorakaAudioProviders.YOUTUBE_OFFICIAL -> true
+            KorakaAudioProviders.PIPED_AUDIO,
+            KorakaAudioProviders.INVIDIOUS_AUDIO,
+            KorakaAudioProviders.DEEZER_CATALOG,
+            KorakaAudioProviders.LOCAL_FILE -> false
+            else -> isDirectYtTrack || !track.isFullTrack
+        }
         if (!wantYtFull) {
-            isYouTubeActive = false
-            KorakaYouTubeBridge.stop()
-            _activeAudioProvider.value = "direct"
+            _activeAudioProvider.value = if (isLocalTrack) "local" else "direct"
         }
         viewModelScope.launch {
             runCatching {
@@ -2604,6 +2856,7 @@ class MusicViewModel(
                     val ytCandidates = repository.resolveYouTubeVideoCandidates(resolved)
                     val ytId = ytCandidates.firstOrNull()
                     if (!ytId.isNullOrBlank()) {
+                        if (_playerState.value.currentTrack?.id != track.id) return@launch
                         val fullYtTrack = resolved.copy(
                             youtubeVideoId = ytId,
                             youtubeFallbackIds = ytCandidates.drop(1),
@@ -2641,16 +2894,44 @@ class MusicViewModel(
                     }
                 }
 
+                if (_playerState.value.currentTrack?.id != track.id) return@launch
                 isYouTubeActive = false
                 KorakaYouTubeBridge.stop()
-                var streamUrl = resolved.previewUrl
-                if (streamUrl.isNullOrBlank()) {
-                    streamUrl = repository.resolveFullAudioMirrorUrl(resolved)
-                    if (!streamUrl.isNullOrBlank()) {
-                        _activeAudioProvider.value = "mirror"
+                var streamUrl: String? = null
+                when (preferred) {
+                    KorakaAudioProviders.PIPED_AUDIO -> {
+                        streamUrl = repository.resolveFullAudioMirrorUrl(resolved, preferSource = "piped")
+                        if (!streamUrl.isNullOrBlank()) _activeAudioProvider.value = "piped"
                     }
-                } else {
-                    _activeAudioProvider.value = "direct"
+                    KorakaAudioProviders.INVIDIOUS_AUDIO -> {
+                        streamUrl = repository.resolveFullAudioMirrorUrl(resolved, preferSource = "invidious")
+                        if (!streamUrl.isNullOrBlank()) _activeAudioProvider.value = "invidious"
+                    }
+                    KorakaAudioProviders.DEEZER_CATALOG -> {
+                        streamUrl = resolved.previewUrl
+                        if (!streamUrl.isNullOrBlank()) _activeAudioProvider.value = "deezer"
+                    }
+                    KorakaAudioProviders.LOCAL_FILE -> {
+                        streamUrl = if (isLocalTrack) resolved.previewUrl else null
+                        if (!streamUrl.isNullOrBlank()) _activeAudioProvider.value = "local"
+                    }
+                    else -> {
+                        streamUrl = resolved.previewUrl
+                    }
+                }
+                if (streamUrl.isNullOrBlank() && preferred != KorakaAudioProviders.LOCAL_FILE) {
+                    streamUrl = repository.resolveFullAudioMirrorUrl(
+                        resolved,
+                        preferSource = if (preferred == KorakaAudioProviders.INVIDIOUS_AUDIO) "invidious" else "auto"
+                    )
+                    if (!streamUrl.isNullOrBlank()) {
+                        _activeAudioProvider.value = if (preferred == KorakaAudioProviders.INVIDIOUS_AUDIO) "invidious" else "mirror"
+                    } else if (!resolved.previewUrl.isNullOrBlank()) {
+                        streamUrl = resolved.previewUrl
+                        _activeAudioProvider.value = "direct"
+                    }
+                } else if (!streamUrl.isNullOrBlank() && preferred == KorakaAudioProviders.AUTO) {
+                    _activeAudioProvider.value = if (isLocalTrack) "local" else "direct"
                 }
                 if (streamUrl.isNullOrBlank()) {
                     _playerState.update {
@@ -2899,7 +3180,10 @@ class MusicViewModel(
     fun switchPlaybackProvider(provider: String) {
         val state = _playerState.value
         val current = state.currentTrack ?: return
-        when (provider) {
+        when (provider.lowercase()) {
+            "auto" -> {
+                playTrack(current, state.queue)
+            }
             "youtube" -> {
                 viewModelScope.launch {
                     _playerState.update { it.copy(isBuffering = true, errorMessage = null, hasPlaybackError = false) }
@@ -2921,14 +3205,21 @@ class MusicViewModel(
                     }
                 }
             }
-            "mirror" -> {
+            "mirror", "piped", "invidious" -> {
                 isYouTubeActive = false
                 KorakaYouTubeBridge.stop()
+                val sourcePref = when (provider.lowercase()) {
+                    "invidious" -> "invidious"
+                    "piped" -> "piped"
+                    else -> "auto"
+                }
                 viewModelScope.launch {
                     _playerState.update { it.copy(isBuffering = true, errorMessage = null, hasPlaybackError = false) }
-                    val mirrorUrl = runCatching { repository.resolveFullAudioMirrorUrl(current) }.getOrNull()
+                    val mirrorUrl = runCatching {
+                        repository.resolveFullAudioMirrorUrl(current, preferSource = sourcePref)
+                    }.getOrNull()
                     if (!mirrorUrl.isNullOrBlank()) {
-                        _activeAudioProvider.value = "mirror"
+                        _activeAudioProvider.value = if (sourcePref == "auto") "mirror" else sourcePref
                         loadedExoTrackId = current.id
                         val updated = current.copy(isFullTrack = true)
                         _playerState.update { it.copy(currentTrack = updated, positionMs = 0L, errorMessage = null) }
@@ -2953,10 +3244,31 @@ class MusicViewModel(
                     }
                 }
             }
-            "preview", "audius", "direct" -> {
+            "local" -> {
                 isYouTubeActive = false
                 KorakaYouTubeBridge.stop()
-                _activeAudioProvider.value = "direct"
+                _activeAudioProvider.value = "local"
+                if (current.sourceLabel == "File HP" && !current.previewUrl.isNullOrBlank()) {
+                    loadedExoTrackId = current.id
+                    runCatching {
+                        exoPlayer.setMediaItem(MediaItem.fromUri(current.previewUrl))
+                        exoPlayer.prepare()
+                        exoPlayer.playWhenReady = true
+                    }
+                } else {
+                    _playerState.update {
+                        it.copy(
+                            isBuffering = false,
+                            isPlaying = false,
+                            errorMessage = "Pilih lagu dari Koleksi → File HP untuk mode offline."
+                        )
+                    }
+                }
+            }
+            "preview", "audius", "direct", "deezer" -> {
+                isYouTubeActive = false
+                KorakaYouTubeBridge.stop()
+                _activeAudioProvider.value = if (provider.equals("deezer", ignoreCase = true)) "deezer" else "direct"
                 fallbackToAudioPreview(autoPlay = true)
             }
         }
@@ -3017,6 +3329,20 @@ class MusicViewModel(
         }
         KorakaPlaybackBridge.clearTrack()
         KorakaPlaybackBridge.syncOverlayService(getApplication(), showWhenBackgrounded = false)
+    }
+
+    /**
+     * Stops playback completely AND clears the active track so MiniPlayerBar dismisses cleanly.
+     */
+    fun stopAndDismissPlayback() {
+        stopPlaybackTotal()
+        _playerState.update {
+            it.copy(
+                currentTrack = null,
+                queue = emptyList(),
+                currentIndex = 0
+            )
+        }
     }
 
     fun removeFromQueue(index: Int) {

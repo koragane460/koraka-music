@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -159,7 +160,7 @@ fun YouTubeEmbedPlayer(
     fun buildEmbedHtml(targetId: String): String {
         // Use standard youtube.com/embed with third-party cookies enabled (fewer bot/sign-in prompts than nocookie)
         val embedUrl = "https://www.youtube.com/embed/$targetId" +
-            "?enablejsapi=1&autoplay=1&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&fs=1&origin=$KORAKA_EMBED_ORIGIN&widget_referrer=$KORAKA_EMBED_ORIGIN"
+            "?enablejsapi=1&autoplay=1&playsinline=1&controls=0&disablekb=1&fs=0&rel=0&modestbranding=1&iv_load_policy=3&origin=$KORAKA_EMBED_ORIGIN&widget_referrer=$KORAKA_EMBED_ORIGIN"
         return """
             <!DOCTYPE html>
             <html>
@@ -499,6 +500,18 @@ fun YouTubeEmbedPlayer(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Black)
+                    )
+                    // Touch shield: prevent accidental taps inside YouTube embed iframe
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent().changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
                     )
                     if (isSwitching) {
                         Box(

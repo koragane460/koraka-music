@@ -500,22 +500,25 @@ private fun ArtistHeroHeader(
 @Composable
 private fun StandardCollectionHero(
     detail: CollectionDetailState,
-    onPlayAll: () -> Unit
+    onPlayAll: () -> Unit,
+    onShuffleAll: () -> Unit = onPlayAll
 ) {
+    val cs = MaterialTheme.colorScheme
+    val strings = com.example.ui.theme.LocalKorakaStrings.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(290.dp)
+            .height(310.dp)
     ) {
         if (detail.imageUrl.isNotBlank()) {
             AsyncImage(
                 model = detail.imageUrl,
                 contentDescription = detail.title,
                 contentScale = ContentScale.Crop,
-                alpha = 0.65f,
+                alpha = 0.58f,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(18.dp)
+                    .blur(22.dp)
             )
         }
         Box(
@@ -523,70 +526,122 @@ private fun StandardCollectionHero(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to KorakaObsidian.copy(alpha = 0.3f),
-                        1f to KorakaObsidian
+                        0f to KorakaObsidian.copy(alpha = 0.35f),
+                        0.65f to KorakaObsidian.copy(alpha = 0.80f),
+                        1f to cs.background
                     )
                 )
         )
-        Row(
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.Bottom
+                .statusBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(110.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(KorakaElevatedSurface)
-                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (detail.imageUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = detail.imageUrl,
-                        contentDescription = detail.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                Box(
+                    modifier = Modifier
+                        .size(116.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(KorakaElevatedSurface)
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+                ) {
+                    if (detail.imageUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = detail.imageUrl,
+                            contentDescription = detail.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.Album,
+                            contentDescription = null,
+                            tint = KorakaCyan,
+                            modifier = Modifier.align(Alignment.Center).size(44.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(16.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = detail.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = KorakaTextPrimary,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                } else {
-                    Icon(Icons.Rounded.Album, contentDescription = null, tint = KorakaCyan, modifier = Modifier.align(Alignment.Center).size(42.dp))
+                    Text(
+                        text = detail.subtitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = KorakaTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (detail.metaLine.isNotBlank()) {
+                        Text(
+                            text = detail.metaLine,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
                 }
             }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = detail.title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = KorakaTextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = detail.subtitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = KorakaTextSecondary
-                )
-                if (detail.metaLine.isNotBlank()) {
-                    Text(
-                        text = detail.metaLine,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = KorakaCyan,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                if (detail.tracks.isNotEmpty()) {
-                    val strings = com.example.ui.theme.LocalKorakaStrings.current
+            if (detail.tracks.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Button(
                         onClick = onPlayAll,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
-                        shape = RoundedCornerShape(12.dp)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cs.primary,
+                            contentColor = cs.onPrimary
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(strings.actionPlayAll)
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.actionPlayAll, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                    Surface(
+                        color = KorakaObsidian.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.25f)),
+                        onClick = onShuffleAll,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.actionShuffle, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
                     }
                 }
             }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,11 +52,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.roundToInt
 import coil.compose.AsyncImage
 import com.example.data.model.MusicArtist
 import com.example.data.model.MusicTrack
@@ -412,6 +422,7 @@ fun MiniPlayerBar(
     onLyricsClick: () -> Unit,
     onPlayPauseClick: () -> Unit,
     onNextClick: () -> Unit,
+    onDismiss: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val track = playerState.currentTrack ?: return
@@ -419,6 +430,15 @@ fun MiniPlayerBar(
     val isDark = LocalIsKorakaDark.current
     val surfaceStyle = LocalKorakaSurfaceStyle.current
     val isGlass = surfaceStyle == KorakaSurfaceStyle.LIQUID_GLASS
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 52.dp.toPx() }
+    var rawDragY by remember(track.id) { mutableFloatStateOf(0f) }
+    val dragOffsetY by animateFloatAsState(
+        targetValue = rawDragY,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
+        label = "mini_dismiss_drag_y"
+    )
+    val dismissAlpha = (1f - (dragOffsetY / (dismissThresholdPx * 2.2f))).coerceIn(0.35f, 1f)
 
     val totalDur = if (playerState.durationMs > 0L) playerState.durationMs else playerState.fullDurationMs
     val progress = if (totalDur > 0L) {
@@ -446,6 +466,29 @@ fun MiniPlayerBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 2.dp)
+            .offset { IntOffset(0, dragOffsetY.roundToInt()) }
+            .graphicsLayer { alpha = dismissAlpha }
+            .then(
+                if (onDismiss != null) {
+                    Modifier.pointerInput(track.id) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (rawDragY > dismissThresholdPx) {
+                                    rawDragY = 0f
+                                    onDismiss()
+                                } else {
+                                    rawDragY = 0f
+                                }
+                            },
+                            onDragCancel = { rawDragY = 0f },
+                            onVerticalDrag = { _, dragAmount ->
+                                val next = (rawDragY + dragAmount).coerceAtLeast(0f)
+                                rawDragY = next
+                            }
+                        )
+                    }
+                } else Modifier
+            )
             .korakaHoverScale(hoverScale = 1.012f, liftOffset = 2.dp)
             .clip(RoundedCornerShape(miniCorner))
             .background(containerBg)

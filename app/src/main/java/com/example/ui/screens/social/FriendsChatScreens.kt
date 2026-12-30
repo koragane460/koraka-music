@@ -121,6 +121,7 @@ fun FriendsHubScreen(
     onOpenAuthorStories: (String) -> Unit = {},
     friendStreaks: Map<String, Int> = emptyMap(),
     onOpenFriendStreakGuide: (FriendListItem, Int) -> Unit = { _, _ -> },
+    pendingStoryUploads: List<PendingStoryUpload> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -296,7 +297,7 @@ fun FriendsHubScreen(
             }
         }
 
-        // Instagram / TikTok-style 24h Stories Strip
+        // Instagram / TikTok-style 24h Stories Strip (single self ring + upload progress)
         item {
             KorakaStoriesStrip(
                 currentUid = accountState.user?.uid.orEmpty(),
@@ -304,7 +305,8 @@ fun FriendsHubScreen(
                 ownName = accountState.user?.displayName.orEmpty().ifBlank { "Kamu" },
                 stories = stories,
                 onAddStory = onAddStory,
-                onOpenAuthorStories = onOpenAuthorStories
+                onOpenAuthorStories = onOpenAuthorStories,
+                pendingUploads = pendingStoryUploads
             )
         }
 

@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
@@ -120,6 +122,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.model.AudioProviderOption
+import com.example.data.model.KorakaAudioProviders
 import com.example.data.model.LyricSyncMode
 import com.example.data.model.MusicTrack
 import com.example.data.model.PlayerState
@@ -163,6 +167,8 @@ fun NowPlayingScreen(
     posterGlassEffect: Boolean = true,
     inAppYoutubePlayer: Boolean = true,
     activeAudioProvider: String = "direct",
+    preferredAudioProvider: String = KorakaAudioProviders.AUTO,
+    onSelectPreferredProvider: (String) -> Unit = {},
     onYouTubePlaybackActive: (Boolean) -> Unit = {},
     onYouTubeProgress: (Long, Long, Boolean) -> Unit = { _, _, _ -> },
     onYouTubeEnded: () -> Unit = {},
@@ -299,6 +305,8 @@ fun NowPlayingScreen(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { showProviderSheet = true }
                         .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -999,28 +1007,46 @@ fun NowPlayingScreen(
         ProviderSwitcherSheet(
             track = track,
             activeProvider = if (isFullYtPlaying) "youtube" else activeAudioProvider,
+            preferredProvider = preferredAudioProvider,
             candidateCount = ytState.candidates.size,
-            onSelectYouTube = {
+            onSelectProvider = { providerId ->
                 showProviderSheet = false
-                showLyrics = false
-                showVideoPlayer = true
-                onSwitchProvider("youtube")
-            },
-            onSelectMirror = {
-                showProviderSheet = false
-                showVideoPlayer = false
-                KorakaYouTubeBridge.updateSlot(null, false)
-                onSwitchProvider("mirror")
+                onSelectPreferredProvider(providerId)
+                when (providerId) {
+                    KorakaAudioProviders.YOUTUBE_OFFICIAL -> {
+                        showLyrics = false
+                        showVideoPlayer = true
+                        onSwitchProvider("youtube")
+                    }
+                    KorakaAudioProviders.PIPED_AUDIO -> {
+                        showVideoPlayer = false
+                        KorakaYouTubeBridge.updateSlot(null, false)
+                        onSwitchProvider("piped")
+                    }
+                    KorakaAudioProviders.INVIDIOUS_AUDIO -> {
+                        showVideoPlayer = false
+                        KorakaYouTubeBridge.updateSlot(null, false)
+                        onSwitchProvider("invidious")
+                    }
+                    KorakaAudioProviders.DEEZER_CATALOG -> {
+                        showVideoPlayer = false
+                        KorakaYouTubeBridge.updateSlot(null, false)
+                        onSwitchProvider("deezer")
+                    }
+                    KorakaAudioProviders.LOCAL_FILE -> {
+                        showVideoPlayer = false
+                        KorakaYouTubeBridge.updateSlot(null, false)
+                        onSwitchProvider("local")
+                    }
+                    else -> {
+                        showVideoPlayer = canShowYtVideo
+                        onSwitchProvider("auto")
+                    }
+                }
             },
             onTryNextCandidate = {
                 showProviderSheet = false
                 onTryNextYtCandidate()
-            },
-            onSelectAudioPreview = {
-                showProviderSheet = false
-                showVideoPlayer = false
-                KorakaYouTubeBridge.updateSlot(null, false)
-                onSwitchProvider("direct")
             },
             onOpenYtMusic = {
                 showProviderSheet = false
@@ -2119,18 +2145,14 @@ private fun VideoUnavailableSheet(
 private fun ProviderSwitcherSheet(
     track: MusicTrack,
     activeProvider: String,
+    preferredProvider: String,
     candidateCount: Int,
-    onSelectYouTube: () -> Unit,
-    onSelectMirror: () -> Unit,
+    onSelectProvider: (String) -> Unit,
     onTryNextCandidate: () -> Unit,
-    onSelectAudioPreview: () -> Unit,
     onOpenYtMusic: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val strings = LocalKorakaStrings.current
-    val isYtSelected = activeProvider == "youtube"
-    val isMirrorSelected = activeProvider == "mirror"
-    val isDirectSelected = activeProvider != "youtube" && activeProvider != "mirror"
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -2140,6 +2162,7 @@ private fun ProviderSwitcherSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -2151,54 +2174,59 @@ private fun ProviderSwitcherSheet(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = strings.providerSheetSub,
+                text = "Pilih sumber audio utama. Semua sumber disaring dari remix/phonk palsu.",
                 style = MaterialTheme.typography.bodySmall,
                 color = KorakaTextMuted
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
-            // Provider 1: YouTube Full (In-App)
-            ProviderOptionRow(
-                icon = Icons.Rounded.SmartDisplay,
-                title = strings.providerYtFullTitle,
-                subtitle = strings.providerYtFullSub,
-                accent = if (isYtSelected) Color(0xFF34D399) else KorakaCoral,
-                selected = isYtSelected,
-                onClick = onSelectYouTube
-            )
-            if (isYtSelected || candidateCount > 1 || !track.youtubeVideoId.isNullOrBlank()) {
+            KorakaAudioProviders.all.forEach { option: AudioProviderOption ->
+                val isSelected = preferredProvider.equals(option.id, ignoreCase = true) ||
+                    (option.id == KorakaAudioProviders.PIPED_AUDIO && activeProvider == "mirror" && preferredProvider == KorakaAudioProviders.AUTO)
+                val accent = when (option.id) {
+                    KorakaAudioProviders.AUTO -> Color(0xFF34D399)
+                    KorakaAudioProviders.YOUTUBE_OFFICIAL -> KorakaCoral
+                    KorakaAudioProviders.PIPED_AUDIO -> KorakaCyan
+                    KorakaAudioProviders.INVIDIOUS_AUDIO -> Color(0xFF60A5FA)
+                    KorakaAudioProviders.DEEZER_CATALOG -> KorakaGold
+                    else -> Color(0xFFA78BFA)
+                }
+                val icon = when (option.id) {
+                    KorakaAudioProviders.AUTO -> Icons.Rounded.AutoAwesome
+                    KorakaAudioProviders.YOUTUBE_OFFICIAL -> Icons.Rounded.SmartDisplay
+                    KorakaAudioProviders.PIPED_AUDIO -> Icons.Rounded.Radio
+                    KorakaAudioProviders.INVIDIOUS_AUDIO -> Icons.Rounded.Headphones
+                    KorakaAudioProviders.DEEZER_CATALOG -> Icons.Rounded.GraphicEq
+                    else -> Icons.Rounded.MusicNote
+                }
+                ProviderOptionRow(
+                    icon = icon,
+                    title = option.title,
+                    subtitle = option.subtitle,
+                    badge = option.badge,
+                    accent = accent,
+                    selected = isSelected,
+                    onClick = { onSelectProvider(option.id) }
+                )
+            }
+
+            if (activeProvider == "youtube" || candidateCount > 1 || !track.youtubeVideoId.isNullOrBlank()) {
                 ProviderOptionRow(
                     icon = Icons.Rounded.Refresh,
                     title = strings.providerTryAltYt,
-                    subtitle = if (candidateCount > 1) "$candidateCount" else track.title,
+                    subtitle = if (candidateCount > 1) "$candidateCount kandidat tersedia" else track.title,
+                    badge = "YT Lain",
                     accent = KorakaCyan,
                     selected = false,
                     onClick = onTryNextCandidate
                 )
             }
-            // Provider 2: Full Audio Mirror (Audio-only stream via Piped/Invidious)
-            ProviderOptionRow(
-                icon = Icons.Rounded.Radio,
-                title = strings.providerMirrorTitle,
-                subtitle = strings.providerMirrorSub,
-                accent = if (isMirrorSelected) Color(0xFF34D399) else KorakaCyan,
-                selected = isMirrorSelected,
-                onClick = onSelectMirror
-            )
-            // Provider 3: Audius / Direct Catalog Audio
-            ProviderOptionRow(
-                icon = Icons.Rounded.GraphicEq,
-                title = strings.providerDirectTitle,
-                subtitle = strings.providerDirectSub,
-                accent = KorakaGold,
-                selected = isDirectSelected,
-                onClick = onSelectAudioPreview
-            )
-            // Provider 4: Open in YouTube Music app
+
             ProviderOptionRow(
                 icon = Icons.Rounded.OpenInNew,
                 title = strings.providerYtMusicTitle,
                 subtitle = strings.providerYtMusicSub,
+                badge = "Eksternal",
                 accent = Color.White,
                 selected = false,
                 onClick = onOpenYtMusic
@@ -2212,6 +2240,7 @@ private fun ProviderOptionRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    badge: String,
     accent: Color,
     selected: Boolean,
     onClick: () -> Unit
@@ -2219,7 +2248,7 @@ private fun ProviderOptionRow(
     Surface(
         color = if (selected) accent.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f),
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(0.8.dp, if (selected) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.1f)),
+        border = BorderStroke(0.85.dp, if (selected) accent.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.1f)),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
@@ -2228,7 +2257,7 @@ private fun ProviderOptionRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -2241,20 +2270,44 @@ private fun ProviderOptionRow(
                 Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = KorakaTextPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = KorakaTextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Surface(
+                        color = accent.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = KorakaTextMuted
+                    color = KorakaTextMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (selected) {
+                Spacer(modifier = Modifier.width(6.dp))
                 Icon(Icons.Rounded.Check, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
             }
         }

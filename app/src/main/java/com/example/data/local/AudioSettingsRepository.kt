@@ -101,7 +101,10 @@ data class AudioSettings(
     // Streaks (Daily Listening & Friend Chat)
     val dailyStreakDays: Int = 1,
     val lastStreakEpochDay: Long = 0L,
-    val friendStreaksMap: Map<String, Int> = emptyMap()
+    val friendStreaksMap: Map<String, Int> = emptyMap(),
+    // Library & Provider Preferences
+    val preferredAudioProvider: String = "auto",
+    val skipArtistDeleteConfirm: Boolean = false
 )
 
 class AudioSettingsRepository(private val context: Context) {
@@ -162,6 +165,8 @@ class AudioSettingsRepository(private val context: Context) {
         val DAILY_STREAK_DAYS = intPreferencesKey("daily_streak_days")
         val LAST_STREAK_EPOCH_DAY = stringPreferencesKey("last_streak_epoch_day")
         val FRIEND_STREAKS_JSON = stringPreferencesKey("friend_streaks_json")
+        val PREFERRED_AUDIO_PROVIDER = stringPreferencesKey("preferred_audio_provider")
+        val SKIP_ARTIST_DELETE_CONFIRM = booleanPreferencesKey("skip_artist_delete_confirm")
     }
 
     val settingsFlow: Flow<AudioSettings> = context.audioDataStore.data.map { prefs ->
@@ -221,7 +226,9 @@ class AudioSettingsRepository(private val context: Context) {
             dynamicIslandOpacity = (prefs[Keys.DI_OPACITY] ?: 0.99f).coerceIn(0.80f, 1.0f),
             dailyStreakDays = (prefs[Keys.DAILY_STREAK_DAYS] ?: 1).coerceAtLeast(1),
             lastStreakEpochDay = prefs[Keys.LAST_STREAK_EPOCH_DAY]?.toLongOrNull() ?: 0L,
-            friendStreaksMap = parseFriendStreaks(prefs[Keys.FRIEND_STREAKS_JSON].orEmpty())
+            friendStreaksMap = parseFriendStreaks(prefs[Keys.FRIEND_STREAKS_JSON].orEmpty()),
+            preferredAudioProvider = prefs[Keys.PREFERRED_AUDIO_PROVIDER] ?: "auto",
+            skipArtistDeleteConfirm = prefs[Keys.SKIP_ARTIST_DELETE_CONFIRM] ?: false
         )
     }
 
@@ -244,6 +251,12 @@ class AudioSettingsRepository(private val context: Context) {
             prefs[Keys.FOLLOWED_ARTISTS_JSON] = encodeFollowedArtists(current)
         }
         return nowFollowing
+    }
+
+    suspend fun clearAllFollowedArtists() {
+        context.audioDataStore.edit { prefs ->
+            prefs[Keys.FOLLOWED_ARTISTS_JSON] = "[]"
+        }
     }
 
     private fun parseFollowedArtists(raw: String): List<MusicArtist> {
@@ -333,6 +346,8 @@ class AudioSettingsRepository(private val context: Context) {
     suspend fun setDynamicIslandSpinSpeed(speed: String) = edit { it[Keys.DI_SPIN_SPEED] = speed }
     suspend fun setDynamicIslandShowTime(show: Boolean) = edit { it[Keys.DI_SHOW_TIME] = show }
     suspend fun setDynamicIslandOpacity(opacity: Float) = edit { it[Keys.DI_OPACITY] = opacity.coerceIn(0.80f, 1.0f) }
+    suspend fun setPreferredAudioProvider(providerId: String) = edit { it[Keys.PREFERRED_AUDIO_PROVIDER] = providerId.ifBlank { "auto" } }
+    suspend fun setSkipArtistDeleteConfirm(skip: Boolean) = edit { it[Keys.SKIP_ARTIST_DELETE_CONFIRM] = skip }
 
     suspend fun resetAudioPreferences() {
         context.audioDataStore.edit {

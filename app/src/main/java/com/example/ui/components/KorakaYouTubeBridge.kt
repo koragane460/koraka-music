@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -334,10 +335,12 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
                       playerVars: {
                         autoplay: 1,
                         playsinline: 1,
+                        controls: 0,
+                        disablekb: 1,
+                        fs: 0,
                         rel: 0,
                         modestbranding: 1,
                         iv_load_policy: 3,
-                        fs: 1,
                         origin: '$KORAKA_PERSIST_ORIGIN',
                         widget_referrer: '$KORAKA_PERSIST_ORIGIN'
                       },
@@ -564,6 +567,19 @@ fun KorakaPersistentYouTubeHost(modifier: Modifier = Modifier) {
             },
             modifier = Modifier.fillMaxSize()
         )
+        if (showVisible) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent().changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+            )
+        }
     }
 }
 
